@@ -49,6 +49,7 @@ export const BOMB_STYLE = Object.freeze({
   CHEMICAL: { core: 0xb4bf7c, ring: 0x6b7a2a, big: false },
   NUCLEAR: { core: 0xe3d3a0, ring: 0xc28b35, big: true },
   HYDROGEN: { core: 0xe3dfee, ring: 0x8576a0, big: true },
+  ORBITAL: { core: 0xf2eefc, ring: 0x6f8fb8, big: true },
 });
 
 const tileCenter = (tile) => ({

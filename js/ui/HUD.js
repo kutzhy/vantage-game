@@ -91,6 +91,16 @@ const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar 
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
+// Revizyon 45: kartta boyut ("5x5 karo") yerine binanın işe yaradığı tek kısa satır; oyuncu yerleşim ölçüsünü düşünmez
+const BUILD_BLURB = Object.freeze({
+  DEFENSE_POST: 'düşman kaybı x3',
+  FACTORY: '+12K altın / dk',
+  CITY: '+25K asker kapasitesi',
+  SAM: 'füze engeller',
+  PORT: 'çıkarma + 15K altın / dk',
+  MISSILE_SILO: 'bomba üssü',
+  WARSHIP: 'gümrük toplar',
+});
 
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
@@ -131,8 +141,8 @@ const EMOTE_FAIL = Object.freeze({
   offline: 'Sunucuya bağlı değilsiniz.',
   not_in_match: 'Maçta değilsiniz.',
   attacker_dead: 'Elendiniz.',
-  emote_not_owned: 'Bu işarete sahip değilsiniz.',
-  invalid_payload: 'Geçersiz işaret.',
+  emote_not_owned: 'Bu tepkiye sahip değilsiniz.',
+  invalid_payload: 'Geçersiz tepki.',
 });
 
 const DRAG_HINT = Object.freeze({
@@ -945,7 +955,7 @@ export class HUD {
     }
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(id === 'WARSHIP' ? 'limana yakın deniz' : `${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text(BUILD_BLURB[id] || '', 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
       id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
       setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
@@ -1305,8 +1315,8 @@ export class HUD {
   // -------------------------------------------------------------------
   _buildEmotes() {
     // Alt şeritte bomba düğmesinin solunda 44x44 kare düğme: bayrak simgesi + "İŞARET" / kalan saniye
-    this.emoteBtn = this._button('İŞARET', TOUCH.bar, TOUCH.bar, () => this._toggleEmoteMenu(), { size: 10, name: 'emote', bar: true });
-    this.emoteIc = this._icon('flag', 22, THEME.text, 13.5);
+    this.emoteBtn = this._button('TEPKİ', TOUCH.bar, TOUCH.bar, () => this._toggleEmoteMenu(), { size: 10, name: 'emote', bar: true });
+    this.emoteIc = this._icon('speech', 22, THEME.text, 13.5);
 
     // ÜSSÜME DÖN (Revizyon 28): sağ kenarda, üst çubuğun hemen altında 44x44 kare düğme; kamera kendi bölgeme kayar
     this.homeBtn = this._button('ÜSSÜM', 48, 48, () => this._onHome(), { size: 9, depth: 13, name: 'home' });
@@ -1315,7 +1325,7 @@ export class HUD {
     this.homeIc.setVisible(false);
 
     this.emPanel = this._panel(EM_W, EM_H, 20, PAL.info);
-    this.emTitle = this._title('ASKERİ İŞARET', 15, THEME_CSS.text, 22);
+    this.emTitle = this._title('TEPKİ', 15, THEME_CSS.text, 22);
     this.emSub = this._text('', 11, PAL_CSS.dim, false, 22).setOrigin(1, 0);
     this.emClose = this._button('X', 48, 48, () => this._closeEmoteMenu(), {
       name: 'emote-close',
@@ -1425,8 +1435,8 @@ export class HUD {
       this._closeEmoteMenu();
       return;
     }
-    if (res.reason === 'emote_cooldown') this._toast(`İşaret beklemede: ${Math.ceil(res.leftMs / 1000)} sn`, 'warn');
-    else this._toast(EMOTE_FAIL[res.reason] || 'İşaret gönderilemedi.', 'warn');
+    if (res.reason === 'emote_cooldown') this._toast(`Tepki beklemede: ${Math.ceil(res.leftMs / 1000)} sn`, 'warn');
+    else this._toast(EMOTE_FAIL[res.reason] || 'Tepki gönderilemedi.', 'warn');
   }
 
   /** Seçici açıkken: kilit durumları + bekleme yazısı (önbellekli, her karede ucuz). */
@@ -1453,7 +1463,7 @@ export class HUD {
   _refreshEmoteButton() {
     const w = this.world;
     const left = w.phase === 'playing' ? w.emoteCooldownLeftMs() : 0;
-    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'İŞARET');
+    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
     this.emoteIc.setAlpha(left > 0 ? 0.35 : 1);
     this._refreshEmoteMenu();
   }
@@ -1697,11 +1707,7 @@ export class HUD {
     });
     const extra = lobby.players.length - LB_ROWS;
     this.lbMore.setText(extra > 0 ? `+ ${extra} oyuncu daha` : '');
-    this.lbHint.setText(
-      ranked
-        ? '60 kişilik FFA: 1. +50 LP · ilk 10 +20 LP · son 20 −15 LP'
-        : 'Süre dolunca boş slotlar Aktif AI Komutanlarla dolar.'
-    );
+    this.lbHint.setText(''); // Revizyon 45: açıklayıcı ek yazı kaldırıldı (LP tablosu DERECELİ > NASIL İŞLER'de)
     this._layoutLobbyRows();
   }
 
@@ -2413,11 +2419,11 @@ export class HUD {
     let body;
     if (w.mode === 'ranked') {
       body = alive
-        ? `DERECELİ: elenmeden ayrılırsan ${rankedLeavePenalty(w.profile.lp || 0)} LP kaybedersin!\nToprakların Aktif AI Komutana devredilir.`
+        ? `Elenmeden ayrılırsan ${rankedLeavePenalty(w.profile.lp || 0)} LP kaybedersin.`
         : 'Elendin. Ayrılırsan sıralamana göre LP işlenir.';
     } else {
       body = alive
-        ? 'Toprakların Aktif AI Komutana devredilir.\nBu maçtan XP kazanamazsın.'
+        ? 'Ayrılırsan bu maçtan XP kazanamazsın.'
         : 'Elendin. Ana menüye dönebilirsin.';
     }
     this.lvBody.setText(body);

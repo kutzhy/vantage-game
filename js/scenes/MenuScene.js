@@ -181,11 +181,15 @@ export class MenuScene extends Phaser.Scene {
     this.flagFrame = rect(this, 0, 0, 68, 48, THEME.panel, 1, 11, PAL.info);
     this.flagGfx = this.add.graphics().setDepth(12);
 
+    // Revizyon 45: ad + KALEM düğmesi (eski soluk "dokun" yazısı yerine mobil oyunlardaki gibi açık bir düzenle düğmesi); seviye rozeti bayrağın köşesinde
     this.nameText = text(this, 0, 0, '', 18, THEME_CSS.text, true, 12);
-    this.nameHint = text(this, 0, 0, 'Adı değiştirmek için dokun', 10, THEME_CSS.textMute, false, 12);
+    this.editBox = rect(this, 0, 0, 30, 30, THEME.panel, 1, 12.5, THEME.goldSoft);
+    this.editIc = makeIcon(this, 'pencil', 0, 0, 16, THEME.goldSoft).setDepth(13);
     this.nameHit = rect(this, 0, 0, 180, 40, 0xffffff, 0.001, 13);
     this.nameHit.setInteractive({ useHandCursor: true });
     this.nameHit.on('pointerdown', () => this._rename());
+    this.lvBox = rect(this, 0, 0, 34, 20, THEME.gold, 1, 12.5, THEME.goldSoft);
+    this.lvText = text(this, 0, 0, '1', 12, '#14110a', true, 13).setOrigin(0.5);
 
     this.rankIc = makeIcon(this, 'rank_0', 0, 0, 20, THEME.goldSoft).setDepth(12);
     this.rankText = text(this, 0, 0, '', 14, THEME_CSS.goldSoft, true, 12);
@@ -217,7 +221,7 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _buildButtons() {
     const a = this.audio;
-    this.startBtn = button(this, 'HIZLI OYUN', 300, 48, () => this._start(), {
+    this.startBtn = button(this, 'HIZLI MAÇ', 300, 48, () => this._start(), {
       fill: COLORS.btnActive, size: 18, audio: a, display: true,
     });
     this.rankedBtn = button(this, '', 300, 48, () => this._openRanked(), {
@@ -227,18 +231,18 @@ export class MenuScene extends Phaser.Scene {
       fill: SECTIONS.store.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'store', display: true,
     });
     // Envanter (Revizyon 28): sahip olunanlar + doğrudan KUŞAN
-    this.invBtn = button(this, 'ENVANTER', 150, 40, () => this._openInventory(), {
+    this.invBtn = button(this, SECTIONS.inventory.label, 150, 40, () => this._openInventory(), {
       fill: SECTIONS.inventory.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'flag', display: true,
     });
     this.questBtn = button(this, 'GÖREVLER', 150, 40, () => this._openQuests(), {
       fill: SECTIONS.quests.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'target', display: true,
     });
     // Sezon: aylık ödül hattı (Revizyon 25). Hazır ödül varsa yeşil + sayı.
-    this.seasonBtn = button(this, 'SEZON', 150, 40, () => this._openSeason(), {
+    this.seasonBtn = button(this, SECTIONS.season.label, 150, 40, () => this._openSeason(), {
       fill: SECTIONS.season.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'crown', display: true,
     });
     // Liderlik: global En İyi 100 (Ranked LP ve Seviye / XP) - Revizyon 26
-    this.leaderBtn = button(this, 'LİDERLİK', 150, 40, () => this._openLeaderboard(), {
+    this.leaderBtn = button(this, SECTIONS.leaderboard.label, 150, 40, () => this._openLeaderboard(), {
       fill: SECTIONS.leaderboard.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'star', display: true,
     });
   }
@@ -297,19 +301,19 @@ export class MenuScene extends Phaser.Scene {
     this.card.setPosition(cx, topY).setSize(cw, cardH);
     this.cardHit.setPosition(cx, topY).setSize(cw, cardH);
     if (this.cardHit.input && this.cardHit.input.hitArea && this.cardHit.input.hitArea.setSize) this.cardHit.input.hitArea.setSize(cw, cardH);
-    this.profileHint.setFontSize(Math.round(11 * kf));
-    this.profileHint.setPosition(cx + cw - 12, topY + 12);
+    this.profileHint.setFontSize(Math.round(12 * kf));
+    this.profileHint.setPosition(cx + cw - 12, topY + 14);
 
     this.flagFrame.setPosition(cx + 14, topY + 14);
     this.flagGfx.setPosition(0, 0);
     this.nameText.setFontSize(Math.round(20 * kf));
-    this.nameHint.setFontSize(Math.round(11 * kf));
-    this.nameText.setPosition(cx + 96, topY + 10);
-    this.nameHint.setPosition(cx + 96, topY + 10 + Math.round(26 * kf));
-    this.nameHit.setPosition(cx + 90, topY + 8);
-    const nameHitW = Math.max(80, Math.min(200, cw - 96 - 64)); // sağ üstteki "PROFİL >" alanını kapatmaz
-    this.nameHit.setSize(nameHitW, 44);
-    if (this.nameHit.input && this.nameHit.input.hitArea && this.nameHit.input.hitArea.setSize) this.nameHit.input.hitArea.setSize(nameHitW, 44);
+    this.nameText.setPosition(cx + 96, topY + 12);
+    this._nameX = cx + 96;
+    this._nameY = topY + 12;
+    this._nameMaxW = Math.max(60, cw - 96 - 44 - 64); // kalem düğmesi + sağ üstteki PROFİL düğmesi için pay
+    this.lvBox.setPosition(cx + 14 + 68 - 36, topY + 14 + 48 - 12);
+    this.lvText.setPosition(cx + 14 + 68 - 36 + 17, topY + 14 + 48 - 12 + 10);
+    this._placeNameEdit();
     this.rankText.setFontSize(Math.round(15 * kf));
     this.rankIc.setPosition(cx + 106, topY + Math.max(62, Math.round(40 + 26 * kf)));
     this.rankText.setPosition(cx + 122, topY + Math.max(52, Math.round(30 + 26 * kf)));
@@ -404,6 +408,21 @@ export class MenuScene extends Phaser.Scene {
     this.version.setPosition(W - 10, bottom - 4);
   }
 
+  /** Kalem düğmesini adın hemen sağına yerleştirir (ad uzunluğu değişince de çağrılır). */
+  _placeNameEdit() {
+    if (!this.editBox || this._nameX === undefined) return;
+    fitText(this.nameText, this._nameMaxW || 120, 0.65);
+    const sx = Number.isFinite(this.nameText.scaleX) ? this.nameText.scaleX : 1;
+    const w = (Number.isFinite(this.nameText.width) ? this.nameText.width : 0) * sx;
+    const bx = this._nameX + w + 8;
+    const by = this._nameY - 2;
+    this.editBox.setPosition(bx, by);
+    this.editIc.setPosition(bx + 15, by + 15);
+    const hw = w + 8 + 30 + 6;
+    this.nameHit.setPosition(this._nameX - 6, this._nameY - 8).setSize(hw, 44);
+    if (this.nameHit.input && this.nameHit.input.hitArea && this.nameHit.input.hitArea.setSize) this.nameHit.input.hitArea.setSize(hw, 44);
+  }
+
   /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
   _applySafe(size) {
     const v = applySafeViewport(this, size);
@@ -426,6 +445,8 @@ export class MenuScene extends Phaser.Scene {
     const rank = w.getRank();
 
     this.nameText.setText(p.name);
+    this._placeNameEdit();
+    this.lvText.setText(String(w.getLevel()));
     this.rankText.setText(`${rank.rankName}  •  Seviye ${rank.rankIndex + 1}`);
     setIcon(this.rankIc, rankIconId(rank.rankIndex), THEME.goldSoft);
 
@@ -481,7 +502,7 @@ export class MenuScene extends Phaser.Scene {
       drawFlag(this.flagGfx, fx + 4, fy + 4, 60, 40, flag.spec); // ülke dahil tüm bayraklar kodla çizilir
     }
 
-    this.startBtn.setLabel('HIZLI OYUN');
+    this.startBtn.setLabel('HIZLI MAÇ');
     // Günlük ödül hazırsa mağaza düğmesinde hediye simgesi (yarım genişlikte yazı sığmaz)
     const dailyReady = this.world.network && this.world.network.status === NET_STATUS.CONNECTED && !p.loginClaimedToday;
     this.storeBtn.setLabel('MAĞAZA');
@@ -494,7 +515,7 @@ export class MenuScene extends Phaser.Scene {
     this.questBtn.setFill(claimable > 0 ? THEME.green : SECTIONS.quests.deep);
     // Hak edilmiş ama toplanmamış sezon kademeleri sezon düğmesinde
     const seasonReady = this.world.getSeasonClaimable();
-    this.seasonBtn.setLabel(seasonReady > 0 ? `SEZON (${seasonReady})` : 'SEZON');
+    this.seasonBtn.setLabel(seasonReady > 0 ? `${SECTIONS.season.label} (${seasonReady})` : SECTIONS.season.label);
     this.seasonBtn.setFill(seasonReady > 0 ? THEME.green : SECTIONS.season.deep);
 
     this._refreshSound();

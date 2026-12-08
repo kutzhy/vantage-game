@@ -1546,3 +1546,10 @@ Gerçek cihazda / maçta denenecekler:
 - [ ] TIKLAMA: Giriş, Lobi, Menü, Mağaza, oyun içi HUD düğmelerine parmağın ucuyla / kenarına dokun; adres çubuğu açılıp kapandıktan, ekranı döndürdükten, uygulamadan çıkıp dönünce de dokunduğun yere basıyor mu? Hızlı art arda dokunuşta düğme yerinden kayıyor mu? Sorun sürerse cihaz modeli + ekranı bildir.
 
 Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), istemci `t82` (ShipArt, devriye, basış geri yükleme, tuval sınırı), güncellenen `t53` / `t70` / `t72` ve 380x150 haritaya uyarlanan testler.
+
+## Revizyon 45 (spawn, rota çizgisi, gemi müdahalesi, profil kartı, ekonomi / bomba, terimler, DERECELİ, filo kozmetikleri)
+
+**Sunucu:** `bash /tmp/run_s1_all.sh` (ortam: `VANTAGE_TUTORIAL=0 VANTAGE_PROTECT=0 VANTAGE_BUILD_SCALE=0`). Yeni paketler: `t82` (savaş gemisi müdahalesi / yakalama / bekleme süresi), `t83` (yığın çarpanı, kamyon / liman geliri), `t84` (bomba fiyatları, YÖRÜNGE, SAM). Güncellenenler: `t11`, `t13`, `t42`, `t65` (16 kozmetik slotu, FİLO etiketi), `t68`.
+**İstemci:** `bash /tmp/runall.sh c1` (53 paket, ~4510 kontrol). Güncellenenler: `t9` / `t25` / `t45` / `t47` / `t66` / `t68` mağaza-envanter yeniden düzenine göre (9 sekme grubu, JETON sonda, alt başlık yok, GEMİ sekmesi); `t50` 568x320'de mağaza sekmelerinin taşmadığını denetler.
+**Elle kontrol listesi:** profil kartı kalem simgesi; TEPKİ balonu; İNŞA hayaleti elips; rota çizgileri; savaş gemisi müdahalesi animasyonu; DERECELİ lig yolu; CEPHANELİK > GEMİ sekmesinde kuşanma slotu; mağaza HARİTA grubu alt sekmeleri (DEVRİYE / KARGO / ÇIKARMA / FİLO).
+**Mutasyon:** `/tmp/mut.sh` ile müdahale kaybı oranı, bomba fiyatı, slot eşlemesi mutasyonları yakalanmalı.

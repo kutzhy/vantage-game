@@ -13,7 +13,7 @@
 // Kimlikler (id):
 //   binalar : b_post b_factory b_city b_sam b_port b_silo  (+ b_warship: savaş gemisi, İNŞA menüsü kartı)
 //   rütbeler: rank_0 .. rank_15 (Er ... Mareşal)
-//   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro
+//   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro bomb_orbit
 //   genel   : soldier token gold globe clock swords store lock unlock gift eye stop
 //             crown flag tribe target arrow_up arrow_down check land star
 //   işaret  : em_sword em_shield em_flag em_march em_skull em_radiation em_keg em_flame_sword em_eagle
@@ -331,9 +331,40 @@ function bombHydro(g, cx, cy, r, c) {
   k.disc(-0.46, 0.8, 0.1);
 }
 
+function bombOrbital(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Yörünge topu: hedef halkası + artı nişangâh + üstte uydu gövdesi ve güneş paneli
+  k.ellipse(0, 0.2, 0.82, 0.82, 0, k.lw * 0.9);
+  k.path([0, -0.18, 0, 0.58], k.lw * 0.8);
+  k.path([-0.6, 0.2, 0.6, 0.2], k.lw * 0.8);
+  k.disc(0, 0.2, 0.12);
+  k.poly([-0.16, -0.98, 0.16, -0.98, 0.16, -0.62, -0.16, -0.62]);
+  k.poly([-0.78, -0.92, -0.26, -0.92, -0.26, -0.7, -0.78, -0.7], 0.8);
+  k.poly([0.26, -0.92, 0.78, -0.92, 0.78, -0.7, 0.26, -0.7], 0.8);
+}
+
 // ---------------------------------------------------------------------
 // GENEL İKONLAR
 // ---------------------------------------------------------------------
+function iPencil(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Kalem (adı düzenle): eğik gövde, uç, silgi; altta yazı çizgisi
+  k.poly([0.52, -0.9, 0.9, -0.52, 0.3, 0.08, -0.08, -0.3]);
+  k.poly([-0.14, -0.22, 0.24, 0.16, -0.52, 0.5, -0.82, 0.8, -0.5, 0.18], 0.9);
+  k.path([-0.9, 0.92, 0.9, 0.92], k.lw * 0.9);
+}
+
+function iSpeech(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Konuşma balonu (TEPKİ): köşeleri kırpık gövde + sol altta kuyruk + üç nokta; dolu gövde, noktalar boşluk gibi okunur
+  const body = [-0.86, -0.5, -0.62, -0.74, 0.62, -0.74, 0.86, -0.5, 0.86, 0.22, 0.62, 0.46, -0.1, 0.46, -0.52, 0.86, -0.46, 0.46, -0.62, 0.46, -0.86, 0.22];
+  k.poly(body, 0.34);
+  k.path(body, k.lw * 1.15, true);
+  k.disc(-0.38, -0.14, 0.12);
+  k.disc(0, -0.14, 0.12);
+  k.disc(0.38, -0.14, 0.12);
+}
+
 function iSoldier(g, cx, cy, r, c) {
   const k = mk(g, cx, cy, r, c);
   // Çelik miğfer (kubbe + küçük siperlik), yüz, çene kayışı, omuz
@@ -654,6 +685,9 @@ const DRAWERS = {
   bomb_chem: bombChem,
   bomb_nuke: bombNuke,
   bomb_hydro: bombHydro,
+  bomb_orbit: bombOrbital,
+  speech: iSpeech,
+  pencil: iPencil,
   soldier: iSoldier,
   token: iToken,
   gold: iGold,
@@ -709,6 +743,7 @@ export const BOMB_ICON = Object.freeze({
   CHEMICAL: Object.freeze({ icon: 'bomb_chem',   color: 0x8a9a45, css: '#8a9a45', soft: '#b4bf7c' }),
   NUCLEAR:  Object.freeze({ icon: 'bomb_nuke',   color: 0xc28b35, css: '#c28b35', soft: '#dcb26a' }),
   HYDROGEN: Object.freeze({ icon: 'bomb_hydro',  color: 0x8576a0, css: '#8576a0', soft: '#b5a7cf' }),
+  ORBITAL:  Object.freeze({ icon: 'bomb_orbit',  color: 0x6f8fb8, css: '#6f8fb8', soft: '#a3bbd9' }),
 });
 
 /** Hesap rütbesi (0..15) -> ikon kimliği. */

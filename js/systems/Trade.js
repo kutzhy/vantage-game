@@ -32,7 +32,7 @@
 // akışı onları taşır. Kayıt / geri yükleme: exportState / importState (oda yedeği).
 // =====================================================================
 import { OWNER, OWNER_ARRAY_SIZE, TERRAIN, MAP_SIZE, mulberry32 } from './Map.js';
-import { seaRoute, routeDistanceToPoint } from './SeaPath.js';
+import { seaRoute, routeDistanceToPoint, routeFirstWithin, routePoint } from './SeaPath.js';
 
 export const TRADE_CONFIG = Object.freeze({
   firstSpawnMs: 15000,       // liman bittikten sonra ilk gemi
@@ -47,9 +47,10 @@ export const TRADE_CONFIG = Object.freeze({
   minDistance: 8,            // kendi içinde ticaret yapılsa da bundan yakın limanlar eşleşmez (karo)
   maxDistance: 160,          // bundan uzak limanlara gemi gönderilmez (karo)
   pickRouteChecks: 6,        // hedef seçerken en çok kaç adayın deniz rotası hesaplanır (en yakın kuş uçuşu adaylar; sunucu yükü sınırı)
-  cargoBase: 1000,
-  cargoPerTile: 40,
-  cargoMax: 6000,
+  cargoBase: 1600,
+  cargoPerTile: 60,
+  cargoMax: 9000,
+  stackBonus: 0.8,         // Revizyon 45: yığındaki her ek Liman için yük artışı (Fabrika konvoyuyla aynı)
   selfTradeFactor: 0.6,      // aynı sahibin iki limanı arasında yük çarpanı
   srcShare: 0.5,             // yükün gönderen liman sahibine düşen oranı
   dockSearchRadius: 5,       // rıhtım (deniz karosu) arama yarıçapı
@@ -59,6 +60,9 @@ export const TRADE_CONFIG = Object.freeze({
     stationRadius: 8,        // Revizyon 41: gemi, bitmiş bir limanın bu kadar karo yakınındaki denize konuşlandırılır
     tollRate: 0.5,           // yükün gümrük payı (Revizyon 44: 0,45 -> 0,50; pahalılaşan gemiyi dengeler)
     detourMax: 1.8,          // yönlendirilmiş yol / doğrudan yol üst sınırı
+    interceptLandings: true, // Revizyon 45: menzilinden geçen (müttefik olmayan) ÇIKARMA gemisine saldırır
+    interceptLoss: 0.7,      // yakalanan çıkarma gemisinin askerlerinin kaybolan oranı (kalan %30 limana döner)
+    engageCooldownMs: 15000, // bir savaş gemisi bu sürede en çok bir çıkarmayı durdurur
   }),
 });
 
@@ -194,7 +198,9 @@ export class TradeSystem {
     this._nextAt = new Map();    // liman kökü -> sıradaki gemi zamanı (ms)
     this._docks = new Map();     // liman kökü -> rıhtım karosu (-1 = yok)
     this._lastScan = -Infinity;
-    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0, seized: 0 };
+    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0, seized: 0, intercepted: 0 };
+    // Revizyon 45: Combat, planlı bir çıkarma engellemesini uygulamadan önce savaş gemisinin hâlâ görevde olduğunu buradan sorar
+    this.combat.navalIntercept = (inv) => this._interceptStillValid(inv);
   }
 
   get time() { return this.combat.time; }
@@ -320,9 +326,15 @@ export class TradeSystem {
   // -------------------------------------------------------------------
   // TİCARET GEMİSİ
   // -------------------------------------------------------------------
-  _cargoFor(dist, selfTrade) {
+  /** Revizyon 45: yığındaki her ek Liman yükü artırır (en çok 5 sayılır); eskiden 3 Limanlık yığın tek Liman kadar kazandırıyordu. */
+  _stackMult(srcRoot) {
+    const n = Math.max(1, Math.min(5, this.map.builtAt(srcRoot) || 1));
+    return 1 + TRADE_CONFIG.stackBonus * (n - 1);
+  }
+
+  _cargoFor(dist, selfTrade, srcRoot = -1) {
     const c = TRADE_CONFIG;
-    const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * dist);
+    const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * dist) * (srcRoot >= 0 ? this._stackMult(srcRoot) : 1);
     return Math.round(selfTrade ? raw * c.selfTradeFactor : raw);
   }
 
@@ -397,6 +409,56 @@ export class TradeSystem {
     return best;
   }
 
+  /**
+   * Revizyon 45: bir çıkarma gemisinin rotası düşman savaş gemisinin menziline giriyorsa, savaş gemisi ona gider ve çıkarmayı
+   * ENGELLER (Combat o ana kadar gemiyi yolda tutar; vurulunca askerlerin `interceptLoss` kadarı ölür, kalanı limana döner).
+   * Her çıkarma bir kez taranır. İttifaktaki (ve kendi) savaş gemileri dokunmaz; savaş gemisi meşgulse (bekleme süresi) sıradaki.
+   */
+  _scanLandings(now) {
+    const cfg = TRADE_CONFIG.warship;
+    const map = this.map;
+    for (const inv of this.combat.navalInvasions.values()) {
+      if (inv._ws) continue;
+      inv._ws = true;
+      let best = null;
+      const route = seaRoute(map, inv.portTile, inv.destTile);
+      if (!route.ok) continue;
+      for (const w of this.warships.values()) {
+        if (w.owner === inv.attacker || this._allied(w.owner, inv.attacker)) continue;
+        if (map.waterBody[w.station] !== map.waterBody[route.tiles[0]]) continue;
+        if ((w.busyUntil || 0) > now) continue;
+        const f = routeFirstWithin(route.tiles, map.xOf(w.station) + 0.5, map.yOf(w.station) + 0.5, cfg.radius);
+        if (f < 0) continue;
+        const hitAt = Math.max(now, Math.round(inv.departAt + f * (inv.arriveAt - inv.departAt)));
+        if (hitAt >= inv.arriveAt) continue; // varıştan sonra vurulamaz
+        if (!best || hitAt < best.hitAt) best = { w, hitAt, f };
+      }
+      if (!best) continue;
+      const pt = routePoint(route.tiles, best.f);
+      const hitTile = map.idx(Math.max(0, Math.min(map.width - 1, Math.floor(pt.x))), Math.max(0, Math.min(map.height - 1, Math.floor(pt.y))));
+      best.w.busyUntil = best.hitAt + cfg.engageCooldownMs;
+      inv.interceptAt = best.hitAt;
+      inv.interceptBy = best.w.id;
+      inv.interceptOwner = best.w.owner;
+      inv.interceptTile = hitTile;
+      this._emit({
+        type: 'warship:intercept', kind: 'landing', id: best.w.id, owner: best.w.owner, invId: inv.id, attacker: inv.attacker,
+        stationTile: best.w.station, hitTile, hitAt: best.hitAt, fromTile: inv.portTile, toTile: inv.destTile,
+        departAt: inv.departAt, arriveAt: inv.arriveAt,
+      });
+    }
+  }
+
+  /** Combat sorusu: planlı engelleme hâlâ geçerli mi? Geçerliyse askerlerin kayıp oranını (0..1), değilse -1 döndürür. */
+  _interceptStillValid(inv) {
+    const w = this.warships.get(inv.interceptBy);
+    if (!w || w.owner !== inv.interceptOwner) return -1;
+    if (!this.combat.troops.isAlive(w.owner)) return -1;
+    if (this._allied(w.owner, inv.attacker)) return -1;
+    this.stats.intercepted = (this.stats.intercepted || 0) + 1;
+    return TRADE_CONFIG.warship.interceptLoss;
+  }
+
   _launchShip(srcRoot, owner) {
     const c = TRADE_CONFIG;
     const map = this.map;
@@ -408,7 +470,7 @@ export class TradeSystem {
     const directRoute = seaRoute(map, srcDock, partner.dock);
     if (!directRoute.ok) return false;
     const direct = directRoute.length;
-    const cargo = this._cargoFor(direct, selfTrade);
+    const cargo = this._cargoFor(direct, selfTrade, srcRoot);
     const customs = this._findCustoms(owner, partner.owner, srcDock, partner.dock, directRoute);
     const war = customs ? customs.w : null;
 
@@ -454,7 +516,7 @@ export class TradeSystem {
       type: 'trade:launch',
       id: ship.id, owner, to: partner.owner,
       fromTile: srcDock, toTile: partner.dock, viaTile,
-      warOwner: ship.warOwner,
+      warOwner: ship.warOwner, warId: ship.warId,
       cargo, departAt: now, viaAt, arriveAt,
       durationMs: arriveAt - now,
     });
@@ -519,6 +581,9 @@ export class TradeSystem {
         this._sinkWarship(w, 'port_lost');
       }
     }
+
+    // Revizyon 45: yoldaki ÇIKARMA gemileri savaş gemisi menzilinden geçiyor mu?
+    if (c.warship.interceptLandings) this._scanLandings(now);
 
     // Yoldaki gemiler: gümrük, varış
     for (const s of [...this.ships.values()]) {

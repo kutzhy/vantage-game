@@ -170,7 +170,7 @@ class HapticsService {
             break;
           case 'bomb:explode': {
             const hitMe = Array.isArray(e.victims) && e.victims.includes(me);
-            const big = e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN';
+            const big = e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' || e.bomb === 'ORBITAL';
             if (hitMe) {
               if (big) this.notify('error', 0);
               else this.impact('heavy', 0);

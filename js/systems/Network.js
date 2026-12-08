@@ -666,7 +666,7 @@ export class Network extends Emitter {
     return this._send(NET_EVENTS.ACTION_ALLIANCE, { op, other });
   }
 
-  /** bomb: 'NAPALM'|'CHEMICAL'|'NUCLEAR'|'HYDROGEN', payWith: 'gold'|'tokens' */
+  /** bomb: 'NAPALM'|'CHEMICAL'|'NUCLEAR'|'HYDROGEN'|'ORBITAL', payWith: 'gold'|'tokens' */
   sendBomb(bomb, tile, payWith) {
     return this._send(NET_EVENTS.ACTION_BOMB, { bomb, tile, payWith });
   }

@@ -68,7 +68,7 @@ export const BUILDINGS = Object.freeze({
   }),
   MISSILE_SILO: Object.freeze({
     id: 'MISSILE_SILO', name: 'Füze Silosu', goldCost: 100000, size: 5,
-    icon: 'b_silo', color: 0xb23a34, desc: 'Bomba fırlatmak için gerekir (5x5 alan).',
+    icon: 'b_silo', color: 0xb23a34, desc: 'Bomba fırlatmak için gerekir.',
   }),
 });
 
@@ -157,10 +157,12 @@ export function footprintOffset(size) {
 //    Her bomba iki yolla alınabilir: Jeton (premium) veya Altın (oyun içi).
 // ---------------------------------------------------------------------
 export const BOMBS = Object.freeze({
-  NAPALM:   Object.freeze({ id: 'NAPALM',   name: 'Napalm',   tokenCost: 75,  goldCost: 22000 }),
-  CHEMICAL: Object.freeze({ id: 'CHEMICAL', name: 'Kimyasal', tokenCost: 120, goldCost: 32000 }),
-  NUCLEAR:  Object.freeze({ id: 'NUCLEAR',  name: 'Nükleer',  tokenCost: 210, goldCost: 52000 }),
-  HYDROGEN: Object.freeze({ id: 'HYDROGEN', name: 'Hidrojen', tokenCost: 450, goldCost: 75000 }),
+  // Revizyon 45: altın fiyatları ~2x-2,5x (fethedilen binalar ekonomiyi hızlandırdığı için bomba çok ucuz kalıyordu); Yörünge eklendi
+  NAPALM:   Object.freeze({ id: 'NAPALM',   name: 'Napalm',   tokenCost: 75,  goldCost: 45000 }),
+  CHEMICAL: Object.freeze({ id: 'CHEMICAL', name: 'Kimyasal', tokenCost: 120, goldCost: 70000 }),
+  NUCLEAR:  Object.freeze({ id: 'NUCLEAR',  name: 'Nükleer',  tokenCost: 210, goldCost: 120000 }),
+  HYDROGEN: Object.freeze({ id: 'HYDROGEN', name: 'Hidrojen', tokenCost: 450, goldCost: 200000 }),
+  ORBITAL:  Object.freeze({ id: 'ORBITAL',  name: 'Yörünge',  tokenCost: 900, goldCost: 420000 }),
 });
 
 // ---------------------------------------------------------------------

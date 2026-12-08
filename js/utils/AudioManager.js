@@ -751,7 +751,7 @@ export class AudioManager extends Emitter {
             if (e.target === me && e.attacker !== me) this.play('incoming');
             break;
           case 'bomb:explode':
-            this.play(e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' ? 'bomb_big' : 'bomb');
+            this.play(e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' || e.bomb === 'ORBITAL' ? 'bomb_big' : 'bomb');
             this.bumpIntensity(0.4);
             break;
           case 'bomb:intercepted':

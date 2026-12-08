@@ -276,3 +276,38 @@ export function routeDistanceToPoint(tiles, x, y) {
   }
   return best;
 }
+
+/**
+ * Rotanın (x, y) noktasına `radius` karodan yakın ilk girdiği yer: rota uzunluğunun oranı (0..1), girmiyorsa -1.
+ * Savaş gemisi menzili için kullanılır (çıkarma gemisini ne zaman yakalar).
+ */
+export function routeFirstWithin(tiles, x, y, radius) {
+  const n = tiles.length;
+  if (n === 0) return -1;
+  const px = (t) => (t % MAP_WIDTH) + 0.5;
+  const py = (t) => ((t / MAP_WIDTH) | 0) + 0.5;
+  const total = routeLength(tiles);
+  if (n === 1) return Math.hypot(x - px(tiles[0]), y - py(tiles[0])) <= radius ? 0 : -1;
+  let walked = 0;
+  for (let i = 1; i < n; i++) {
+    const ax = px(tiles[i - 1]); const ay = py(tiles[i - 1]);
+    const bx = px(tiles[i]); const by = py(tiles[i]);
+    const dx = bx - ax; const dy = by - ay;
+    const seg = Math.hypot(dx, dy);
+    // doğru parçası ile daire kesişimi: |a + t d - c|^2 = r^2, en küçük t in [0,1]
+    const fx = ax - x; const fy = ay - y;
+    const A = dx * dx + dy * dy;
+    const C = fx * fx + fy * fy - radius * radius;
+    if (C <= 0) return total > 0 ? walked / total : 0;
+    if (A > 0) {
+      const B = 2 * (fx * dx + fy * dy);
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const t = (-B - Math.sqrt(disc)) / (2 * A);
+        if (t >= 0 && t <= 1) return total > 0 ? (walked + t * seg) / total : 0;
+      }
+    }
+    walked += seg;
+  }
+  return -1;
+}

@@ -169,7 +169,7 @@ export function button(scene, label, w, h, onTap, opts = {}) {
   let fitK = 1;
   const fit = () => {
     if (opts.wrap) return 1;
-    const avail = btn.w - 8 - (icon && !opts.iconTop ? iconSize + 7 : 0);
+    const avail = btn.w - 8 - (icon && !stacked() ? iconSize + 7 : 0);
     const natural = txt.width;
     const k = natural > avail && natural > 0 ? Math.max(BUTTON_MIN_FIT, avail / natural) : 1;
     if (Math.abs(k - fitK) > 0.001) {
@@ -178,6 +178,8 @@ export function button(scene, label, w, h, onTap, opts = {}) {
     }
     return k;
   };
+  // Revizyon 45: dikey düzen (ikon üstte) yalnızca ikon + yazı düğmenin yüksekliğine SIĞIYORSA; sığmıyorsa yan yana (eskiden alta taşıyordu)
+  const stacked = () => !!(opts.iconTop && icon && iconSize + 4 + (txt.height || 14) * 0.9 <= btn.h - 6);
   const place = () => {
     const cy = btn.y + btn.h / 2;
     const k = fit();
@@ -185,7 +187,7 @@ export function button(scene, label, w, h, onTap, opts = {}) {
       txt.setPosition(btn.x + btn.w / 2, cy);
       return;
     }
-    if (opts.iconTop) {
+    if (stacked()) {
       // Revizyon 36: dikey karo düzeni (ikon üstte, yazı altta): dar karolarda yazı için tam genişlik kalır
       const cx = btn.x + btn.w / 2;
       const th = (txt.height || 14) * k;

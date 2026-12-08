@@ -171,10 +171,12 @@ export const COMBAT_CONFIG = Object.freeze({
       //   TAMAMIYLA birlikte tek vuruşta yıkar; istisna YOKTUR (Revizyon 28). neutralize: karoyu da sahipsiz bırakır
       //   (Kimyasal toprağı bırakır, yalnızca bina + asker alır).
       // tilesPerSecond / minFlightMs: uçuş hızı (karo/sn) ve en kısa uçuş (Revizyon 29: ağır bomba yavaş = daha çok tepki süresi)
-      NAPALM:   Object.freeze({ radius: 3, neutralize: true,  destroyBuildings: true, troopKill: 0.10, interceptChance: 0.60, ruinMs: 15000, cooldownMs: 10000, tilesPerSecond: 14, minFlightMs: 4000 }),
-      CHEMICAL: Object.freeze({ radius: 4, neutralize: false, destroyBuildings: true, troopKill: 0.30, interceptChance: 0.60, ruinMs: 20000, cooldownMs: 15000, tilesPerSecond: 12, minFlightMs: 5000 }),
-      NUCLEAR:  Object.freeze({ radius: 5, neutralize: true,  destroyBuildings: true, troopKill: 0.40, interceptChance: 0.40, ruinMs: 30000, cooldownMs: 25000, tilesPerSecond: 10, minFlightMs: 6000 }),
-      HYDROGEN: Object.freeze({ radius: 6, neutralize: true,  destroyBuildings: true, troopKill: 0.40, interceptChance: 0.25, ruinMs: 40000, cooldownMs: 45000, tilesPerSecond: 8,  minFlightMs: 8000 }),
+      // Revizyon 45: zayıf bombalar güçlendi (yarıçap / asker kaybı), SAM yakalama oranları ağırlığa göre düşürüldü; ORBITAL zenginler için
+      NAPALM:   Object.freeze({ radius: 4, neutralize: true,  destroyBuildings: true, troopKill: 0.15, interceptChance: 0.55, ruinMs: 15000, cooldownMs: 10000, tilesPerSecond: 14, minFlightMs: 4000 }),
+      CHEMICAL: Object.freeze({ radius: 5, neutralize: false, destroyBuildings: true, troopKill: 0.35, interceptChance: 0.55, ruinMs: 20000, cooldownMs: 15000, tilesPerSecond: 12, minFlightMs: 5000 }),
+      NUCLEAR:  Object.freeze({ radius: 6, neutralize: true,  destroyBuildings: true, troopKill: 0.45, interceptChance: 0.35, ruinMs: 30000, cooldownMs: 25000, tilesPerSecond: 10, minFlightMs: 6000 }),
+      HYDROGEN: Object.freeze({ radius: 7, neutralize: true,  destroyBuildings: true, troopKill: 0.50, interceptChance: 0.20, ruinMs: 40000, cooldownMs: 45000, tilesPerSecond: 8,  minFlightMs: 8000 }),
+      ORBITAL:  Object.freeze({ radius: 9, neutralize: true,  destroyBuildings: true, troopKill: 0.60, interceptChance: 0.10, ruinMs: 60000, cooldownMs: 70000, tilesPerSecond: 7,  minFlightMs: 10000 }),
     }),
   }),
 
@@ -503,6 +505,7 @@ export class Combat {
     this.attacks = new Map();     // id -> saldırı
     this.attackKeys = new Map();  // "attacker:target" -> id (birleştirme için)
     this.navalInvasions = new Map();
+    this.navalIntercept = null; // Revizyon 45: TradeSystem bağlar (savaş gemisi çıkarmayı durdurma)
     this.nextId = 1;
     this.lastLaunch = new Float64Array(OWNER_ARRAY_SIZE);
 
@@ -1035,6 +1038,18 @@ export class Combat {
     return { ok: true, id: inv.id, arriveAt: inv.arriveAt, durationMs };
   }
 
+  /** Revizyon 45: çıkarma gemisi savaş gemisince durduruldu: askerlerin `loss` oranı ölür, kalanı limana geri döner. */
+  _interceptNaval(inv, loss) {
+    this.navalInvasions.delete(inv.id);
+    const lost = Math.min(inv.troops, Math.round(inv.troops * loss));
+    const back = inv.troops - lost;
+    if (back > 0 && this.troops.isAlive(inv.attacker)) this.troops.addTroops(inv.attacker, back);
+    this.events.push({
+      type: 'naval:intercepted', id: inv.id, attacker: inv.attacker, by: inv.interceptBy, owner: inv.interceptOwner,
+      tile: inv.interceptTile, troops: inv.troops, lost, returned: back,
+    });
+  }
+
   _resolveNavalArrival(inv) {
     this.navalInvasions.delete(inv.id);
     const attacker = inv.attacker;
@@ -1094,6 +1109,12 @@ export class Combat {
     this._tickReturns();
 
     for (const inv of [...this.navalInvasions.values()]) {
+      // Revizyon 45: düşman savaş gemisi menzilinde yakalanan çıkarma varıştan önce durdurulur
+      if (inv.interceptAt && inv.interceptAt <= this.time && inv.interceptAt < inv.arriveAt) {
+        const loss = typeof this.navalIntercept === 'function' ? this.navalIntercept(inv) : -1;
+        if (loss >= 0) { this._interceptNaval(inv, loss); continue; }
+        inv.interceptAt = 0; // savaş gemisi artık yok / müttefik oldu: çıkarma yoluna devam eder
+      }
       if (inv.arriveAt <= this.time) this._resolveNavalArrival(inv);
     }
 

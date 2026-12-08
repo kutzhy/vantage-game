@@ -27,11 +27,11 @@ export const HEADER_SUB_Y = 32;
  */
 export const SECTIONS = Object.freeze({
   store:       Object.freeze({ id: 'store',       label: 'MAĞAZA',   accent: THEME.gold,        soft: THEME_CSS.goldSoft,  deep: 0x5a4416 }),
-  inventory:   Object.freeze({ id: 'inventory',   label: 'ENVANTER', accent: THEME.green,       soft: THEME_CSS.greenSoft, deep: THEME.greenDeep }),
+  inventory:   Object.freeze({ id: 'inventory',   label: 'CEPHANELİK', accent: THEME.green,       soft: THEME_CSS.greenSoft, deep: THEME.greenDeep }),
   quests:      Object.freeze({ id: 'quests',      label: 'GÖREVLER', accent: THEME.orange,      soft: '#e0a46a',           deep: 0x5e3515 }),
-  season:      Object.freeze({ id: 'season',      label: 'SEZON',    accent: THEME.ice,         soft: THEME_CSS.iceSoft,   deep: THEME.iceDeep }),
+  season:      Object.freeze({ id: 'season',      label: 'SAVAŞ PASI', accent: THEME.ice,         soft: THEME_CSS.iceSoft,   deep: THEME.iceDeep }),
   ranked:      Object.freeze({ id: 'ranked',      label: 'DERECELİ', accent: THEME.violet,      soft: '#b5a7cf',           deep: THEME.violetDeep }),
-  leaderboard: Object.freeze({ id: 'leaderboard', label: 'LİDERLİK', accent: THEME.medalSilver, soft: '#c7ccd4',           deep: 0x464c56 }),
+  leaderboard: Object.freeze({ id: 'leaderboard', label: 'SIRALAMA', accent: THEME.medalSilver, soft: '#c7ccd4',           deep: 0x464c56 }),
   profile:     Object.freeze({ id: 'profile',     label: 'PROFİL',   accent: THEME.red,         soft: THEME_CSS.redSoft,   deep: THEME.redDeep }),
   settings:    Object.freeze({ id: 'settings',    label: 'AYARLAR',  accent: THEME.steel,       soft: THEME_CSS.textSoft,  deep: THEME.btn }),
 });

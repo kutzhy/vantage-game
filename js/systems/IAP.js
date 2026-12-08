@@ -62,9 +62,9 @@ export function ticketLeftover(pkg, level = 'command') {
   return Math.max(0, pkg.tokens - price);
 }
 
-/** Mağaza etiketi: "ELİT + 100 JETON" / "KOMUTA + 100 JETON" (kind verilmezse "BİLET + N JETON"). */
+/** Mağaza etiketi: "ELİT + 100 JETON" / "KOMUTA + 100 JETON" (kind verilmezse "PAS + N JETON"). */
 export function ticketLabel(left, kind) {
-  const name = kind === 'elit' ? 'ELİT' : kind === 'command' ? 'KOMUTA' : 'BİLET';
+  const name = kind === 'elit' ? 'ELİT' : kind === 'command' ? 'KOMUTA' : 'PAS';
   return `${name} + ${left} JETON`;
 }
 

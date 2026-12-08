@@ -6,7 +6,7 @@
 //   acc.career = {
 //     tiles,        // toplam ele geçirilen karo
 //     bombs,        // toplam atılan bomba
-//     bombTypes,    // { NAPALM, CHEMICAL, NUCLEAR, HYDROGEN }: türüne göre atılan bomba
+//     bombTypes,    // { NAPALM, CHEMICAL, NUCLEAR, HYDROGEN, ORBITAL }: türüne göre atılan bomba
 //     kills,        // toplam elenen rakip
 //     mvps,         // "Maçın MVP'si" olunan kategori sayısı (bir maçta en çok 3)
 //     bestTiles,    // tek maçta en çok karo

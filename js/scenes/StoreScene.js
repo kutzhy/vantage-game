@@ -87,13 +87,13 @@ const AD_H = 46;
 const GROUPS = [
   { id: 'featured', label: 'VİTRİN', tabs: ['featured'] },
   { id: 'offers', label: 'TEKLİF', tabs: ['offers'] },
-  { id: 'tokens', label: 'JETON', tabs: ['tokens'] },
   { id: 'flag', label: 'BAYRAK', tabs: ['country', 'historical', 'legendary'] },
   { id: 'identity', label: 'KİMLİK', tabs: ['emblem', 'title', 'frame', 'card'] },
-  { id: 'map', label: 'HARİTA', tabs: ['border', 'trail', 'pattern', 'maptheme', 'ship'] },
+  { id: 'map', label: 'HARİTA', tabs: ['border', 'trail', 'pattern', 'maptheme', 'wship', 'tship', 'lship', 'ship'] },
   { id: 'fx', label: 'EFEKT', tabs: ['blast', 'bldg', 'victory', 'elim'] },
-  { id: 'emote', label: 'İŞARET', tabs: ['emote'] },
-  { id: 'sets', label: 'SETLER', tabs: ['sets'] },
+  { id: 'emote', label: 'TEPKİ', tabs: ['emote'] },
+  { id: 'sets', label: 'SET', tabs: ['sets'] },
+  { id: 'tokens', label: 'JETON', tabs: ['tokens'] },
 ];
 const GROUP_OF = {};
 for (const g of GROUPS) for (const t of g.tabs) GROUP_OF[t] = g;
@@ -101,7 +101,7 @@ for (const g of GROUPS) for (const t of g.tabs) GROUP_OF[t] = g;
 const TAB_LABELS = {
   country: 'ÜLKELER', historical: 'TARİHİ', legendary: 'EFSANEVİ',
   emblem: 'AMBLEM', title: 'UNVAN', frame: 'ÇERÇEVE', card: 'KART',
-  border: 'SINIR', trail: 'İZ', pattern: 'DESEN', maptheme: 'TEMA', ship: 'GEMİ',
+  border: 'SINIR', trail: 'İZ', pattern: 'DESEN', maptheme: 'TEMA', wship: 'DEVRİYE', tship: 'KARGO', lship: 'ÇIKARMA', ship: 'FİLO',
   blast: 'BOMBA', bldg: 'BİNA', victory: 'ZAFER', elim: 'ELENME',
 };
 const isSetItem = (item) => !!item && Array.isArray(item.items);
@@ -244,16 +244,7 @@ export class StoreScene extends Phaser.Scene {
   _layoutHeader() {
     const top = this._top();
     layoutHeaderBar(this, top);
-    const ct = COSMETIC_TYPES[this.tab];
-    this.sub.setText(
-      ct ? ct.help
-        : this.tab === 'featured' ? 'Günün teklifi ve öne çıkan paketler.'
-          : this.tab === 'offers' ? 'Başlangıç, haftalık ve Maaş Kartı teklifleri; biten sezonların ürünleri arşivde.'
-          : this.tab === 'tokens' ? ''
-            : this.tab === 'emote' ? 'Askeri İşaret: 10 sn arayla gönderilir; komşuların ve toprağını görenler 3 sn görür.'
-            : this.tab === 'sets' ? `Parçaları tek tek almaktan %${Math.round((1 - SET_DISCOUNT) * 100)} ucuz. Sete dokun: eksik parçalar alınır ve kuşanılır.`
-              : 'Bayrağın harita üzerinde isminin üstünde görünür.'
-    );
+    this.sub.setText(''); // Revizyon 45: açıklayıcı alt yazılar kaldırıldı (kartlar kendini anlatır)
     this.sub.setPosition(104, 32);
     this.balance.setPosition(this.w - 12, 12);
     this._placeBalanceIcon();
@@ -263,7 +254,7 @@ export class StoreScene extends Phaser.Scene {
     this.tabBtns.forEach((b, i) => {
       b.resize(tw - 4, TAB_H - 4);
       b.setPos(i * tw + 2, HEADER_H);
-      b.setFill(GROUPS[i].id === grp.id ? COLORS.btnActive : COLORS.btn);
+      b.setFill(GROUPS[i].id === grp.id ? COLORS.btnActive : GROUPS[i].id === 'tokens' ? THEME.goldDeep : COLORS.btn);
     });
     const showSubs = grp.tabs.length > 1;
     const sw = this.w / grp.tabs.length;
@@ -875,10 +866,10 @@ export class StoreScene extends Phaser.Scene {
       });
       y += Math.ceil(list.length / cols) * (ch + pad) + 6;
     };
-    section('ÜCRETSİZ İŞARETLER', EMOTES.filter((e) => e.free));
-    section('MAĞAZA İŞARETLERİ', EMOTES.filter((e) => !e.free));
+    section('ÜCRETSİZ TEPKİLER', EMOTES.filter((e) => e.free));
+    section('MAĞAZA TEPKİLERİ', EMOTES.filter((e) => !e.free));
 
-    this._label(pad, y, 'İşaretler maçta alt şeritteki İŞARET düğmesinden seçilir. Satın aldıkların hesabında kalır.', 11, THEME_CSS.textDim, false, [0, 0], W - pad * 2);
+    this._label(pad, y, 'Tepkiler maçta alt şeritteki TEPKİ düğmesinden seçilir.', 11, THEME_CSS.textDim, false, [0, 0], W - pad * 2);
     y += 34;
     this._emoteH = y + 10;
   }
@@ -908,7 +899,7 @@ export class StoreScene extends Phaser.Scene {
   _onEmoteTap(def) {
     const w = this.world;
     if (def.free || w.ownsEmote(def.id)) {
-      this.toasts.show(`${def.name} (${def.meaning}): maçta İŞARET düğmesinden gönderirsin.`, 'info');
+      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
       return;
     }
     const price = emotePrice(def.id);
@@ -918,8 +909,8 @@ export class StoreScene extends Phaser.Scene {
     }
     const rar = COSMETIC_RARITY[def.rarity];
     this._confirm({
-      title: 'İşaret Satın Al',
-      body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta İŞARET düğmesinden gönderilir.`,
+      title: 'Tepki Satın Al',
+      body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta TEPKİ düğmesinden gönderilir.`,
       confirmLabel: 'SATIN AL',
       price,
       onConfirm: () => { this._buyFrom = null; this._buyEmote(def); },
@@ -940,7 +931,7 @@ export class StoreScene extends Phaser.Scene {
       groupId: 'emote',
       prestige: def.rarity === 'epic' || def.rarity === 'legendary',
     });
-    this.toasts.show(`${def.name} işareti satın alındı. Maçta İŞARET düğmesinden kullan.`, 'good');
+    this.toasts.show(`${def.name} tepkisi satın alındı. Maçta TEPKİ düğmesinden kullan.`, 'good');
   }
 
   // -------------------------------------------------------------------
@@ -1358,7 +1349,7 @@ export class StoreScene extends Phaser.Scene {
       card.gfx.fillRect(16, 24, CARD_W - 40, 4);
     } else if (item.type === 'maptheme') {
       drawMapThemePreview(card.gfx, 8, 6, CARD_W - 16, 46, item.colors);
-    } else if (item.type === 'ship') {
+    } else if (item.type === 'ship' || item.type === 'wship' || item.type === 'tship' || item.type === 'lship') {
       drawShipPreview(card.gfx, 8, 6, CARD_W - 16, 46, item.kind, item.c1, item.c2);
     }
     this._decorateCard(card, isDeal ? 'deal' : limited ? 'limited' : null);
@@ -1731,8 +1722,8 @@ export class StoreScene extends Phaser.Scene {
       case 'unknown_flag': return 'Bilinmeyen bayrak.';
       case 'unknown_cosmetic': return 'Bilinmeyen ürün.';
       case 'unknown_set': return 'Bilinmeyen set.';
-      case 'unknown_emote': return 'Bilinmeyen işaret.';
-      case 'free_item': return 'Bu işaret ücretsiz.';
+      case 'unknown_emote': return 'Bilinmeyen tepki.';
+      case 'free_item': return 'Bu tepki ücretsiz.';
       case 'earn_only': return 'Bu ürün satın alınamaz; oynayarak kazanılır.';
       case 'locked': return 'Bu ürün Dereceli lig kilidi altında.';
       case 'no_account': return 'Hesap doğrulanıyor, birkaç saniye sonra tekrar deneyin.';

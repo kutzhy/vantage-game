@@ -36,12 +36,12 @@ import { getAchievement } from './quests.js';
 import { getSeasonDef, registerSeasonPool } from './season.js';
 import {
   EMBLEMS_EXT, FRAMES_EXT, BORDERS_EXT, TRAILS_EXT, PATTERNS_EXT, BLASTS_EXT, TITLES_EXT, BLDGS_EXT, VICTORIES_EXT,
-  ELIMS_EXT, CARDS_EXT, MAPTHEMES_EXT, SHIPS_EXT, ULTRA_THEMES, MYTHIC_SINGLES, ULTRA_SET_PRICE, COLORWAYS,
+  ELIMS_EXT, CARDS_EXT, MAPTHEMES_EXT, SHIPS_EXT, WSHIPS_EXT, TSHIPS_EXT, LSHIPS_EXT, ULTRA_THEMES, MYTHIC_SINGLES, ULTRA_SET_PRICE, COLORWAYS,
 } from './catalogExt.js';
 
 export const COSMETIC_SLOTS = Object.freeze([
   'emblem', 'frame', 'border', 'trail',
-  'pattern', 'blast', 'title', 'bldg', 'victory', 'elim', 'card', 'ship', 'maptheme',
+  'pattern', 'blast', 'title', 'bldg', 'victory', 'elim', 'card', 'ship', 'wship', 'tship', 'lship', 'maptheme',
 ]);
 
 /** Ağda başkalarına gönderilmeyen (yalnızca sahibine görünen) slotlar. */
@@ -59,7 +59,10 @@ export const COSMETIC_TYPES = Object.freeze({
   victory: { label: 'ZAFER', short: 'Zafer Teması', help: 'Maçı kazanınca bitiş ekranında herkese görünen kutlama.' },
   elim: { label: 'ELENME', short: 'Elenme Efekti', help: 'Elenince son toprağında oynayan efekt.' },
   card: { label: 'KART', short: 'Kart Zemini', help: 'Oyuncu kartı, lobi listesi ve profildeki arka plan.' },
-  ship: { label: 'GEMİ', short: 'Gemi Skini', help: 'Ticaret gemilerinin ve savaş gemilerinin boyası; herkes görür.' },
+  ship: { label: 'FİLO', short: 'Filo', help: 'Tüm gemilerin boyası; sınıfa özel skin varsa o önceliklidir. Herkes görür.' },
+  wship: { label: 'DEVRİYE', short: 'Devriye', help: 'Savaş (devriye) gemisinin boyası; herkes görür.' },
+  tship: { label: 'KARGO', short: 'Kargo', help: 'Ticaret gemilerinin boyası; herkes görür.' },
+  lship: { label: 'ÇIKARMA', short: 'Çıkarma', help: 'Çıkarma gemilerinin boyası; herkes görür.' },
   maptheme: { label: 'HARİTA', short: 'Harita Teması', help: 'Yalnızca sen görürsün: kendi ekranının arazi renkleri.' },
 });
 
@@ -116,6 +119,9 @@ export const SLOT_PRICES = Object.freeze({
   victory: ladder(40, 120, 200, 750, 2500, 4000),
   elim: ladder(35, 95, 170, 550, 2000, 3200),
   ship: ladder(40, 110, 190, 650, 2200, 3600),
+  wship: ladder(40, 110, 190, 650, 2200, 3600),
+  tship: ladder(40, 110, 190, 650, 2200, 3600),
+  lship: ladder(40, 110, 190, 650, 2200, 3600),
   // Harita temaları hep sade: epic / legendary / mythic kullanılmaz (tablo yalnızca güvenlik için doldurulur)
   maptheme: ladder(30, 70, 100, 100, 100, 100),
 });
@@ -529,7 +535,7 @@ export function isMicroItem(item) {
 
 const PREFIX = Object.freeze({
   emblem: 'e', frame: 'f', border: 'b', trail: 't',
-  pattern: 'p', blast: 'x', title: 'n', bldg: 'g', victory: 'v', elim: 'l', card: 'k', ship: 's', maptheme: 'm',
+  pattern: 'p', blast: 'x', title: 'n', bldg: 'g', victory: 'v', elim: 'l', card: 'k', ship: 's', wship: 'w', tship: 'y', lship: 'u', maptheme: 'm',
 });
 
 /**
@@ -538,7 +544,7 @@ const PREFIX = Object.freeze({
  */
 const TONE_FIELDS = Object.freeze({
   emblem: ['color'], frame: ['c1', 'c2'], border: ['color'], trail: ['color', 'color2'],
-  blast: ['c1', 'c2'], bldg: ['plate', 'glow'], card: ['c1', 'c2'], ship: ['c1', 'c2'],
+  blast: ['c1', 'c2'], bldg: ['plate', 'glow'], card: ['c1', 'c2'], ship: ['c1', 'c2'], wship: ['c1', 'c2'], tship: ['c1', 'c2'], lship: ['c1', 'c2'],
 });
 const SADE = Object.freeze({ amount: 0.5, dark: 0.06 });
 function tone(type, rarity, extra) {
@@ -633,6 +639,9 @@ export const COSMETIC_CATALOG = Object.freeze([
   ...CARDS_EXT.map(([id, n, r, kind, c1, c2]) => mk('card', id, n, r, { kind, c1, c2 })),
   ...MAPTHEMES_EXT.map(([id, n, r, colors]) => mk('maptheme', id, n, r, { colors })),
   ...SHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('ship', id, n, r, { kind, c1, c2 })),
+  ...WSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('wship', id, n, r, { kind, c1, c2 })),
+  ...TSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('tship', id, n, r, { kind, c1, c2 })),
+  ...LSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('lship', id, n, r, { kind, c1, c2 })),
   ...mythicRows().map((m) => mk(m.type, m.id, m.name, 'mythic', m.extra)),
 ]);
 

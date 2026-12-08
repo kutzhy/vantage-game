@@ -36,7 +36,7 @@ const PRIVATE_TYPES = new Set([
   'alliance:expired',
 ]);
 const OWNER_KEYS = ['attacker', 'target', 'a', 'b', 'from', 'to', 'traitor', 'victim', 'owner', 'winner', 'warOwner', 'raider'];
-const TILE_KEYS = ['tile', 'toTile', 'fromTile', 'root'];
+const TILE_KEYS = ['tile', 'toTile', 'fromTile', 'root', 'hitTile', 'stationTile'];
 // Yalnızca hedeflenen oyuncuya giden olaylar ("FÜZE GELİYOR!" uyarısı; konumu görenlere ayrıca bomba:launch gider)
 const TARGET_ONLY_TYPES = new Set(['bomb:warning']);
 

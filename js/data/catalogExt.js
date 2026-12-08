@@ -416,6 +416,33 @@ export const MAPTHEMES_EXT = Object.freeze([
 ]);
 
 // ---------------------------------------------------------------------
+// SINIFA ÖZEL GEMİ SKİNLERİ (Revizyon 45): SAVAŞ / DEVRİYE gemisi, TİCARET gemisi ve ÇIKARMA gemisi ayrı slotlardır; üçü aynı anda
+// kuşanılabilir. Sınıfa özel skin varsa o sınıf onu giyer, yoksa genel GEMİ (filo) skinini, o da yoksa mat gri boyayı.
+// ---------------------------------------------------------------------
+const CLASS_SHIP_NAME = Object.freeze({
+  wship: Object.freeze({ plain: 'Devriye Botu', stripe: 'Muhrip', camo: 'Gizli Devriye', plate: 'Zırhlı Kruvazör', ornate: 'Amiral Gemisi', glow: 'Hayalet Savaş Gemisi' }),
+  tship: Object.freeze({ plain: 'Yük Gemisi', stripe: 'Konvoy Gemisi', camo: 'Gizli Kargo', plate: 'Zırhlı Kargo', ornate: 'Ticaret Kalyonu', glow: 'Altın Kervan' }),
+  lship: Object.freeze({ plain: 'Çıkarma Mavnası', stripe: 'Hücumbot', camo: 'Komando Mavnası', plate: 'Zırhlı Çıkarma', ornate: 'Büyük Çıkarma', glow: 'Gece Baskını' }),
+});
+const classShips = (cls, rarity, kind, keys) => ways(keys).map((w) => [`${kind}_${w.key}`, `${w.name} ${CLASS_SHIP_NAME[cls][kind]}`, rarity, kind, w.c2, w.c1]);
+const classBlock = (cls) => [
+  ...classShips(cls, 'basic', 'plain', ['komur', 'zeytin', 'gri']),
+  ...classShips(cls, 'common', 'plain', ['lacivert', 'bordo', 'orman', 'col']),
+  ...classShips(cls, 'common', 'stripe', ['celik', 'kizil']),
+  ...classShips(cls, 'rare', 'stripe', ['mavi', 'turuncu', 'zumrut']),
+  ...classShips(cls, 'rare', 'camo', ['orman', 'col', 'kar']),
+  ...classShips(cls, 'rare', 'plate', ['celik', 'bakir']),
+  ...classShips(cls, 'epic', 'plate', ['obsidyen', 'safir']),
+  ...classShips(cls, 'epic', 'ornate', ['altin', 'turkuaz']),
+  ...classShips(cls, 'epic', 'glow', ['elektrik']),
+  ...classShips(cls, 'legendary', 'ornate', ['gunbatimi', 'yakut']),
+  ...classShips(cls, 'legendary', 'glow', ['lav']),
+];
+export const WSHIPS_EXT = Object.freeze(classBlock('wship'));
+export const TSHIPS_EXT = Object.freeze(classBlock('tship'));
+export const LSHIPS_EXT = Object.freeze(classBlock('lship'));
+
+// ---------------------------------------------------------------------
 // GEMİ SKİNLERİ (YENİ SLOT, Aşama E: ticaret gemisi + savaş gemisi aynı skini taşır)
 // tür: plain (düz boya) · stripe (şeritli) · camo (kamuflaj) · plate (zırh plakalı) · ornate (süslü) · glow (ışıltılı, yalnızca prestij)
 // ---------------------------------------------------------------------

@@ -15,6 +15,7 @@ import { BUILDINGS, GAME_RULES, LOBBY, PASSIVE_TRIBES, footprintOffset } from '.
 export const MAP_WIDTH = 380;
 export const MAP_HEIGHT = 150;
 export const MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
+const SPAWN_SAMPLES = 24; // Revizyon 45: başlangıç seçiminde her adım için çekilen aday sayısı
 
 // Projeksiyon: eşdikdörtgen. 1 karo ~ 0.95 derece.
 const LON_MIN = -180;
@@ -1024,7 +1025,10 @@ export class GameMap {
   }
 
   /**
-   * Birbirinden en az `minDistance` karo uzak, sahipsiz ova karoları seçer.
+   * Başlangıç karoları (Revizyon 45: "EN İYİ ADAY" örneklemesi). Her seçimde rastgele `SPAWN_SAMPLES` aday çekilir ve mevcut
+   * seçilmişlere / `exclude` karolarına EN UZAK olan alınır: oyuncular haritaya düzgün dağılır, iç içe doğma azalır. Rastgelelik
+   * korunur (her maçta başka yerler). Hiçbir aday `minDistance` tabanını sağlamıyorsa tüm adaylar taranır (en uzak olan);
+   * bu da 1,5 karonun altındaysa durulur.
    * `exclude`: uzak durulacak karolar (örn. insan oyuncu başlangıçları).
    */
   findSpawnTiles(count, minDistance, rng, exclude = []) {
@@ -1036,30 +1040,49 @@ export class GameMap {
       if (this._landCountAround(i, 2) < 14) continue; // minik adalardan kaçın
       candidates.push(i);
     }
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-    }
-
     const picked = [];
     const blockers = exclude.slice();
-    let minD = minDistance;
-    while (picked.length < count && minD >= 1.5) {
-      const d2 = minD * minD;
-      for (const c of candidates) {
-        if (picked.length >= count) break;
-        if (picked.includes(c)) continue;
-        const cx = this.xOf(c);
-        const cy = this.yOf(c);
-        let ok = true;
-        for (const b of blockers) {
-          const dx = cx - this.xOf(b);
-          const dy = cy - this.yOf(b);
-          if (dx * dx + dy * dy < d2) { ok = false; break; }
-        }
-        if (ok) { picked.push(c); blockers.push(c); }
+    const n = candidates.length;
+    if (n === 0) return picked;
+    const bx = blockers.map((b) => this.xOf(b));
+    const by = blockers.map((b) => this.yOf(b));
+    const minD2 = (c) => {
+      const cx = this.xOf(c);
+      const cy = this.yOf(c);
+      let m = Infinity;
+      for (let k = 0; k < bx.length; k++) {
+        const dx = cx - bx[k];
+        const dy = cy - by[k];
+        const d = dx * dx + dy * dy;
+        if (d < m) m = d;
       }
-      if (picked.length < count) minD *= 0.8;
+      return m;
+    };
+    const floor2 = minDistance * minDistance;
+    const taken = new Set();
+    while (picked.length < count) {
+      let best = -1;
+      let bestD = -1;
+      for (let s = 0; s < SPAWN_SAMPLES; s++) {
+        const c = candidates[Math.floor(rng() * n)];
+        if (taken.has(c)) continue;
+        const d = minD2(c);
+        if (d > bestD) { bestD = d; best = c; }
+      }
+      if (best < 0 || bestD < floor2) {
+        // örnekler tabanı sağlamadı: tüm adaylar taranır (en uzak olan)
+        for (const c of candidates) {
+          if (taken.has(c)) continue;
+          const d = minD2(c);
+          if (d > bestD) { bestD = d; best = c; }
+        }
+      }
+      if (best < 0 || bestD < 2.25) break; // 1,5 karodan yakın yer kalmadı
+      picked.push(best);
+      taken.add(best);
+      blockers.push(best);
+      bx.push(this.xOf(best));
+      by.push(this.yOf(best));
     }
     return picked;
   }

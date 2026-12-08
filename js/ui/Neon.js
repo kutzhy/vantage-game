@@ -83,7 +83,7 @@ export const BADGE_STYLES = Object.freeze({
   value: Object.freeze({ label: 'EN AVANTAJLI', flat: true, a: 0x4b5320, b: 0x5d6829, edge: 0x8a9a45, flame: null, css: '#e6e9ed' }),
   deal: Object.freeze({ label: 'GÜNÜN TEKLİFİ', flat: true, a: 0x6f4d1c, b: 0x7f5a21, edge: 0xc28b35, flame: null, css: '#f4ead3' }),
   // Sezon Bileti paketi etiketi: metin çağıranda belirlenir ("BİLET + 300 JETON", IAP.ticketLeftover), mat altın plaka
-  ticket: Object.freeze({ label: 'BİLET', flat: true, a: 0x5a4a1a, b: 0x6e5a20, edge: 0xc9a24a, flame: null, css: '#f4ead3' }),
+  ticket: Object.freeze({ label: 'PAS', flat: true, a: 0x5a4a1a, b: 0x6e5a20, edge: 0xc9a24a, flame: null, css: '#f4ead3' }),
   limited: Object.freeze({ label: 'LİMİTLİ', flat: true, a: 0x4b3f63, b: 0x5a4d75, edge: 0x8576a0, flame: null, css: '#e6e9ed' }),
   // Revizyon 35: MİTİK nadirlik (animasyonlu, yakut + altın) ve gelir ürünleri etiketleri (mat)
   mythic: Object.freeze({ label: 'MİTİK', flat: false, a: 0x6b0a2a, b: 0xe0245e, edge: 0xffd37a, flame: [0xe0245e, 0xff7a1a, 0xffd37a], css: '#ffffff' }),

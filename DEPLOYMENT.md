@@ -265,3 +265,9 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **Yeni olaylar:** `building:captured`, `warship:captured` (olay süzgecinde ilgili taraflara gider; eski istemci yok sayar).
 - **Denge sabitleri:** `TRADE_CONFIG.warship.goldCost` (60000), `.tollRate` (0,5); `GAME_RULES.winConquestPercent` (60); `GAME.humanSpawnDistance` (18); `AI_BEHAVIOR.tribeSpawnMinDistance` (9) / `commanderSpawnMinDistance` (12); harita boyutu `MAP_WIDTH` / `MAP_HEIGHT`.
 - **Performans (sentetik, 60 insan + 40 kabile):** tick ort. ~1,7 ms (p99 ~8 ms), `rooms.json` ~108 KB, `world:snapshot` sahip dizisi 57 KB (eskiden 23 KB). İstemci harita dokuları 4 katman x 2280x900 px.
+
+## Revizyon 45 (gemi müdahalesi, ekonomi / bomba dengesi, filo kozmetikleri)
+
+- Sunucu davranışı: savaş gemisi çıkarma müdahalesi (`navalIntercept`, %70 kayıp, 15 sn bekleme), YÖRÜNGE bombası, yeni bomba fiyatları ve yığın çarpanları. Tek yapılandırma noktaları: `js/config.js` (BOMBS), `js/systems/Trade.js` (cargo / intercept), `js/systems/Combat.js`.
+- Kozmetik veri: `wship` / `tship` / `lship` slotları (75 ürün) `js/data/catalogExt.js` + `js/data/cosmetics.js`. Mevcut hesaplarda sahiplik alanları geriye dönük uyumludur (yeni slotlar boş başlar).
+- Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.

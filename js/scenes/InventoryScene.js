@@ -63,10 +63,12 @@ export const INV_CATEGORIES = Object.freeze([
   { id: 'card', label: 'KART' },
   { id: 'ship', label: 'GEMİ' },
   { id: 'maptheme', label: 'HARİTA' },
-  { id: 'emote', label: 'İŞARET' },
+  { id: 'emote', label: 'TEPKİ' },
 ]);
 
 const FLAG_ORDER = ['legendary', 'historical', 'country'];
+/** GEMİ sekmesinde gösterilen slotlar (sıra: devriye / kargo / çıkarma / genel filo). */
+const SHIP_SLOTS = Object.freeze(['wship', 'tship', 'lship', 'ship']);
 
 export class InventoryScene extends Phaser.Scene {
   constructor() {
@@ -127,7 +129,7 @@ export class InventoryScene extends Phaser.Scene {
   // BAŞLIK + ÇİPLER
   // -------------------------------------------------------------------
   _buildHeader() {
-    buildHeaderBar(this, { section: 'inventory', title: 'ENVANTER', height: this._top() });
+    buildHeaderBar(this, { section: 'inventory', title: 'CEPHANELİK', height: this._top() });
     this.sub = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
     this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 30, () => this._toggleFilter(), {
       depth: 22, size: 11, audio: this.audio, icon: 'check', iconSize: 14,
@@ -204,6 +206,7 @@ export class InventoryScene extends Phaser.Scene {
       return FLAG_CATALOG.map((f, i) => ({ f, i })).sort((a, b) => known(a.f.type) - known(b.f.type) || a.i - b.i).map((x) => x.f);
     }
     if (cat === 'emote') return EMOTES.slice();
+    if (cat === 'ship') return SHIP_SLOTS.flatMap((t) => getCosmeticsByType(t)); // Revizyon 45: devriye + kargo + çıkarma + filo tek GEMİ sekmesinde
     return getCosmeticsByType(cat);
   }
 
@@ -224,9 +227,10 @@ export class InventoryScene extends Phaser.Scene {
   /** Görünür kayıtlar: kuşanılı önce, sonra sahip olunanlar, sonra (süzgeç kapalıysa) kilitliler. */
   _buildEntries() {
     const cat = this.cat;
-    const all = this._catalog(cat).map((item, i) => ({
-      cat, item, i, owned: this._isOwned(cat, item), equipped: this._isEquipped(cat, item),
-    }));
+    const all = this._catalog(cat).map((item, i) => {
+      const ec = cat === 'ship' ? item.type : cat; // gemi sekmesinde her ürün kendi slotuyla kuşanılır
+      return { cat: ec, item, i, owned: this._isOwned(ec, item), equipped: this._isEquipped(ec, item) };
+    });
     this._counts = { owned: all.filter((e) => e.owned).length, total: all.length };
     const rank = (e) => (e.equipped ? 0 : e.owned ? 1 : 2);
     const list = this.onlyOwned ? all.filter((e) => e.owned) : all;
@@ -496,7 +500,7 @@ export class InventoryScene extends Phaser.Scene {
       g.fillRect(16, 24, cw - 40, 4);
     } else if (e.cat === 'maptheme') {
       drawMapThemePreview(g, 8, 6, cw - 16, 46, item.colors);
-    } else if (e.cat === 'ship') {
+    } else if (e.cat === 'ship' || e.cat === 'wship' || e.cat === 'tship' || e.cat === 'lship') {
       drawShipPreview(g, 8, 6, cw - 16, 46, item.kind, item.c1, item.c2);
     }
   }
@@ -596,8 +600,8 @@ export class InventoryScene extends Phaser.Scene {
   _onEntryTap(e, onButton) {
     const item = e.item;
     if (e.cat === 'emote') {
-      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta İŞARET düğmesinden gönderirsin.`, 'info');
-      else this.toasts.show(`${item.name}: Mağaza > İŞARET sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
+      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      else this.toasts.show(`${item.name}: Mağaza > TEPKİ sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
       return;
     }
     if (!e.owned) {

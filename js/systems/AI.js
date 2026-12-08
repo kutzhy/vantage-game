@@ -40,7 +40,7 @@ export const AI_BEHAVIOR = Object.freeze({
 
   tribeSpawnMinDistance: 9,   // Revizyon 44: harita 380x150 (eskiden 6)
   tribeClaimRadius: 2,
-  commanderSpawnMinDistance: 12,  // Revizyon 44 (eskiden 7)
+  commanderSpawnMinDistance: 14,  // Revizyon 45 (R44: 12; eskiden 7): en-iyi-aday örneklemesiyle birlikte düzgün dağılım
   commanderClaimRadius: 4,   // 4: 5x5 Füze Silosu başlangıç bölgesine sığar
 
   buildIntervalMs: 20000,

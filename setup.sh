@@ -293,6 +293,12 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **Yeni olaylar:** `building:captured`, `warship:captured` (olay süzgecinde ilgili taraflara gider; eski istemci yok sayar).
 - **Denge sabitleri:** `TRADE_CONFIG.warship.goldCost` (60000), `.tollRate` (0,5); `GAME_RULES.winConquestPercent` (60); `GAME.humanSpawnDistance` (18); `AI_BEHAVIOR.tribeSpawnMinDistance` (9) / `commanderSpawnMinDistance` (12); harita boyutu `MAP_WIDTH` / `MAP_HEIGHT`.
 - **Performans (sentetik, 60 insan + 40 kabile):** tick ort. ~1,7 ms (p99 ~8 ms), `rooms.json` ~108 KB, `world:snapshot` sahip dizisi 57 KB (eskiden 23 KB). İstemci harita dokuları 4 katman x 2280x900 px.
+
+## Revizyon 45 (gemi müdahalesi, ekonomi / bomba dengesi, filo kozmetikleri)
+
+- Sunucu davranışı: savaş gemisi çıkarma müdahalesi (`navalIntercept`, %70 kayıp, 15 sn bekleme), YÖRÜNGE bombası, yeni bomba fiyatları ve yığın çarpanları. Tek yapılandırma noktaları: `js/config.js` (BOMBS), `js/systems/Trade.js` (cargo / intercept), `js/systems/Combat.js`.
+- Kozmetik veri: `wship` / `tship` / `lship` slotları (75 ürün) `js/data/catalogExt.js` + `js/data/cosmetics.js`. Mevcut hesaplarda sahiplik alanları geriye dönük uyumludur (yeni slotlar boş başlar).
+- Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.
 __VANTAGE_EOF__
 
 cat > "TEST_REHBERI.md" << '__VANTAGE_EOF__'
@@ -1844,6 +1850,13 @@ Gerçek cihazda / maçta denenecekler:
 - [ ] TIKLAMA: Giriş, Lobi, Menü, Mağaza, oyun içi HUD düğmelerine parmağın ucuyla / kenarına dokun; adres çubuğu açılıp kapandıktan, ekranı döndürdükten, uygulamadan çıkıp dönünce de dokunduğun yere basıyor mu? Hızlı art arda dokunuşta düğme yerinden kayıyor mu? Sorun sürerse cihaz modeli + ekranı bildir.
 
 Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), istemci `t82` (ShipArt, devriye, basış geri yükleme, tuval sınırı), güncellenen `t53` / `t70` / `t72` ve 380x150 haritaya uyarlanan testler.
+
+## Revizyon 45 (spawn, rota çizgisi, gemi müdahalesi, profil kartı, ekonomi / bomba, terimler, DERECELİ, filo kozmetikleri)
+
+**Sunucu:** `bash /tmp/run_s1_all.sh` (ortam: `VANTAGE_TUTORIAL=0 VANTAGE_PROTECT=0 VANTAGE_BUILD_SCALE=0`). Yeni paketler: `t82` (savaş gemisi müdahalesi / yakalama / bekleme süresi), `t83` (yığın çarpanı, kamyon / liman geliri), `t84` (bomba fiyatları, YÖRÜNGE, SAM). Güncellenenler: `t11`, `t13`, `t42`, `t65` (16 kozmetik slotu, FİLO etiketi), `t68`.
+**İstemci:** `bash /tmp/runall.sh c1` (53 paket, ~4510 kontrol). Güncellenenler: `t9` / `t25` / `t45` / `t47` / `t66` / `t68` mağaza-envanter yeniden düzenine göre (9 sekme grubu, JETON sonda, alt başlık yok, GEMİ sekmesi); `t50` 568x320'de mağaza sekmelerinin taşmadığını denetler.
+**Elle kontrol listesi:** profil kartı kalem simgesi; TEPKİ balonu; İNŞA hayaleti elips; rota çizgileri; savaş gemisi müdahalesi animasyonu; DERECELİ lig yolu; CEPHANELİK > GEMİ sekmesinde kuşanma slotu; mağaza HARİTA grubu alt sekmeleri (DEVRİYE / KARGO / ÇIKARMA / FİLO).
+**Mutasyon:** `/tmp/mut.sh` ile müdahale kaybı oranı, bomba fiyatı, slot eşlemesi mutasyonları yakalanmalı.
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2148,7 +2161,7 @@ export const BUILDINGS = Object.freeze({
   }),
   MISSILE_SILO: Object.freeze({
     id: 'MISSILE_SILO', name: 'Füze Silosu', goldCost: 100000, size: 5,
-    icon: 'b_silo', color: 0xb23a34, desc: 'Bomba fırlatmak için gerekir (5x5 alan).',
+    icon: 'b_silo', color: 0xb23a34, desc: 'Bomba fırlatmak için gerekir.',
   }),
 });
 
@@ -2237,10 +2250,12 @@ export function footprintOffset(size) {
 //    Her bomba iki yolla alınabilir: Jeton (premium) veya Altın (oyun içi).
 // ---------------------------------------------------------------------
 export const BOMBS = Object.freeze({
-  NAPALM:   Object.freeze({ id: 'NAPALM',   name: 'Napalm',   tokenCost: 75,  goldCost: 22000 }),
-  CHEMICAL: Object.freeze({ id: 'CHEMICAL', name: 'Kimyasal', tokenCost: 120, goldCost: 32000 }),
-  NUCLEAR:  Object.freeze({ id: 'NUCLEAR',  name: 'Nükleer',  tokenCost: 210, goldCost: 52000 }),
-  HYDROGEN: Object.freeze({ id: 'HYDROGEN', name: 'Hidrojen', tokenCost: 450, goldCost: 75000 }),
+  // Revizyon 45: altın fiyatları ~2x-2,5x (fethedilen binalar ekonomiyi hızlandırdığı için bomba çok ucuz kalıyordu); Yörünge eklendi
+  NAPALM:   Object.freeze({ id: 'NAPALM',   name: 'Napalm',   tokenCost: 75,  goldCost: 45000 }),
+  CHEMICAL: Object.freeze({ id: 'CHEMICAL', name: 'Kimyasal', tokenCost: 120, goldCost: 70000 }),
+  NUCLEAR:  Object.freeze({ id: 'NUCLEAR',  name: 'Nükleer',  tokenCost: 210, goldCost: 120000 }),
+  HYDROGEN: Object.freeze({ id: 'HYDROGEN', name: 'Hidrojen', tokenCost: 450, goldCost: 200000 }),
+  ORBITAL:  Object.freeze({ id: 'ORBITAL',  name: 'Yörünge',  tokenCost: 900, goldCost: 420000 }),
 });
 
 // ---------------------------------------------------------------------
@@ -2952,12 +2967,12 @@ import { getAchievement } from './quests.js';
 import { getSeasonDef, registerSeasonPool } from './season.js';
 import {
   EMBLEMS_EXT, FRAMES_EXT, BORDERS_EXT, TRAILS_EXT, PATTERNS_EXT, BLASTS_EXT, TITLES_EXT, BLDGS_EXT, VICTORIES_EXT,
-  ELIMS_EXT, CARDS_EXT, MAPTHEMES_EXT, SHIPS_EXT, ULTRA_THEMES, MYTHIC_SINGLES, ULTRA_SET_PRICE, COLORWAYS,
+  ELIMS_EXT, CARDS_EXT, MAPTHEMES_EXT, SHIPS_EXT, WSHIPS_EXT, TSHIPS_EXT, LSHIPS_EXT, ULTRA_THEMES, MYTHIC_SINGLES, ULTRA_SET_PRICE, COLORWAYS,
 } from './catalogExt.js';
 
 export const COSMETIC_SLOTS = Object.freeze([
   'emblem', 'frame', 'border', 'trail',
-  'pattern', 'blast', 'title', 'bldg', 'victory', 'elim', 'card', 'ship', 'maptheme',
+  'pattern', 'blast', 'title', 'bldg', 'victory', 'elim', 'card', 'ship', 'wship', 'tship', 'lship', 'maptheme',
 ]);
 
 /** Ağda başkalarına gönderilmeyen (yalnızca sahibine görünen) slotlar. */
@@ -2975,7 +2990,10 @@ export const COSMETIC_TYPES = Object.freeze({
   victory: { label: 'ZAFER', short: 'Zafer Teması', help: 'Maçı kazanınca bitiş ekranında herkese görünen kutlama.' },
   elim: { label: 'ELENME', short: 'Elenme Efekti', help: 'Elenince son toprağında oynayan efekt.' },
   card: { label: 'KART', short: 'Kart Zemini', help: 'Oyuncu kartı, lobi listesi ve profildeki arka plan.' },
-  ship: { label: 'GEMİ', short: 'Gemi Skini', help: 'Ticaret gemilerinin ve savaş gemilerinin boyası; herkes görür.' },
+  ship: { label: 'FİLO', short: 'Filo', help: 'Tüm gemilerin boyası; sınıfa özel skin varsa o önceliklidir. Herkes görür.' },
+  wship: { label: 'DEVRİYE', short: 'Devriye', help: 'Savaş (devriye) gemisinin boyası; herkes görür.' },
+  tship: { label: 'KARGO', short: 'Kargo', help: 'Ticaret gemilerinin boyası; herkes görür.' },
+  lship: { label: 'ÇIKARMA', short: 'Çıkarma', help: 'Çıkarma gemilerinin boyası; herkes görür.' },
   maptheme: { label: 'HARİTA', short: 'Harita Teması', help: 'Yalnızca sen görürsün: kendi ekranının arazi renkleri.' },
 });
 
@@ -3032,6 +3050,9 @@ export const SLOT_PRICES = Object.freeze({
   victory: ladder(40, 120, 200, 750, 2500, 4000),
   elim: ladder(35, 95, 170, 550, 2000, 3200),
   ship: ladder(40, 110, 190, 650, 2200, 3600),
+  wship: ladder(40, 110, 190, 650, 2200, 3600),
+  tship: ladder(40, 110, 190, 650, 2200, 3600),
+  lship: ladder(40, 110, 190, 650, 2200, 3600),
   // Harita temaları hep sade: epic / legendary / mythic kullanılmaz (tablo yalnızca güvenlik için doldurulur)
   maptheme: ladder(30, 70, 100, 100, 100, 100),
 });
@@ -3445,7 +3466,7 @@ export function isMicroItem(item) {
 
 const PREFIX = Object.freeze({
   emblem: 'e', frame: 'f', border: 'b', trail: 't',
-  pattern: 'p', blast: 'x', title: 'n', bldg: 'g', victory: 'v', elim: 'l', card: 'k', ship: 's', maptheme: 'm',
+  pattern: 'p', blast: 'x', title: 'n', bldg: 'g', victory: 'v', elim: 'l', card: 'k', ship: 's', wship: 'w', tship: 'y', lship: 'u', maptheme: 'm',
 });
 
 /**
@@ -3454,7 +3475,7 @@ const PREFIX = Object.freeze({
  */
 const TONE_FIELDS = Object.freeze({
   emblem: ['color'], frame: ['c1', 'c2'], border: ['color'], trail: ['color', 'color2'],
-  blast: ['c1', 'c2'], bldg: ['plate', 'glow'], card: ['c1', 'c2'], ship: ['c1', 'c2'],
+  blast: ['c1', 'c2'], bldg: ['plate', 'glow'], card: ['c1', 'c2'], ship: ['c1', 'c2'], wship: ['c1', 'c2'], tship: ['c1', 'c2'], lship: ['c1', 'c2'],
 });
 const SADE = Object.freeze({ amount: 0.5, dark: 0.06 });
 function tone(type, rarity, extra) {
@@ -3549,6 +3570,9 @@ export const COSMETIC_CATALOG = Object.freeze([
   ...CARDS_EXT.map(([id, n, r, kind, c1, c2]) => mk('card', id, n, r, { kind, c1, c2 })),
   ...MAPTHEMES_EXT.map(([id, n, r, colors]) => mk('maptheme', id, n, r, { colors })),
   ...SHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('ship', id, n, r, { kind, c1, c2 })),
+  ...WSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('wship', id, n, r, { kind, c1, c2 })),
+  ...TSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('tship', id, n, r, { kind, c1, c2 })),
+  ...LSHIPS_EXT.map(([id, n, r, kind, c1, c2]) => mk('lship', id, n, r, { kind, c1, c2 })),
   ...mythicRows().map((m) => mk(m.type, m.id, m.name, 'mythic', m.extra)),
 ]);
 
@@ -4578,12 +4602,12 @@ export const TR = Object.freeze({
     invalid_track: 'Geçersiz ödül hattı.',
     no_reward: 'Bu kademede ödül yok.',
     nothing_to_claim: 'Toplanacak ödül yok.',
-    premium_disabled: 'Sezon Bileti şu an satılmıyor.',
+    premium_disabled: 'Savaş Pası şu an satılmıyor.',
     premium_unavailable: 'Bu sezon için ücretli hat henüz hazır değil.',
-    premium_required: 'Bu ödül için Sezon Bileti gerekir.',
-    command_required: 'Bu ödül için Komuta Bileti gerekir.',
+    premium_required: 'Bu ödül için Savaş Pası gerekir.',
+    command_required: 'Bu ödül için Komuta Pası gerekir.',
     command_unavailable: 'Bu sezon için Komuta hattı henüz hazır değil.',
-    invalid_level: 'Geçersiz bilet türü.',
+    invalid_level: 'Geçersiz pas türü.',
     invalid_count: 'Geçersiz kademe sayısı.',
     not_started: 'Sezon henüz başlamadı.',
     maxed: 'Tüm kademeler zaten tamamlandı.',
@@ -4601,9 +4625,9 @@ export const TR = Object.freeze({
     counted: 'Görev ilerledi',
     questDone: 'Görev tamamlandı!',
     achievementDone: 'Başarım tamamlandı!',
-    seasonXp: 'Sezon XP +',
-    seasonBonus: 'bilet +',
-    seasonCapped: 'Günlük Sezon XP sınırına ulaştın',
+    seasonXp: 'Pas XP +',
+    seasonBonus: 'pas +',
+    seasonCapped: 'Günlük Pas XP sınırına ulaştın',
     seasonTier: 'Yeni sezon kademesi!',
     skipped: Object.freeze({
       too_short: 'Maç görev saymadı (5 dk hayatta kalmalısın)',
@@ -5154,6 +5178,8 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.paintAll(this.world.ownerRGB);
     this.mapRenderer.boostBudget(this.time ? this.time.now : 0, 1200); // açılışta ilk kareler daha hızlı boyanır
     this.ruinGfx = this._addWorld(this.add.graphics(), 1);   // bomba kraterleri (harabe)
+    this.laneGfx = this._addWorld(this.add.graphics(), 1.45); // Revizyon 45: ticaret gemisi deniz yolları (soluk kesik şerit; yalnızca değişince çizilir)
+    this._lanes = new Map();
     this.roadGfx = this._addWorld(this.add.graphics(), 1.6); // Revizyon 43: Fabrika - Şehir yolları (yalnızca değişince yeniden çizilir)
     this._roadsDirty = true;
     this.buildGfx = this._addWorld(this.add.graphics(), 2);
@@ -5353,6 +5379,60 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this._roadsDirty = false;
+  }
+
+  /**
+   * Revizyon 45: ticaret gemilerinin gittiği deniz yolları haritada soluk kesik şerit olarak kalır (kara yolları gibi);
+   * böylece hangi limanın hangisiyle bağlı olduğu okunur. Yol, gemi seferiyle kaydedilir; 4 dk görülmeyen yol silinir (liman gitti).
+   * Kendi limanlarımın yolları sahibin renginde ve daha belirgin. Yalnızca değişince yeniden çizilir.
+   */
+  _noteLane(e, route) {
+    if (!e || !route || !route.ok || route.tiles.length < 2) return;
+    const key = `${e.fromTile}:${e.toTile}`;
+    const old = this._lanes.get(key);
+    this._lanes.set(key, { tiles: route.tiles, owner: e.owner, seen: this.time.now });
+    if (!old || old.owner !== e.owner) this._lanesDirty = true;
+    if (this._lanes.size > 60) {
+      let oldest = null;
+      for (const [k, v] of this._lanes) if (!oldest || v.seen < oldest[1].seen) oldest = [k, v];
+      if (oldest) { this._lanes.delete(oldest[0]); this._lanesDirty = true; }
+    }
+  }
+
+  _pruneLanes() {
+    let changed = false;
+    for (const [k, v] of this._lanes) if (this.time.now - v.seen > 240000) { this._lanes.delete(k); changed = true; }
+    if (changed) this._lanesDirty = true;
+  }
+
+  _drawLanes() {
+    const g = this.laneGfx;
+    g.clear();
+    const me = this.world.youOwner;
+    const pt = (t) => [((t % MAP_WIDTH) + 0.5) * TILE, (Math.floor(t / MAP_WIDTH) + 0.5) * TILE];
+    for (const lane of this._lanes.values()) {
+      const pts = lane.tiles.map(pt);
+      const mine = lane.owner === me;
+      g.lineStyle(mine ? 1.1 : 0.8, mine ? this._ownerColor(lane.owner) : 0xcfe0e6, mine ? 0.5 : 0.22);
+      let carry = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1];
+        const [x1, y1] = pts[i];
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        if (len === 0) continue;
+        const ux = (x1 - x0) / len;
+        const uy = (y1 - y0) / len;
+        let d = -carry;
+        while (d < len) {
+          const a = Math.max(0, d);
+          const b = Math.min(len, d + 4);
+          if (b > a) g.lineBetween(x0 + ux * a, y0 + uy * a, x0 + ux * b, y0 + uy * b);
+          d += 9;
+        }
+        carry = (len + carry) % 9;
+      }
+    }
+    this._lanesDirty = false;
   }
 
   /** Konvoy kamyonu: sunucu olayındaki yolu (anahtar) bulur ve yol boyunca oynatır. Bölge seviyesinde / yol yoksa oynatılmaz. */
@@ -5594,7 +5674,11 @@ export class GameScene extends Phaser.Scene {
     const W = size * TILE;
     const col = d.valid ? THEME.greenSoft : THEME.redSoft;
 
-    // Her kaplanan karo: uygun karo yeşil, engelli karo kırmızı
+    // Revizyon 45: kare / dikdörtgen çerçeve YOK (oyuncu ayak izini hissetmesin): zeminde yumuşak elips gölge + yalnızca ENGELLİ karolar soluk kırmızı
+    g.fillStyle(col, 0.22);
+    g.fillEllipse(px + W / 2, py + W * 0.62, W * 1.22, W * 0.86);
+    g.lineStyle(1.5, col, 0.55);
+    g.strokeEllipse(px + W / 2, py + W * 0.62, W * 1.22, W * 0.86);
     const now = this.world.gameNow();
     for (let dy = 0; dy < size; dy++) {
       for (let dx = 0; dx < size; dx++) {
@@ -5606,8 +5690,10 @@ export class GameScene extends Phaser.Scene {
         const b = map.building[t];
         const tileOk = map.terrain[t] !== TERRAIN.WATER && this.world.isMine(map.owner[t]) &&
           (b === 0 ? map.ruinUntil[t] <= now : b === BUILDING_CODE[d.id]);
-        g.fillStyle(tileOk ? THEME.greenSoft : THEME.redSoft, 0.34);
-        g.fillRect(x * TILE, y * TILE, TILE, TILE);
+        if (!tileOk) {
+          g.fillStyle(THEME.redSoft, 0.3);
+          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+        }
       }
     }
     const ownerRgb = this.world.ownerRGB;
@@ -5616,8 +5702,6 @@ export class GameScene extends Phaser.Scene {
     const artKey = ensureBuildingArt(this, d.id, size, myAccent);
     this._drawBuildingShape(g, d.id, px, py, size, d.valid ? 0.95 : 0.5, col, null, !!artKey);
     if (artKey) this._showGhostArt(artKey, px, py, W, W, d.valid ? 0.95 : 0.6, d.valid);
-    g.lineStyle(2 / Math.max(0.5, this.zoom * 0.6), col, 1);
-    g.strokeRect(px, py, W, W);
 
     // Menzil göstergesi (Savunma Karakolu / SAM)
     const range = d.id === 'DEFENSE_POST' ? COMBAT_CONFIG.defensePost.range
@@ -5651,7 +5735,7 @@ export class GameScene extends Phaser.Scene {
     g.lineStyle(1.5, col, 0.8);
     g.strokeCircle(x, y, TRADE_CONFIG.warship.radius * TILE);
     // Revizyon 44: gemi, haritadaki savaş gemisiyle AYNI 2.5D model (sahibimin skini); yerleşince devriye atar
-    const key = ensureShipArt(this, 'WARSHIP', this._shipStyle(this.world.youOwner));
+    const key = ensureShipArt(this, 'WARSHIP', this._shipStyle(this.world.youOwner, 'WARSHIP'));
     if (key) {
       const sc = shipScale(SHIP_TEX_W, 'WARSHIP', this.zoom, 1);
       this._showGhostArt(key, x, y, SHIP_TEX_W * sc.sx, SHIP_TEX_H * sc.sy, d.valid ? 0.95 : 0.6, d.valid, true);
@@ -6191,6 +6275,7 @@ export class GameScene extends Phaser.Scene {
     const showBuildings = eff >= 1;
     if (this.buildGfx) this.buildGfx.setVisible(showBuildings);
     if (this.roadGfx) this.roadGfx.setVisible(showBuildings);
+    if (this.laneGfx) this.laneGfx.setVisible(showBuildings);
     for (const img of this._artPool) img.setVisible(showBuildings && img._used === true);
     if (this.consGfx) this.consGfx.setVisible(showBuildings);
     if (this.ruinGfx) this.ruinGfx.setVisible(showBuildings);
@@ -6826,6 +6911,7 @@ export class GameScene extends Phaser.Scene {
     on('stats', () => { /* etiketler zamanlayıcıyla güncellenir */ });
     on('naval', (e) => this._playShip(e));
     on('trade', (e) => this._playTrade(e));
+    on('navalIntercepted', (e) => this._playIntercept(e));
     on('warships', (list) => this._syncWarships(list));
     on('cityRecruits', (c) => { if (c && c.root >= 0) this.fx.floatText(c.root, `+${formatNumber(c.amount)} ASKER`, THEME_CSS.greenSoft); });
     on('tradeGain', (g) => { if (g && g.tile >= 0) this.fx.floatText(g.tile, `+${formatGold(g.amount)}`, THEME_CSS.iceSoft); });
@@ -6839,6 +6925,7 @@ export class GameScene extends Phaser.Scene {
     });
     on('matchStart', () => {
       this._syncWarships([]);
+      if (this._lanes) { this._lanes.clear(); this._lanesDirty = true; }
       this._select(null);
       this._syncBorderStyles();
       this._repaintAll();
@@ -6893,7 +6980,10 @@ export class GameScene extends Phaser.Scene {
       }
       case 'bomb:explode': {
         this.fx.explosion(e.tile, e.bomb, e.radius, e.id, this.world.ownerCosmetic(e.attacker, 'blast'));
-        if (e.bomb === 'HYDROGEN') {
+        if (e.bomb === 'ORBITAL') {
+          this.fx.shake(900, 0.018);
+          this.fx.dustFlash(320);
+        } else if (e.bomb === 'HYDROGEN') {
           this.fx.shake(700, 0.014);
           this.fx.dustFlash(260);
         } else if (e.bomb === 'NUCLEAR') {
@@ -6969,7 +7059,7 @@ export class GameScene extends Phaser.Scene {
       if (onPoint) onPoint(p);
     };
     put(0);
-    this.tweens.addCounter({
+    return this.tweens.addCounter({
       from: 0, to: 1, duration: Math.max(300, durationMs), ease: 'Linear',
       onUpdate: (tw) => put(tw.getValue()),
       onComplete: () => { put(1); if (onDone) onDone(); },
@@ -6987,10 +7077,41 @@ export class GameScene extends Phaser.Scene {
     if (!route.ok) return; // rota yok: sunucu zaten başlatmaz
     const ship = this._shipGfx(e.attacker, 'LANDING');
     this._scaleShip(ship, TRADE_SHIP_SCALE, 1);
-    this._sail(ship, route.tiles, e.durationMs || 3000, (p) => {
+    if (!this._landings) this._landings = new Map();
+    const tw = this._sail(ship, route.tiles, e.durationMs || 3000, (p) => {
       const dir = p.dx >= 0 ? 1 : -1;
       if (Math.abs(p.dx) > 1e-6 && ship.shipDir !== dir) this._scaleShip(ship, TRADE_SHIP_SCALE, dir);
-    }, () => this._dropShip(ship));
+    }, () => { this._landings.delete(e.id); this._dropShip(ship); });
+    this._landings.set(e.id, { ship, tw });
+  }
+
+  /**
+   * Revizyon 45: çıkarma gemisi savaş gemisince durduruldu. Gemi yolda donar, savaş gemisi ona döner (`engage`),
+   * patlama + yüzen metin gösterilir, çıkarma gemisi batar. Sunucu sonucu belirler; burada yalnızca görüntü oynar.
+   */
+  _playIntercept(e) {
+    const entry = this._landings && this._landings.get(e.id);
+    const map = this.world.map;
+    const wsh = this._warshipObjs && this._warshipObjs.get(e.by);
+    let tile = e.tile;
+    if (entry) {
+      const { ship, tw } = entry;
+      if (tw && tw.stop) tw.stop();
+      this._landings.delete(e.id);
+      const tx = Math.max(0, Math.min(map.width - 1, Math.floor(ship.x / TILE)));
+      const ty = Math.max(0, Math.min(map.height - 1, Math.floor(ship.y / TILE)));
+      tile = map.idx(tx, ty);
+      if (wsh) wsh.engage = { x: ship.x, y: ship.y, until: this.world.gameNow() + 2600 };
+      this.tweens.add({
+        targets: ship, alpha: 0, angle: ship.shipDir >= 0 ? 14 : -14, y: ship.y + TILE * 0.6, duration: 1400, ease: 'Sine.easeIn',
+        onComplete: () => this._dropShip(ship),
+      });
+    }
+    if (tile >= 0 && this.fx) {
+      this.fx.explosion(tile, 'NAPALM', 2);
+      const me = this.world.youOwner;
+      if (e.attacker === me || e.owner === me) this.fx.floatText(tile, e.attacker === me ? 'ÇIKARMA DURDURULDU' : 'ÇIKARMA ENGELLENDİ', THEME_CSS.redSoft || THEME_CSS.goldSoft);
+    }
   }
 
   /**
@@ -7005,6 +7126,7 @@ export class GameScene extends Phaser.Scene {
     const leg1 = seaRoute(map, e.fromTile, hasVia ? e.viaTile : e.toTile);
     const leg2 = hasVia ? seaRoute(map, e.viaTile, e.toTile) : null;
     if (!leg1.ok || (hasVia && !leg2.ok)) return;
+    this._noteLane(e, hasVia ? seaRoute(map, e.fromTile, e.toTile) : leg1);
     const ship = this._shipGfx(e.owner, 'TRADE');
     const total = Math.max(500, e.durationMs || 3000);
     const firstMs = hasVia && e.viaAt > e.departAt ? Math.max(300, e.viaAt - e.departAt) : total;
@@ -7023,8 +7145,10 @@ export class GameScene extends Phaser.Scene {
    * Gemi stili: sahibin kuşandığı GEMİ SKİNİ (kind / c1 gövde / c2 vurgu); skin yoksa mat gri gövde + sahip rengi vurgusu
    * (gövde rengi doku üretiminde sahip rengiyle ılımlı harmanlanır). Ticaret, savaş ve çıkarma gemisi aynı boyayı taşır.
    */
-  _shipStyle(owner) {
-    const skin = this.world.ownerCosmetic(owner, 'ship');
+  _shipStyle(owner, cls = 'TRADE') {
+    // Revizyon 45: önce sınıfa özel skin (savaş / ticaret / çıkarma), yoksa genel filo skini
+    const slot = cls === 'WARSHIP' ? 'wship' : cls === 'LANDING' ? 'lship' : 'tship';
+    const skin = this.world.ownerCosmetic(owner, slot) || this.world.ownerCosmetic(owner, 'ship');
     const kind = skin && skin.kind ? skin.kind : 'plain';
     const hull = skin && Number.isFinite(skin.c1) ? skin.c1 : null;
     const accent = skin && Number.isFinite(skin.c2) ? skin.c2 : this._ownerColor(owner);
@@ -7036,7 +7160,7 @@ export class GameScene extends Phaser.Scene {
    * hareket sırasında yeniden çizim yok. Doku üretilemezse eski vektör gövde (drawShipHull) yedek olarak çizilir.
    */
   _shipGfx(owner, cls = 'TRADE') {
-    const style = this._shipStyle(owner);
+    const style = this._shipStyle(owner, cls);
     const skin = { kind: style.kind, hull: style.hull, accent: style.accent };
     const key = ensureShipArt(this, cls, style);
     let obj;
@@ -7126,6 +7250,16 @@ export class GameScene extends Phaser.Scene {
     for (const o of this._warshipObjs.values()) {
       const p = warshipPatrolPoint(o.plan, now);
       const bob = Math.sin(now / 520 + o.tile) * 0.12;
+      if (o.engage && o.engage.until > now) {
+        // Revizyon 45: yakalanan çıkarma gemisine doğru atılır (devriye noktasından hedefe yumuşak geçiş)
+        const k = Math.min(1, 1 - (o.engage.until - now) / 2600 + 0.15);
+        const ex = p.x * TILE + (o.engage.x - p.x * TILE) * k * 0.8;
+        const ey = p.y * TILE + (o.engage.y - p.y * TILE) * k * 0.8;
+        o.hull.setPosition(ex, ey);
+        const d = o.engage.x - p.x * TILE >= 0 ? 1 : -1;
+        if (o.hull.shipDir !== d) this._scaleShip(o.hull, WARSHIP_SCALE, d);
+        continue;
+      }
       o.hull.setPosition(p.x * TILE, (p.y + bob * 0.1) * TILE);
       const dir = p.dx >= 0 ? 1 : -1;
       if (Math.abs(p.dx) > 1e-4 && o.hull.shipDir !== dir) this._scaleShip(o.hull, WARSHIP_SCALE, dir);
@@ -7160,6 +7294,7 @@ export class GameScene extends Phaser.Scene {
     this._updateLod(); // sürükle-bırak / hedefleme başlayınca bitince seviye değişebilir
     if (this._buildingsDirty && this._shownLod >= 1) this._drawBuildings(); // BÖLGE seviyesinde çizilmez
     if (this._roadsDirty && this._shownLod >= 1) this._drawRoads();
+    if (this._lanesDirty && this._shownLod >= 1) this._drawLanes();
     this._consAcc += delta;
     if (this._consAcc >= 150 && (this._consDrawn || this.world.constructions.size > 0)) {
       this._consAcc = 0;
@@ -7170,6 +7305,7 @@ export class GameScene extends Phaser.Scene {
       this._ruinAcc = 0;
       // Süresi dolan kraterleri temizle ve katmanı yenile
       if (this.world.map.pruneRuins(this.world.gameNow()) > 0) this._ruinsDirty = true;
+      this._pruneLanes();
     }
     if (this._ruinsDirty && this._shownLod >= 1) this._drawRuins();
     if (this._homePulse || (this.homeGfx && this._homeDrawn)) { this._drawHomePulse(delta); this._homeDrawn = !!this._homePulse; }
@@ -7422,11 +7558,15 @@ export class MenuScene extends Phaser.Scene {
     this.flagFrame = rect(this, 0, 0, 68, 48, THEME.panel, 1, 11, PAL.info);
     this.flagGfx = this.add.graphics().setDepth(12);
 
+    // Revizyon 45: ad + KALEM düğmesi (eski soluk "dokun" yazısı yerine mobil oyunlardaki gibi açık bir düzenle düğmesi); seviye rozeti bayrağın köşesinde
     this.nameText = text(this, 0, 0, '', 18, THEME_CSS.text, true, 12);
-    this.nameHint = text(this, 0, 0, 'Adı değiştirmek için dokun', 10, THEME_CSS.textMute, false, 12);
+    this.editBox = rect(this, 0, 0, 30, 30, THEME.panel, 1, 12.5, THEME.goldSoft);
+    this.editIc = makeIcon(this, 'pencil', 0, 0, 16, THEME.goldSoft).setDepth(13);
     this.nameHit = rect(this, 0, 0, 180, 40, 0xffffff, 0.001, 13);
     this.nameHit.setInteractive({ useHandCursor: true });
     this.nameHit.on('pointerdown', () => this._rename());
+    this.lvBox = rect(this, 0, 0, 34, 20, THEME.gold, 1, 12.5, THEME.goldSoft);
+    this.lvText = text(this, 0, 0, '1', 12, '#14110a', true, 13).setOrigin(0.5);
 
     this.rankIc = makeIcon(this, 'rank_0', 0, 0, 20, THEME.goldSoft).setDepth(12);
     this.rankText = text(this, 0, 0, '', 14, THEME_CSS.goldSoft, true, 12);
@@ -7458,7 +7598,7 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _buildButtons() {
     const a = this.audio;
-    this.startBtn = button(this, 'HIZLI OYUN', 300, 48, () => this._start(), {
+    this.startBtn = button(this, 'HIZLI MAÇ', 300, 48, () => this._start(), {
       fill: COLORS.btnActive, size: 18, audio: a, display: true,
     });
     this.rankedBtn = button(this, '', 300, 48, () => this._openRanked(), {
@@ -7468,18 +7608,18 @@ export class MenuScene extends Phaser.Scene {
       fill: SECTIONS.store.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'store', display: true,
     });
     // Envanter (Revizyon 28): sahip olunanlar + doğrudan KUŞAN
-    this.invBtn = button(this, 'ENVANTER', 150, 40, () => this._openInventory(), {
+    this.invBtn = button(this, SECTIONS.inventory.label, 150, 40, () => this._openInventory(), {
       fill: SECTIONS.inventory.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'flag', display: true,
     });
     this.questBtn = button(this, 'GÖREVLER', 150, 40, () => this._openQuests(), {
       fill: SECTIONS.quests.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'target', display: true,
     });
     // Sezon: aylık ödül hattı (Revizyon 25). Hazır ödül varsa yeşil + sayı.
-    this.seasonBtn = button(this, 'SEZON', 150, 40, () => this._openSeason(), {
+    this.seasonBtn = button(this, SECTIONS.season.label, 150, 40, () => this._openSeason(), {
       fill: SECTIONS.season.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'crown', display: true,
     });
     // Liderlik: global En İyi 100 (Ranked LP ve Seviye / XP) - Revizyon 26
-    this.leaderBtn = button(this, 'LİDERLİK', 150, 40, () => this._openLeaderboard(), {
+    this.leaderBtn = button(this, SECTIONS.leaderboard.label, 150, 40, () => this._openLeaderboard(), {
       fill: SECTIONS.leaderboard.deep, size: 14, audio: a, iconTop: true, iconSize: 20, icon: 'star', display: true,
     });
   }
@@ -7538,19 +7678,19 @@ export class MenuScene extends Phaser.Scene {
     this.card.setPosition(cx, topY).setSize(cw, cardH);
     this.cardHit.setPosition(cx, topY).setSize(cw, cardH);
     if (this.cardHit.input && this.cardHit.input.hitArea && this.cardHit.input.hitArea.setSize) this.cardHit.input.hitArea.setSize(cw, cardH);
-    this.profileHint.setFontSize(Math.round(11 * kf));
-    this.profileHint.setPosition(cx + cw - 12, topY + 12);
+    this.profileHint.setFontSize(Math.round(12 * kf));
+    this.profileHint.setPosition(cx + cw - 12, topY + 14);
 
     this.flagFrame.setPosition(cx + 14, topY + 14);
     this.flagGfx.setPosition(0, 0);
     this.nameText.setFontSize(Math.round(20 * kf));
-    this.nameHint.setFontSize(Math.round(11 * kf));
-    this.nameText.setPosition(cx + 96, topY + 10);
-    this.nameHint.setPosition(cx + 96, topY + 10 + Math.round(26 * kf));
-    this.nameHit.setPosition(cx + 90, topY + 8);
-    const nameHitW = Math.max(80, Math.min(200, cw - 96 - 64)); // sağ üstteki "PROFİL >" alanını kapatmaz
-    this.nameHit.setSize(nameHitW, 44);
-    if (this.nameHit.input && this.nameHit.input.hitArea && this.nameHit.input.hitArea.setSize) this.nameHit.input.hitArea.setSize(nameHitW, 44);
+    this.nameText.setPosition(cx + 96, topY + 12);
+    this._nameX = cx + 96;
+    this._nameY = topY + 12;
+    this._nameMaxW = Math.max(60, cw - 96 - 44 - 64); // kalem düğmesi + sağ üstteki PROFİL düğmesi için pay
+    this.lvBox.setPosition(cx + 14 + 68 - 36, topY + 14 + 48 - 12);
+    this.lvText.setPosition(cx + 14 + 68 - 36 + 17, topY + 14 + 48 - 12 + 10);
+    this._placeNameEdit();
     this.rankText.setFontSize(Math.round(15 * kf));
     this.rankIc.setPosition(cx + 106, topY + Math.max(62, Math.round(40 + 26 * kf)));
     this.rankText.setPosition(cx + 122, topY + Math.max(52, Math.round(30 + 26 * kf)));
@@ -7645,6 +7785,21 @@ export class MenuScene extends Phaser.Scene {
     this.version.setPosition(W - 10, bottom - 4);
   }
 
+  /** Kalem düğmesini adın hemen sağına yerleştirir (ad uzunluğu değişince de çağrılır). */
+  _placeNameEdit() {
+    if (!this.editBox || this._nameX === undefined) return;
+    fitText(this.nameText, this._nameMaxW || 120, 0.65);
+    const sx = Number.isFinite(this.nameText.scaleX) ? this.nameText.scaleX : 1;
+    const w = (Number.isFinite(this.nameText.width) ? this.nameText.width : 0) * sx;
+    const bx = this._nameX + w + 8;
+    const by = this._nameY - 2;
+    this.editBox.setPosition(bx, by);
+    this.editIc.setPosition(bx + 15, by + 15);
+    const hw = w + 8 + 30 + 6;
+    this.nameHit.setPosition(this._nameX - 6, this._nameY - 8).setSize(hw, 44);
+    if (this.nameHit.input && this.nameHit.input.hitArea && this.nameHit.input.hitArea.setSize) this.nameHit.input.hitArea.setSize(hw, 44);
+  }
+
   /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
   _applySafe(size) {
     const v = applySafeViewport(this, size);
@@ -7667,6 +7822,8 @@ export class MenuScene extends Phaser.Scene {
     const rank = w.getRank();
 
     this.nameText.setText(p.name);
+    this._placeNameEdit();
+    this.lvText.setText(String(w.getLevel()));
     this.rankText.setText(`${rank.rankName}  •  Seviye ${rank.rankIndex + 1}`);
     setIcon(this.rankIc, rankIconId(rank.rankIndex), THEME.goldSoft);
 
@@ -7722,7 +7879,7 @@ export class MenuScene extends Phaser.Scene {
       drawFlag(this.flagGfx, fx + 4, fy + 4, 60, 40, flag.spec); // ülke dahil tüm bayraklar kodla çizilir
     }
 
-    this.startBtn.setLabel('HIZLI OYUN');
+    this.startBtn.setLabel('HIZLI MAÇ');
     // Günlük ödül hazırsa mağaza düğmesinde hediye simgesi (yarım genişlikte yazı sığmaz)
     const dailyReady = this.world.network && this.world.network.status === NET_STATUS.CONNECTED && !p.loginClaimedToday;
     this.storeBtn.setLabel('MAĞAZA');
@@ -7735,7 +7892,7 @@ export class MenuScene extends Phaser.Scene {
     this.questBtn.setFill(claimable > 0 ? THEME.green : SECTIONS.quests.deep);
     // Hak edilmiş ama toplanmamış sezon kademeleri sezon düğmesinde
     const seasonReady = this.world.getSeasonClaimable();
-    this.seasonBtn.setLabel(seasonReady > 0 ? `SEZON (${seasonReady})` : 'SEZON');
+    this.seasonBtn.setLabel(seasonReady > 0 ? `${SECTIONS.season.label} (${seasonReady})` : SECTIONS.season.label);
     this.seasonBtn.setFill(seasonReady > 0 ? THEME.green : SECTIONS.season.deep);
 
     this._refreshSound();
@@ -8006,13 +8163,13 @@ const AD_H = 46;
 const GROUPS = [
   { id: 'featured', label: 'VİTRİN', tabs: ['featured'] },
   { id: 'offers', label: 'TEKLİF', tabs: ['offers'] },
-  { id: 'tokens', label: 'JETON', tabs: ['tokens'] },
   { id: 'flag', label: 'BAYRAK', tabs: ['country', 'historical', 'legendary'] },
   { id: 'identity', label: 'KİMLİK', tabs: ['emblem', 'title', 'frame', 'card'] },
-  { id: 'map', label: 'HARİTA', tabs: ['border', 'trail', 'pattern', 'maptheme', 'ship'] },
+  { id: 'map', label: 'HARİTA', tabs: ['border', 'trail', 'pattern', 'maptheme', 'wship', 'tship', 'lship', 'ship'] },
   { id: 'fx', label: 'EFEKT', tabs: ['blast', 'bldg', 'victory', 'elim'] },
-  { id: 'emote', label: 'İŞARET', tabs: ['emote'] },
-  { id: 'sets', label: 'SETLER', tabs: ['sets'] },
+  { id: 'emote', label: 'TEPKİ', tabs: ['emote'] },
+  { id: 'sets', label: 'SET', tabs: ['sets'] },
+  { id: 'tokens', label: 'JETON', tabs: ['tokens'] },
 ];
 const GROUP_OF = {};
 for (const g of GROUPS) for (const t of g.tabs) GROUP_OF[t] = g;
@@ -8020,7 +8177,7 @@ for (const g of GROUPS) for (const t of g.tabs) GROUP_OF[t] = g;
 const TAB_LABELS = {
   country: 'ÜLKELER', historical: 'TARİHİ', legendary: 'EFSANEVİ',
   emblem: 'AMBLEM', title: 'UNVAN', frame: 'ÇERÇEVE', card: 'KART',
-  border: 'SINIR', trail: 'İZ', pattern: 'DESEN', maptheme: 'TEMA', ship: 'GEMİ',
+  border: 'SINIR', trail: 'İZ', pattern: 'DESEN', maptheme: 'TEMA', wship: 'DEVRİYE', tship: 'KARGO', lship: 'ÇIKARMA', ship: 'FİLO',
   blast: 'BOMBA', bldg: 'BİNA', victory: 'ZAFER', elim: 'ELENME',
 };
 const isSetItem = (item) => !!item && Array.isArray(item.items);
@@ -8163,16 +8320,7 @@ export class StoreScene extends Phaser.Scene {
   _layoutHeader() {
     const top = this._top();
     layoutHeaderBar(this, top);
-    const ct = COSMETIC_TYPES[this.tab];
-    this.sub.setText(
-      ct ? ct.help
-        : this.tab === 'featured' ? 'Günün teklifi ve öne çıkan paketler.'
-          : this.tab === 'offers' ? 'Başlangıç, haftalık ve Maaş Kartı teklifleri; biten sezonların ürünleri arşivde.'
-          : this.tab === 'tokens' ? ''
-            : this.tab === 'emote' ? 'Askeri İşaret: 10 sn arayla gönderilir; komşuların ve toprağını görenler 3 sn görür.'
-            : this.tab === 'sets' ? `Parçaları tek tek almaktan %${Math.round((1 - SET_DISCOUNT) * 100)} ucuz. Sete dokun: eksik parçalar alınır ve kuşanılır.`
-              : 'Bayrağın harita üzerinde isminin üstünde görünür.'
-    );
+    this.sub.setText(''); // Revizyon 45: açıklayıcı alt yazılar kaldırıldı (kartlar kendini anlatır)
     this.sub.setPosition(104, 32);
     this.balance.setPosition(this.w - 12, 12);
     this._placeBalanceIcon();
@@ -8182,7 +8330,7 @@ export class StoreScene extends Phaser.Scene {
     this.tabBtns.forEach((b, i) => {
       b.resize(tw - 4, TAB_H - 4);
       b.setPos(i * tw + 2, HEADER_H);
-      b.setFill(GROUPS[i].id === grp.id ? COLORS.btnActive : COLORS.btn);
+      b.setFill(GROUPS[i].id === grp.id ? COLORS.btnActive : GROUPS[i].id === 'tokens' ? THEME.goldDeep : COLORS.btn);
     });
     const showSubs = grp.tabs.length > 1;
     const sw = this.w / grp.tabs.length;
@@ -8794,10 +8942,10 @@ export class StoreScene extends Phaser.Scene {
       });
       y += Math.ceil(list.length / cols) * (ch + pad) + 6;
     };
-    section('ÜCRETSİZ İŞARETLER', EMOTES.filter((e) => e.free));
-    section('MAĞAZA İŞARETLERİ', EMOTES.filter((e) => !e.free));
+    section('ÜCRETSİZ TEPKİLER', EMOTES.filter((e) => e.free));
+    section('MAĞAZA TEPKİLERİ', EMOTES.filter((e) => !e.free));
 
-    this._label(pad, y, 'İşaretler maçta alt şeritteki İŞARET düğmesinden seçilir. Satın aldıkların hesabında kalır.', 11, THEME_CSS.textDim, false, [0, 0], W - pad * 2);
+    this._label(pad, y, 'Tepkiler maçta alt şeritteki TEPKİ düğmesinden seçilir.', 11, THEME_CSS.textDim, false, [0, 0], W - pad * 2);
     y += 34;
     this._emoteH = y + 10;
   }
@@ -8827,7 +8975,7 @@ export class StoreScene extends Phaser.Scene {
   _onEmoteTap(def) {
     const w = this.world;
     if (def.free || w.ownsEmote(def.id)) {
-      this.toasts.show(`${def.name} (${def.meaning}): maçta İŞARET düğmesinden gönderirsin.`, 'info');
+      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
       return;
     }
     const price = emotePrice(def.id);
@@ -8837,8 +8985,8 @@ export class StoreScene extends Phaser.Scene {
     }
     const rar = COSMETIC_RARITY[def.rarity];
     this._confirm({
-      title: 'İşaret Satın Al',
-      body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta İŞARET düğmesinden gönderilir.`,
+      title: 'Tepki Satın Al',
+      body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta TEPKİ düğmesinden gönderilir.`,
       confirmLabel: 'SATIN AL',
       price,
       onConfirm: () => { this._buyFrom = null; this._buyEmote(def); },
@@ -8859,7 +9007,7 @@ export class StoreScene extends Phaser.Scene {
       groupId: 'emote',
       prestige: def.rarity === 'epic' || def.rarity === 'legendary',
     });
-    this.toasts.show(`${def.name} işareti satın alındı. Maçta İŞARET düğmesinden kullan.`, 'good');
+    this.toasts.show(`${def.name} tepkisi satın alındı. Maçta TEPKİ düğmesinden kullan.`, 'good');
   }
 
   // -------------------------------------------------------------------
@@ -9277,7 +9425,7 @@ export class StoreScene extends Phaser.Scene {
       card.gfx.fillRect(16, 24, CARD_W - 40, 4);
     } else if (item.type === 'maptheme') {
       drawMapThemePreview(card.gfx, 8, 6, CARD_W - 16, 46, item.colors);
-    } else if (item.type === 'ship') {
+    } else if (item.type === 'ship' || item.type === 'wship' || item.type === 'tship' || item.type === 'lship') {
       drawShipPreview(card.gfx, 8, 6, CARD_W - 16, 46, item.kind, item.c1, item.c2);
     }
     this._decorateCard(card, isDeal ? 'deal' : limited ? 'limited' : null);
@@ -9650,8 +9798,8 @@ export class StoreScene extends Phaser.Scene {
       case 'unknown_flag': return 'Bilinmeyen bayrak.';
       case 'unknown_cosmetic': return 'Bilinmeyen ürün.';
       case 'unknown_set': return 'Bilinmeyen set.';
-      case 'unknown_emote': return 'Bilinmeyen işaret.';
-      case 'free_item': return 'Bu işaret ücretsiz.';
+      case 'unknown_emote': return 'Bilinmeyen tepki.';
+      case 'free_item': return 'Bu tepki ücretsiz.';
       case 'earn_only': return 'Bu ürün satın alınamaz; oynayarak kazanılır.';
       case 'locked': return 'Bu ürün Dereceli lig kilidi altında.';
       case 'no_account': return 'Hesap doğrulanıyor, birkaç saniye sonra tekrar deneyin.';
@@ -10303,7 +10451,7 @@ export const AI_BEHAVIOR = Object.freeze({
 
   tribeSpawnMinDistance: 9,   // Revizyon 44: harita 380x150 (eskiden 6)
   tribeClaimRadius: 2,
-  commanderSpawnMinDistance: 12,  // Revizyon 44 (eskiden 7)
+  commanderSpawnMinDistance: 14,  // Revizyon 45 (R44: 12; eskiden 7): en-iyi-aday örneklemesiyle birlikte düzgün dağılım
   commanderClaimRadius: 4,   // 4: 5x5 Füze Silosu başlangıç bölgesine sığar
 
   buildIntervalMs: 20000,
@@ -10996,8 +11144,8 @@ const REASON_TEXT = Object.freeze({
   not_enough_gold: 'Yeterli altın yok.',
   not_owner: 'Bu karo size ait değil.',
   occupied: 'Alanda başka türden bir bina var.',
-  emote_not_owned: 'Bu işarete sahip değilsiniz. Mağaza > İŞARET.',
-  emote_cooldown: 'İşaret beklemede.',
+  emote_not_owned: 'Bu tepkiye sahip değilsiniz. Mağaza > TEPKİ.',
+  emote_cooldown: 'Tepki beklemede.',
   not_coastal: 'Liman sadece kıyıya kurulur.',
   out_of_bounds: 'Bina harita dışına taşıyor.',
   ruins: 'Bomba krateri: bu bölge bir süre alınamaz / inşa edilemez.',
@@ -11588,11 +11736,11 @@ export class ClientWorld extends Emitter {
     }
     if (p.reason === 'emote_cooldown' && Number.isFinite(p.leftMs)) {
       this._emoteReadyAt = Date.now() + p.leftMs; // sunucunun saatine uy
-      this.emit('toast', { text: `İşaret beklemede: ${Math.ceil(p.leftMs / 1000)} sn`, kind: 'warn' });
+      this.emit('toast', { text: `Tepki beklemede: ${Math.ceil(p.leftMs / 1000)} sn`, kind: 'warn' });
       return;
     }
     this._emoteReadyAt = 0; // reddedilen istek bekleme başlatmaz
-    this.emit('toast', { text: REASON_TEXT[p.reason] || TR.reasons[p.reason] || 'İşaret gönderilemedi.', kind: 'warn' });
+    this.emit('toast', { text: REASON_TEXT[p.reason] || TR.reasons[p.reason] || 'Tepki gönderilemedi.', kind: 'warn' });
   }
 
   /** emote:show { from, id } -> sahne ikonu gösterir. Bozuk paket sessizce yok sayılır. */
@@ -12247,6 +12395,15 @@ export class ClientWorld extends Emitter {
         break;
       case 'naval:launch':
         this.emit('naval', e);
+        break;
+      case 'warship:intercept':
+        // Revizyon 45: savaş gemisi menzilindeki çıkarma gemisine yöneldi (animasyon; sonuç 'naval:intercepted' ile gelir)
+        this.emit('warshipIntercept', e);
+        break;
+      case 'naval:intercepted':
+        if (e.attacker === me) this.emit('toast', { text: `Çıkarma gemin ${this.ownerName(e.owner)} savaş gemisince durduruldu: ${e.lost} asker kaybedildi`, kind: 'warn' });
+        else if (e.owner === me) this.emit('toast', { text: `Savaş geminiz bir çıkarmayı durdurdu: ${e.lost} düşman askeri etkisiz`, kind: 'good' });
+        this.emit('navalIntercepted', e);
         break;
       case 'trade:launch':
         this.emit('trade', e); // gemi animasyonu (ara noktalı)
@@ -13111,10 +13268,12 @@ export const COMBAT_CONFIG = Object.freeze({
       //   TAMAMIYLA birlikte tek vuruşta yıkar; istisna YOKTUR (Revizyon 28). neutralize: karoyu da sahipsiz bırakır
       //   (Kimyasal toprağı bırakır, yalnızca bina + asker alır).
       // tilesPerSecond / minFlightMs: uçuş hızı (karo/sn) ve en kısa uçuş (Revizyon 29: ağır bomba yavaş = daha çok tepki süresi)
-      NAPALM:   Object.freeze({ radius: 3, neutralize: true,  destroyBuildings: true, troopKill: 0.10, interceptChance: 0.60, ruinMs: 15000, cooldownMs: 10000, tilesPerSecond: 14, minFlightMs: 4000 }),
-      CHEMICAL: Object.freeze({ radius: 4, neutralize: false, destroyBuildings: true, troopKill: 0.30, interceptChance: 0.60, ruinMs: 20000, cooldownMs: 15000, tilesPerSecond: 12, minFlightMs: 5000 }),
-      NUCLEAR:  Object.freeze({ radius: 5, neutralize: true,  destroyBuildings: true, troopKill: 0.40, interceptChance: 0.40, ruinMs: 30000, cooldownMs: 25000, tilesPerSecond: 10, minFlightMs: 6000 }),
-      HYDROGEN: Object.freeze({ radius: 6, neutralize: true,  destroyBuildings: true, troopKill: 0.40, interceptChance: 0.25, ruinMs: 40000, cooldownMs: 45000, tilesPerSecond: 8,  minFlightMs: 8000 }),
+      // Revizyon 45: zayıf bombalar güçlendi (yarıçap / asker kaybı), SAM yakalama oranları ağırlığa göre düşürüldü; ORBITAL zenginler için
+      NAPALM:   Object.freeze({ radius: 4, neutralize: true,  destroyBuildings: true, troopKill: 0.15, interceptChance: 0.55, ruinMs: 15000, cooldownMs: 10000, tilesPerSecond: 14, minFlightMs: 4000 }),
+      CHEMICAL: Object.freeze({ radius: 5, neutralize: false, destroyBuildings: true, troopKill: 0.35, interceptChance: 0.55, ruinMs: 20000, cooldownMs: 15000, tilesPerSecond: 12, minFlightMs: 5000 }),
+      NUCLEAR:  Object.freeze({ radius: 6, neutralize: true,  destroyBuildings: true, troopKill: 0.45, interceptChance: 0.35, ruinMs: 30000, cooldownMs: 25000, tilesPerSecond: 10, minFlightMs: 6000 }),
+      HYDROGEN: Object.freeze({ radius: 7, neutralize: true,  destroyBuildings: true, troopKill: 0.50, interceptChance: 0.20, ruinMs: 40000, cooldownMs: 45000, tilesPerSecond: 8,  minFlightMs: 8000 }),
+      ORBITAL:  Object.freeze({ radius: 9, neutralize: true,  destroyBuildings: true, troopKill: 0.60, interceptChance: 0.10, ruinMs: 60000, cooldownMs: 70000, tilesPerSecond: 7,  minFlightMs: 10000 }),
     }),
   }),
 
@@ -13443,6 +13602,7 @@ export class Combat {
     this.attacks = new Map();     // id -> saldırı
     this.attackKeys = new Map();  // "attacker:target" -> id (birleştirme için)
     this.navalInvasions = new Map();
+    this.navalIntercept = null; // Revizyon 45: TradeSystem bağlar (savaş gemisi çıkarmayı durdurma)
     this.nextId = 1;
     this.lastLaunch = new Float64Array(OWNER_ARRAY_SIZE);
 
@@ -13975,6 +14135,18 @@ export class Combat {
     return { ok: true, id: inv.id, arriveAt: inv.arriveAt, durationMs };
   }
 
+  /** Revizyon 45: çıkarma gemisi savaş gemisince durduruldu: askerlerin `loss` oranı ölür, kalanı limana geri döner. */
+  _interceptNaval(inv, loss) {
+    this.navalInvasions.delete(inv.id);
+    const lost = Math.min(inv.troops, Math.round(inv.troops * loss));
+    const back = inv.troops - lost;
+    if (back > 0 && this.troops.isAlive(inv.attacker)) this.troops.addTroops(inv.attacker, back);
+    this.events.push({
+      type: 'naval:intercepted', id: inv.id, attacker: inv.attacker, by: inv.interceptBy, owner: inv.interceptOwner,
+      tile: inv.interceptTile, troops: inv.troops, lost, returned: back,
+    });
+  }
+
   _resolveNavalArrival(inv) {
     this.navalInvasions.delete(inv.id);
     const attacker = inv.attacker;
@@ -14034,6 +14206,12 @@ export class Combat {
     this._tickReturns();
 
     for (const inv of [...this.navalInvasions.values()]) {
+      // Revizyon 45: düşman savaş gemisi menzilinde yakalanan çıkarma varıştan önce durdurulur
+      if (inv.interceptAt && inv.interceptAt <= this.time && inv.interceptAt < inv.arriveAt) {
+        const loss = typeof this.navalIntercept === 'function' ? this.navalIntercept(inv) : -1;
+        if (loss >= 0) { this._interceptNaval(inv, loss); continue; }
+        inv.interceptAt = 0; // savaş gemisi artık yok / müttefik oldu: çıkarma yoluna devam eder
+      }
       if (inv.arriveAt <= this.time) this._resolveNavalArrival(inv);
     }
 
@@ -14743,9 +14921,9 @@ export function ticketLeftover(pkg, level = 'command') {
   return Math.max(0, pkg.tokens - price);
 }
 
-/** Mağaza etiketi: "ELİT + 100 JETON" / "KOMUTA + 100 JETON" (kind verilmezse "BİLET + N JETON"). */
+/** Mağaza etiketi: "ELİT + 100 JETON" / "KOMUTA + 100 JETON" (kind verilmezse "PAS + N JETON"). */
 export function ticketLabel(left, kind) {
-  const name = kind === 'elit' ? 'ELİT' : kind === 'command' ? 'KOMUTA' : 'BİLET';
+  const name = kind === 'elit' ? 'ELİT' : kind === 'command' ? 'KOMUTA' : 'PAS';
   return `${name} + ${left} JETON`;
 }
 
@@ -14915,6 +15093,7 @@ import { BUILDINGS, GAME_RULES, LOBBY, PASSIVE_TRIBES, footprintOffset } from '.
 export const MAP_WIDTH = 380;
 export const MAP_HEIGHT = 150;
 export const MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
+const SPAWN_SAMPLES = 24; // Revizyon 45: başlangıç seçiminde her adım için çekilen aday sayısı
 
 // Projeksiyon: eşdikdörtgen. 1 karo ~ 0.95 derece.
 const LON_MIN = -180;
@@ -15924,7 +16103,10 @@ export class GameMap {
   }
 
   /**
-   * Birbirinden en az `minDistance` karo uzak, sahipsiz ova karoları seçer.
+   * Başlangıç karoları (Revizyon 45: "EN İYİ ADAY" örneklemesi). Her seçimde rastgele `SPAWN_SAMPLES` aday çekilir ve mevcut
+   * seçilmişlere / `exclude` karolarına EN UZAK olan alınır: oyuncular haritaya düzgün dağılır, iç içe doğma azalır. Rastgelelik
+   * korunur (her maçta başka yerler). Hiçbir aday `minDistance` tabanını sağlamıyorsa tüm adaylar taranır (en uzak olan);
+   * bu da 1,5 karonun altındaysa durulur.
    * `exclude`: uzak durulacak karolar (örn. insan oyuncu başlangıçları).
    */
   findSpawnTiles(count, minDistance, rng, exclude = []) {
@@ -15936,30 +16118,49 @@ export class GameMap {
       if (this._landCountAround(i, 2) < 14) continue; // minik adalardan kaçın
       candidates.push(i);
     }
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-    }
-
     const picked = [];
     const blockers = exclude.slice();
-    let minD = minDistance;
-    while (picked.length < count && minD >= 1.5) {
-      const d2 = minD * minD;
-      for (const c of candidates) {
-        if (picked.length >= count) break;
-        if (picked.includes(c)) continue;
-        const cx = this.xOf(c);
-        const cy = this.yOf(c);
-        let ok = true;
-        for (const b of blockers) {
-          const dx = cx - this.xOf(b);
-          const dy = cy - this.yOf(b);
-          if (dx * dx + dy * dy < d2) { ok = false; break; }
-        }
-        if (ok) { picked.push(c); blockers.push(c); }
+    const n = candidates.length;
+    if (n === 0) return picked;
+    const bx = blockers.map((b) => this.xOf(b));
+    const by = blockers.map((b) => this.yOf(b));
+    const minD2 = (c) => {
+      const cx = this.xOf(c);
+      const cy = this.yOf(c);
+      let m = Infinity;
+      for (let k = 0; k < bx.length; k++) {
+        const dx = cx - bx[k];
+        const dy = cy - by[k];
+        const d = dx * dx + dy * dy;
+        if (d < m) m = d;
       }
-      if (picked.length < count) minD *= 0.8;
+      return m;
+    };
+    const floor2 = minDistance * minDistance;
+    const taken = new Set();
+    while (picked.length < count) {
+      let best = -1;
+      let bestD = -1;
+      for (let s = 0; s < SPAWN_SAMPLES; s++) {
+        const c = candidates[Math.floor(rng() * n)];
+        if (taken.has(c)) continue;
+        const d = minD2(c);
+        if (d > bestD) { bestD = d; best = c; }
+      }
+      if (best < 0 || bestD < floor2) {
+        // örnekler tabanı sağlamadı: tüm adaylar taranır (en uzak olan)
+        for (const c of candidates) {
+          if (taken.has(c)) continue;
+          const d = minD2(c);
+          if (d > bestD) { bestD = d; best = c; }
+        }
+      }
+      if (best < 0 || bestD < 2.25) break; // 1,5 karodan yakın yer kalmadı
+      picked.push(best);
+      taken.add(best);
+      blockers.push(best);
+      bx.push(this.xOf(best));
+      by.push(this.yOf(best));
     }
     return picked;
   }
@@ -16661,7 +16862,7 @@ export class Network extends Emitter {
     return this._send(NET_EVENTS.ACTION_ALLIANCE, { op, other });
   }
 
-  /** bomb: 'NAPALM'|'CHEMICAL'|'NUCLEAR'|'HYDROGEN', payWith: 'gold'|'tokens' */
+  /** bomb: 'NAPALM'|'CHEMICAL'|'NUCLEAR'|'HYDROGEN'|'ORBITAL', payWith: 'gold'|'tokens' */
   sendBomb(bomb, tile, payWith) {
     return this._send(NET_EVENTS.ACTION_BOMB, { bomb, tile, payWith });
   }
@@ -17568,6 +17769,7 @@ export const BOMB_STYLE = Object.freeze({
   CHEMICAL: { core: 0xb4bf7c, ring: 0x6b7a2a, big: false },
   NUCLEAR: { core: 0xe3d3a0, ring: 0xc28b35, big: true },
   HYDROGEN: { core: 0xe3dfee, ring: 0x8576a0, big: true },
+  ORBITAL: { core: 0xf2eefc, ring: 0x6f8fb8, big: true },
 });
 
 const tileCenter = (tile) => ({
@@ -18371,6 +18573,16 @@ const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar 
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
+// Revizyon 45: kartta boyut ("5x5 karo") yerine binanın işe yaradığı tek kısa satır; oyuncu yerleşim ölçüsünü düşünmez
+const BUILD_BLURB = Object.freeze({
+  DEFENSE_POST: 'düşman kaybı x3',
+  FACTORY: '+12K altın / dk',
+  CITY: '+25K asker kapasitesi',
+  SAM: 'füze engeller',
+  PORT: 'çıkarma + 15K altın / dk',
+  MISSILE_SILO: 'bomba üssü',
+  WARSHIP: 'gümrük toplar',
+});
 
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
@@ -18411,8 +18623,8 @@ const EMOTE_FAIL = Object.freeze({
   offline: 'Sunucuya bağlı değilsiniz.',
   not_in_match: 'Maçta değilsiniz.',
   attacker_dead: 'Elendiniz.',
-  emote_not_owned: 'Bu işarete sahip değilsiniz.',
-  invalid_payload: 'Geçersiz işaret.',
+  emote_not_owned: 'Bu tepkiye sahip değilsiniz.',
+  invalid_payload: 'Geçersiz tepki.',
 });
 
 const DRAG_HINT = Object.freeze({
@@ -19225,7 +19437,7 @@ export class HUD {
     }
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(id === 'WARSHIP' ? 'limana yakın deniz' : `${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text(BUILD_BLURB[id] || '', 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
       id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
       setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
@@ -19585,8 +19797,8 @@ export class HUD {
   // -------------------------------------------------------------------
   _buildEmotes() {
     // Alt şeritte bomba düğmesinin solunda 44x44 kare düğme: bayrak simgesi + "İŞARET" / kalan saniye
-    this.emoteBtn = this._button('İŞARET', TOUCH.bar, TOUCH.bar, () => this._toggleEmoteMenu(), { size: 10, name: 'emote', bar: true });
-    this.emoteIc = this._icon('flag', 22, THEME.text, 13.5);
+    this.emoteBtn = this._button('TEPKİ', TOUCH.bar, TOUCH.bar, () => this._toggleEmoteMenu(), { size: 10, name: 'emote', bar: true });
+    this.emoteIc = this._icon('speech', 22, THEME.text, 13.5);
 
     // ÜSSÜME DÖN (Revizyon 28): sağ kenarda, üst çubuğun hemen altında 44x44 kare düğme; kamera kendi bölgeme kayar
     this.homeBtn = this._button('ÜSSÜM', 48, 48, () => this._onHome(), { size: 9, depth: 13, name: 'home' });
@@ -19595,7 +19807,7 @@ export class HUD {
     this.homeIc.setVisible(false);
 
     this.emPanel = this._panel(EM_W, EM_H, 20, PAL.info);
-    this.emTitle = this._title('ASKERİ İŞARET', 15, THEME_CSS.text, 22);
+    this.emTitle = this._title('TEPKİ', 15, THEME_CSS.text, 22);
     this.emSub = this._text('', 11, PAL_CSS.dim, false, 22).setOrigin(1, 0);
     this.emClose = this._button('X', 48, 48, () => this._closeEmoteMenu(), {
       name: 'emote-close',
@@ -19705,8 +19917,8 @@ export class HUD {
       this._closeEmoteMenu();
       return;
     }
-    if (res.reason === 'emote_cooldown') this._toast(`İşaret beklemede: ${Math.ceil(res.leftMs / 1000)} sn`, 'warn');
-    else this._toast(EMOTE_FAIL[res.reason] || 'İşaret gönderilemedi.', 'warn');
+    if (res.reason === 'emote_cooldown') this._toast(`Tepki beklemede: ${Math.ceil(res.leftMs / 1000)} sn`, 'warn');
+    else this._toast(EMOTE_FAIL[res.reason] || 'Tepki gönderilemedi.', 'warn');
   }
 
   /** Seçici açıkken: kilit durumları + bekleme yazısı (önbellekli, her karede ucuz). */
@@ -19733,7 +19945,7 @@ export class HUD {
   _refreshEmoteButton() {
     const w = this.world;
     const left = w.phase === 'playing' ? w.emoteCooldownLeftMs() : 0;
-    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'İŞARET');
+    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
     this.emoteIc.setAlpha(left > 0 ? 0.35 : 1);
     this._refreshEmoteMenu();
   }
@@ -19977,11 +20189,7 @@ export class HUD {
     });
     const extra = lobby.players.length - LB_ROWS;
     this.lbMore.setText(extra > 0 ? `+ ${extra} oyuncu daha` : '');
-    this.lbHint.setText(
-      ranked
-        ? '60 kişilik FFA: 1. +50 LP · ilk 10 +20 LP · son 20 −15 LP'
-        : 'Süre dolunca boş slotlar Aktif AI Komutanlarla dolar.'
-    );
+    this.lbHint.setText(''); // Revizyon 45: açıklayıcı ek yazı kaldırıldı (LP tablosu DERECELİ > NASIL İŞLER'de)
     this._layoutLobbyRows();
   }
 
@@ -20693,11 +20901,11 @@ export class HUD {
     let body;
     if (w.mode === 'ranked') {
       body = alive
-        ? `DERECELİ: elenmeden ayrılırsan ${rankedLeavePenalty(w.profile.lp || 0)} LP kaybedersin!\nToprakların Aktif AI Komutana devredilir.`
+        ? `Elenmeden ayrılırsan ${rankedLeavePenalty(w.profile.lp || 0)} LP kaybedersin.`
         : 'Elendin. Ayrılırsan sıralamana göre LP işlenir.';
     } else {
       body = alive
-        ? 'Toprakların Aktif AI Komutana devredilir.\nBu maçtan XP kazanamazsın.'
+        ? 'Ayrılırsan bu maçtan XP kazanamazsın.'
         : 'Elendin. Ana menüye dönebilirsin.';
     }
     this.lvBody.setText(body);
@@ -21470,7 +21678,7 @@ cat > "js/ui/Icons.js" << '__VANTAGE_EOF__'
 // Kimlikler (id):
 //   binalar : b_post b_factory b_city b_sam b_port b_silo  (+ b_warship: savaş gemisi, İNŞA menüsü kartı)
 //   rütbeler: rank_0 .. rank_15 (Er ... Mareşal)
-//   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro
+//   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro bomb_orbit
 //   genel   : soldier token gold globe clock swords store lock unlock gift eye stop
 //             crown flag tribe target arrow_up arrow_down check land star
 //   işaret  : em_sword em_shield em_flag em_march em_skull em_radiation em_keg em_flame_sword em_eagle
@@ -21788,9 +21996,40 @@ function bombHydro(g, cx, cy, r, c) {
   k.disc(-0.46, 0.8, 0.1);
 }
 
+function bombOrbital(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Yörünge topu: hedef halkası + artı nişangâh + üstte uydu gövdesi ve güneş paneli
+  k.ellipse(0, 0.2, 0.82, 0.82, 0, k.lw * 0.9);
+  k.path([0, -0.18, 0, 0.58], k.lw * 0.8);
+  k.path([-0.6, 0.2, 0.6, 0.2], k.lw * 0.8);
+  k.disc(0, 0.2, 0.12);
+  k.poly([-0.16, -0.98, 0.16, -0.98, 0.16, -0.62, -0.16, -0.62]);
+  k.poly([-0.78, -0.92, -0.26, -0.92, -0.26, -0.7, -0.78, -0.7], 0.8);
+  k.poly([0.26, -0.92, 0.78, -0.92, 0.78, -0.7, 0.26, -0.7], 0.8);
+}
+
 // ---------------------------------------------------------------------
 // GENEL İKONLAR
 // ---------------------------------------------------------------------
+function iPencil(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Kalem (adı düzenle): eğik gövde, uç, silgi; altta yazı çizgisi
+  k.poly([0.52, -0.9, 0.9, -0.52, 0.3, 0.08, -0.08, -0.3]);
+  k.poly([-0.14, -0.22, 0.24, 0.16, -0.52, 0.5, -0.82, 0.8, -0.5, 0.18], 0.9);
+  k.path([-0.9, 0.92, 0.9, 0.92], k.lw * 0.9);
+}
+
+function iSpeech(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Konuşma balonu (TEPKİ): köşeleri kırpık gövde + sol altta kuyruk + üç nokta; dolu gövde, noktalar boşluk gibi okunur
+  const body = [-0.86, -0.5, -0.62, -0.74, 0.62, -0.74, 0.86, -0.5, 0.86, 0.22, 0.62, 0.46, -0.1, 0.46, -0.52, 0.86, -0.46, 0.46, -0.62, 0.46, -0.86, 0.22];
+  k.poly(body, 0.34);
+  k.path(body, k.lw * 1.15, true);
+  k.disc(-0.38, -0.14, 0.12);
+  k.disc(0, -0.14, 0.12);
+  k.disc(0.38, -0.14, 0.12);
+}
+
 function iSoldier(g, cx, cy, r, c) {
   const k = mk(g, cx, cy, r, c);
   // Çelik miğfer (kubbe + küçük siperlik), yüz, çene kayışı, omuz
@@ -22111,6 +22350,9 @@ const DRAWERS = {
   bomb_chem: bombChem,
   bomb_nuke: bombNuke,
   bomb_hydro: bombHydro,
+  bomb_orbit: bombOrbital,
+  speech: iSpeech,
+  pencil: iPencil,
   soldier: iSoldier,
   token: iToken,
   gold: iGold,
@@ -22166,6 +22408,7 @@ export const BOMB_ICON = Object.freeze({
   CHEMICAL: Object.freeze({ icon: 'bomb_chem',   color: 0x8a9a45, css: '#8a9a45', soft: '#b4bf7c' }),
   NUCLEAR:  Object.freeze({ icon: 'bomb_nuke',   color: 0xc28b35, css: '#c28b35', soft: '#dcb26a' }),
   HYDROGEN: Object.freeze({ icon: 'bomb_hydro',  color: 0x8576a0, css: '#8576a0', soft: '#b5a7cf' }),
+  ORBITAL:  Object.freeze({ icon: 'bomb_orbit',  color: 0x6f8fb8, css: '#6f8fb8', soft: '#a3bbd9' }),
 });
 
 /** Hesap rütbesi (0..15) -> ikon kimliği. */
@@ -22509,7 +22752,7 @@ export const BADGE_STYLES = Object.freeze({
   value: Object.freeze({ label: 'EN AVANTAJLI', flat: true, a: 0x4b5320, b: 0x5d6829, edge: 0x8a9a45, flame: null, css: '#e6e9ed' }),
   deal: Object.freeze({ label: 'GÜNÜN TEKLİFİ', flat: true, a: 0x6f4d1c, b: 0x7f5a21, edge: 0xc28b35, flame: null, css: '#f4ead3' }),
   // Sezon Bileti paketi etiketi: metin çağıranda belirlenir ("BİLET + 300 JETON", IAP.ticketLeftover), mat altın plaka
-  ticket: Object.freeze({ label: 'BİLET', flat: true, a: 0x5a4a1a, b: 0x6e5a20, edge: 0xc9a24a, flame: null, css: '#f4ead3' }),
+  ticket: Object.freeze({ label: 'PAS', flat: true, a: 0x5a4a1a, b: 0x6e5a20, edge: 0xc9a24a, flame: null, css: '#f4ead3' }),
   limited: Object.freeze({ label: 'LİMİTLİ', flat: true, a: 0x4b3f63, b: 0x5a4d75, edge: 0x8576a0, flame: null, css: '#e6e9ed' }),
   // Revizyon 35: MİTİK nadirlik (animasyonlu, yakut + altın) ve gelir ürünleri etiketleri (mat)
   mythic: Object.freeze({ label: 'MİTİK', flat: false, a: 0x6b0a2a, b: 0xe0245e, edge: 0xffd37a, flame: [0xe0245e, 0xff7a1a, 0xffd37a], css: '#ffffff' }),
@@ -23989,7 +24232,7 @@ export function button(scene, label, w, h, onTap, opts = {}) {
   let fitK = 1;
   const fit = () => {
     if (opts.wrap) return 1;
-    const avail = btn.w - 8 - (icon && !opts.iconTop ? iconSize + 7 : 0);
+    const avail = btn.w - 8 - (icon && !stacked() ? iconSize + 7 : 0);
     const natural = txt.width;
     const k = natural > avail && natural > 0 ? Math.max(BUTTON_MIN_FIT, avail / natural) : 1;
     if (Math.abs(k - fitK) > 0.001) {
@@ -23998,6 +24241,8 @@ export function button(scene, label, w, h, onTap, opts = {}) {
     }
     return k;
   };
+  // Revizyon 45: dikey düzen (ikon üstte) yalnızca ikon + yazı düğmenin yüksekliğine SIĞIYORSA; sığmıyorsa yan yana (eskiden alta taşıyordu)
+  const stacked = () => !!(opts.iconTop && icon && iconSize + 4 + (txt.height || 14) * 0.9 <= btn.h - 6);
   const place = () => {
     const cy = btn.y + btn.h / 2;
     const k = fit();
@@ -24005,7 +24250,7 @@ export function button(scene, label, w, h, onTap, opts = {}) {
       txt.setPosition(btn.x + btn.w / 2, cy);
       return;
     }
-    if (opts.iconTop) {
+    if (stacked()) {
       // Revizyon 36: dikey karo düzeni (ikon üstte, yazı altta): dar karolarda yazı için tam genişlik kalır
       const cx = btn.x + btn.w / 2;
       const th = (txt.height || 14) * k;
@@ -25076,7 +25321,7 @@ export class AudioManager extends Emitter {
             if (e.target === me && e.attacker !== me) this.play('incoming');
             break;
           case 'bomb:explode':
-            this.play(e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' ? 'bomb_big' : 'bomb');
+            this.play(e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' || e.bomb === 'ORBITAL' ? 'bomb_big' : 'bomb');
             this.bumpIntensity(0.4);
             break;
           case 'bomb:intercepted':
@@ -25324,7 +25569,7 @@ class HapticsService {
             break;
           case 'bomb:explode': {
             const hitMe = Array.isArray(e.victims) && e.victims.includes(me);
-            const big = e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN';
+            const big = e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' || e.bomb === 'ORBITAL';
             if (hitMe) {
               if (big) this.notify('error', 0);
               else this.impact('heavy', 0);
@@ -26985,7 +27230,7 @@ const PRIVATE_TYPES = new Set([
   'alliance:expired',
 ]);
 const OWNER_KEYS = ['attacker', 'target', 'a', 'b', 'from', 'to', 'traitor', 'victim', 'owner', 'winner', 'warOwner', 'raider'];
-const TILE_KEYS = ['tile', 'toTile', 'fromTile', 'root'];
+const TILE_KEYS = ['tile', 'toTile', 'fromTile', 'root', 'hitTile', 'stationTile'];
 // Yalnızca hedeflenen oyuncuya giden olaylar ("FÜZE GELİYOR!" uyarısı; konumu görenlere ayrıca bomba:launch gider)
 const TARGET_ONLY_TYPES = new Set(['bomb:warning']);
 
@@ -32373,17 +32618,17 @@ mkdir -p "js/scenes"
 cat > "js/scenes/SeasonScene.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - js/scenes/SeasonScene.js
-// SEZON ekranı (Revizyon 25, 4. Aşama; Revizyon 32: ücretli hat; Revizyon 35: ÇEYREK SEZON + ELİT / KOMUTA + KADEME ATLATMA).
+// SEZON ekranı (Revizyon 25, 4. Aşama; Revizyon 32: ücretli hat; Revizyon 35: ÇEYREK SEZON + ELİT / KOMUTA + KADEMEYİ ATLAMA).
 //
-//   ÜST (sabit)  : sezon adı, kalan süre / başlamasına kalan süre, kademe (örn. 12 / 60), Sezon XP çubuğu,
+//   ÜST (sabit)  : sezon adı, kalan süre / başlamasına kalan süre, kademe (örn. 12 / 60), Pas XP çubuğu,
 //                  "TÜMÜNÜ TOPLA", bilet düğmesi (BİLET AL -> Elit; Elit sahibine KOMUTA'YA GEÇ; Komuta sahibine "AKTİF" etiketi),
-//                  "KADEME ATLAT" (Jeton -> Sezon XP), "BİLGİ".
+//                  "KADEMEYİ ATLA" (Jeton -> Pas XP), "BİLGİ".
 //   HAT (yatay)  : Battle Pass düzeni. Üstte ÜCRETSİZ hat, ortada kademe numarası + ilerleme çizgisi,
 //                  altta BİLET hattı: ELİT ya da KOMUTA (sol sütundaki iki etiket arasında geçiş; biri açıkken diğeri gizlenir,
 //                  böylece düşük ekranlarda satır sayısı iki kalır). 60 kademe, parmakla yatay kaydırılır.
 //                  Sol sütun sabittir.
 //   PERFORMANS   : yalnızca ekranda görünen kademe sütunları (+1 pay) oluşturulur; kaydırdıkça eklenir / silinir.
-//   ÖN SEZON     : sezon başlamadıysa hat önizlenir, geri sayım gösterilir, Sezon XP'si birikmez; bilet alınabilir,
+//   ÖN SEZON     : sezon başlamadıysa hat önizlenir, geri sayım gösterilir, Pas XP'si birikmez; bilet alınabilir,
 //                  Kademe Atlatma yapılamaz.
 //
 //   TAKVİM ve tüm durum SUNUCUDAN gelir (world.getSeason(): startsAt / endsAt / started / pass ...).
@@ -32405,7 +32650,7 @@ import { TR } from '../i18n/tr.js';
 import {
   EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager,
 } from '../ui/Widgets.js';
-import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
+import { buildHeaderBar, layoutHeaderBar, SECTIONS } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon } from '../ui/Icons.js';
 import { plate, PAL } from '../ui/Plates.js';
@@ -32555,7 +32800,7 @@ export class SeasonScene extends Phaser.Scene {
   _top() { return seasonTop(this.h); }
 
   _buildHeader() {
-    buildHeaderBar(this, { section: 'season', title: 'SEZON', height: this._top() });
+    buildHeaderBar(this, { section: 'season', title: SECTIONS.season.label, height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
     this.balance = text(this, 0, 0, '', 18, THEME_CSS.iceSoft, true, 22).setOrigin(1, 0);
     this.balanceIc = makeIcon(this, 'token', 0, 0, 20, THEME.ice).setDepth(22);
@@ -32570,13 +32815,13 @@ export class SeasonScene extends Phaser.Scene {
     this.claimAll = button(this, 'TÜMÜNÜ TOPLA', 128, 36, () => this._claim('all'), {
       depth: 22, size: 12, fill: COLORS.btnGood, audio: this.audio,
     });
-    this.ticketBtn = button(this, 'BİLET AL', 168, 36, () => this._openTicket(), {
+    this.ticketBtn = button(this, 'PASI AÇ', 168, 36, () => this._openTicket(), {
       depth: 22, size: 12, fill: THEME.gold, audio: this.audio,
     });
     this.ticketOwned = rect(this, 0, 0, 168, 36, COLORS.btnGood, 1, 22, THEME.green);
     this.ticketOwnedTxt = text(this, 0, 0, '', 12, THEME_CSS.greenSoft, true, 23).setOrigin(0.5);
     this.ticketInfo = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
-    this.skipBtn = button(this, 'KADEME ATLAT', 128, 30, () => this._openSkip(), { depth: 22, size: 11, audio: this.audio });
+    this.skipBtn = button(this, 'KADEMEYİ ATLA', 128, 30, () => this._openSkip(), { depth: 22, size: 11, audio: this.audio });
     this._layoutHeader();
   }
 
@@ -32635,8 +32880,8 @@ export class SeasonScene extends Phaser.Scene {
     } else {
       this.tierText.setText(`KADEME ${prog.tier} / ${SEASON_RULES.tierCount}`);
       this.xpText.setText(prog.maxed
-        ? (wide ? `Hat tamamlandı  •  toplam ${fmtCount(s.xp)} Sezon XP` : 'Hat tamamlandı')
-        : (wide ? `${fmtCount(prog.into)} / ${fmtCount(prog.need)} Sezon XP  •  toplam ${fmtCount(s.xp)}` : `${fmtCount(prog.into)} / ${fmtCount(prog.need)} XP`));
+        ? (wide ? `Hat tamamlandı  •  toplam ${fmtCount(s.xp)} Pas XP` : 'Hat tamamlandı')
+        : (wide ? `${fmtCount(prog.into)} / ${fmtCount(prog.need)} Pas XP  •  toplam ${fmtCount(s.xp)}` : `${fmtCount(prog.into)} / ${fmtCount(prog.need)} XP`));
     }
     this.barFg.setSize(prog.ratio > 0 ? Math.max(2, Math.round(this._barW * prog.ratio)) : 0, 10);
     this.barFg.setFillStyle(prog.maxed ? THEME.green : THEME.gold, 1);
@@ -32655,20 +32900,20 @@ export class SeasonScene extends Phaser.Scene {
     const nextLevel = rank === 0 ? 'elit' : 'command';
     const price = passUpgradePrice(viewPass(s), nextLevel);
     this.ticketBtn.setVisible(showBuy);
-    this.ticketBtn.setLabel(rank === 0 ? `BİLET AL  •  ${fmtCount(price || 0)}` : `KOMUTA'YA GEÇ  •  ${fmtCount(price || 0)}`);
+    this.ticketBtn.setLabel(rank === 0 ? `PASI AÇ  •  ${fmtCount(price || 0)}` : `KOMUTA'YA GEÇ  •  ${fmtCount(price || 0)}`);
     this.ticketBtn.setEnabled(showBuy && !this._busy);
     this.ticketOwned.setVisible(showOwned);
     this.ticketOwnedTxt.setVisible(showOwned);
-    this.ticketOwnedTxt.setText(`${rank >= 2 ? 'KOMUTA' : cmdOn || rank === 1 ? 'ELİT' : 'BİLET'} AKTİF  •  +%${pct} XP`);
+    this.ticketOwnedTxt.setText(`${rank >= 2 ? 'KOMUTA' : cmdOn || rank === 1 ? 'ELİT' : 'PAS'} AKTİF  •  +%${pct} XP`);
     fitText(this.ticketOwnedTxt, this.ticketOwned.width - 10, 0.7);
     this.ticketInfo.setVisible(sellable && !this._L.compact);
     const sum = trackSummary(s.n, 'premium');
     const cmdSum = trackSummary(s.n, 'command');
     const elitPct = Number.isFinite(s.xpBonusPct) ? s.xpBonusPct : SEASON_PREMIUM.xpBonusPct;
-    if (rank >= 2) this.ticketInfo.setText(`Komuta açık: Elit + ${cmdSum.cosmetics} üst düzey ürün, Sezon XP'ne +%${pct}.`);
+    if (rank >= 2) this.ticketInfo.setText(`Komuta açık: Elit + ${cmdSum.cosmetics} üst düzey ürün, Pas XP'ne +%${pct}.`);
     else if (rank === 1 && cmdOn) this.ticketInfo.setText(`Elit açık (+%${elitPct} XP). Komuta: +${cmdSum.cosmetics} üst düzey ürün, +%${SEASON_PREMIUM.commandXpBonusPct} XP.`);
-    else if (rank === 1) this.ticketInfo.setText(`Ücretli hat açık: ${sum.cosmetics} kozmetik + ${sum.flags} bayrak, Sezon XP'ne +%${elitPct}.`);
-    else this.ticketInfo.setText(`Bilet: ${sum.cosmetics} özel kozmetik + ${sum.flags} bayrak, Sezon XP'ne +%${elitPct}. Jeton iadesi yok.`);
+    else if (rank === 1) this.ticketInfo.setText(`Ücretli hat açık: ${sum.cosmetics} kozmetik + ${sum.flags} bayrak, Pas XP'ne +%${elitPct}.`);
+    else this.ticketInfo.setText(`Premium pas: ${sum.cosmetics} özel kozmetik + ${sum.flags} bayrak, Pas XP'ne +%${elitPct}. Jeton iadesi yok.`);
 
     // Kademe Atlatma: sezon başladıysa ve hat bitmediyse
     const left = SEASON_RULES.tierCount - prog.tier;
@@ -32771,7 +33016,7 @@ export class SeasonScene extends Phaser.Scene {
         fx(rect(this, PAD, py, cellW, L.cardH, PASS_FILL, 1, 21, owned ? PASS_COLOR : THEME.line));
         fx(rect(this, PAD, py, 3, L.cardH, PASS_COLOR, 1, 22));
         fx(makeIcon(this, owned ? 'unlock' : 'lock', cx, py + L.cardH / 2 - 16, 18, owned ? THEME.green : PASS_COLOR).setDepth(22));
-        const t2 = fx(text(this, cx, py + L.cardH / 2 + 8, 'SEZON\nBİLETİ', 10, owned ? THEME_CSS.goldSoft : THEME_CSS.text, true, 22).setOrigin(0.5).setAlign('center'));
+        const t2 = fx(text(this, cx, py + L.cardH / 2 + 8, 'PREMİUM\nPAS', 10, owned ? THEME_CSS.goldSoft : THEME_CSS.text, true, 22).setOrigin(0.5).setAlign('center'));
         fitText(t2, cellW - 8, 0.6);
         if (!owned && s.premiumEnabled) {
           this._fixedHits.push({ x: PAD, y: py, w: cellW, h: L.cardH, kind: 'ticket', fn: () => this._openTicket('elit') });
@@ -32940,7 +33185,7 @@ export class SeasonScene extends Phaser.Scene {
     let color;
     if (claimed) { label = 'ALINDI'; color = THEME_CSS.greenSoft; }
     else if (claimable) { label = 'TOPLA'; color = THEME_CSS.text; }
-    else if (locked) { label = cmd ? 'KOMUTA' : this._hasCommand ? 'ELİT' : 'BİLET'; color = THEME_CSS.goldSoft; }
+    else if (locked) { label = cmd ? 'KOMUTA' : this._hasCommand ? 'ELİT' : 'PAS'; color = THEME_CSS.goldSoft; }
     else { label = `${fmtCount(st.tier * SEASON_RULES.tierXp)} XP`; color = THEME_CSS.textDim; }
     this._add(col, text(this, cx, by + bh / 2, label, claimable ? 11 : 9, color, true, 7).setOrigin(0.5));
 
@@ -32987,9 +33232,9 @@ export class SeasonScene extends Phaser.Scene {
         const s = this.world.getSeason();
         if (level === 'command') {
           this._lane = 'command';
-          this.toasts.show(`Komuta Bileti alındı. Komuta hattı açıldı, Sezon XP'ne +%${s.commandXpBonusPct ?? SEASON_PREMIUM.commandXpBonusPct}.`, 'good');
+          this.toasts.show(`Komuta Pası alındı. Komuta hattı açıldı, Pas XP'ne +%${s.commandXpBonusPct ?? SEASON_PREMIUM.commandXpBonusPct}.`, 'good');
         } else {
-          this.toasts.show(`Elit Bileti alındı. Ücretli hat açıldı, Sezon XP'ne +%${s.xpBonusPct}.`, 'good');
+          this.toasts.show(`Elit Pası alındı. Ücretli hat açıldı, Pas XP'ne +%${s.xpBonusPct}.`, 'good');
         }
       } else {
         this.toasts.show(TR.reasons[res && res.reason] || TR.reasons.offline, 'warn');
@@ -33075,7 +33320,7 @@ export class SeasonScene extends Phaser.Scene {
     const cmdPct = Number.isFinite(s.commandXpBonusPct) ? s.commandXpBonusPct : SEASON_PREMIUM.commandXpBonusPct;
     const pw = Math.min(460, this.w - 24);
     const ph = Math.min(this.h - 12, (enough ? 292 : 312) + (seg ? 44 : 0));
-    const heading = lv === 'command' ? `KOMUTA BİLETİ  •  SEZON ${s.n}` : `ELİT BİLETİ  •  SEZON ${s.n}`;
+    const heading = lv === 'command' ? `KOMUTA PASI  •  SEZON ${s.n}` : `ELİT PASI  •  SEZON ${s.n}`;
     const { add, px, py } = this._modalFrame(pw, ph, heading, lv === 'command' ? PAL.danger : PAL.gold);
 
     if (seg) {
@@ -33094,14 +33339,14 @@ export class SeasonScene extends Phaser.Scene {
 
     const lines = lv === 'command' ? [
       `Elit hattının tamamı + KOMUTA hattı: ${cmdSum.cosmetics} üst düzey ürün (her 5. kademede).`,
-      `Kazandığın her Sezon XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
+      `Kazandığın her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
       rank >= 1
-        ? `Elit biletin sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
+        ? `Elit pasın sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
         : 'Yalnızca bu sezon geçerlidir. JETON İADESİ YOKTUR.',
     ] : [
       `${s.name}: ücretli hat, ${SEASON_RULES.tierCount} kademe. ${sum.cosmetics} kozmetik + ${sum.flags} bayrak.`,
-      `Kazandığın her Sezon XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
-      'Bilet yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
+      `Kazandığın her Pas XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
+      'Pas yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
     ];
     const body = add(text(this, px + 16, py + 46 + (seg ? 44 : 0), lines.map((l) => `•  ${l}`).join('\n'), 12, THEME_CSS.text, false, 82));
     body.setWordWrapWidth(pw - 32);
@@ -33128,7 +33373,7 @@ export class SeasonScene extends Phaser.Scene {
   }
 
   /**
-   * KADEME ATLAT penceresi: 1 / 5 / 10 kademe (kalan kademeyle sınırlı). Fiyat sunucuda hesaplanır; burada yalnızca gösterilir.
+   * KADEMEYİ ATLA penceresi: 1 / 5 / 10 kademe (kalan kademeyle sınırlı). Fiyat sunucuda hesaplanır; burada yalnızca gösterilir.
    * Atlatılan XP bilet bonusu almaz, günlük sınıra girmez. İade yok.
    */
   _openSkip(count) {
@@ -33146,7 +33391,7 @@ export class SeasonScene extends Phaser.Scene {
     const enough = have >= price;
     const pw = Math.min(460, this.w - 24);
     const ph = Math.min(this.h - 12, enough ? 300 : 320);
-    const { add, px, py } = this._modalFrame(pw, ph, `KADEME ATLAT  •  SEZON ${s.n}`, PAL.info);
+    const { add, px, py } = this._modalFrame(pw, ph, `KADEMEYİ ATLA  •  SEZON ${s.n}`, PAL.info);
 
     const sw = Math.floor((pw - 32) / opts.length);
     opts.forEach((c, i) => {
@@ -33157,8 +33402,8 @@ export class SeasonScene extends Phaser.Scene {
     });
 
     const lines = [
-      `Her kademe ${fmtCount(SEASON_RULES.tierXp)} Sezon XP = ${fmtCount(per)} Jeton. Şimdi KADEME ${prog.tier}, sonra KADEME ${prog.tier + n}.`,
-      'Atlatılan kademelerin ödülleri hemen toplanabilir olur. Bilet XP bonusu almaz, günlük sınıra girmez.',
+      `Her kademe ${fmtCount(SEASON_RULES.tierXp)} Pas XP = ${fmtCount(per)} Jeton. Şimdi KADEME ${prog.tier}, sonra KADEME ${prog.tier + n}.`,
+      'Atlatılan kademelerin ödülleri hemen toplanabilir olur. Pas XP bonusu almaz, günlük sınıra girmez.',
       'JETON İADESİ YOKTUR.',
     ];
     const body = add(text(this, px + 16, py + 84, lines.map((l) => `•  ${l}`).join('\n'), 12, THEME_CSS.text, false, 82));
@@ -33184,7 +33429,7 @@ export class SeasonScene extends Phaser.Scene {
     this._modal.count = n;
   }
 
-  /** "BİLGİ": Sezon XP kuralları (eski sayfa notlarının yerine). */
+  /** "BİLGİ": Pas XP kuralları (eski sayfa notlarının yerine). */
   _openInfo() {
     const s = this.world.getSeason();
     const R = SEASON_RULES;
@@ -33193,16 +33438,16 @@ export class SeasonScene extends Phaser.Scene {
     const free = trackSummary(s.n, 'free');
     const pw = Math.min(520, this.w - 24);
     const ph = Math.min(this.h - 12, 312);
-    const { add, px, py } = this._modalFrame(pw, ph, 'SEZON XP NASIL KAZANILIR', PAL.info);
+    const { add, px, py } = this._modalFrame(pw, ph, 'PAS XP NASIL KAZANILIR', PAL.info);
     const lines = [
       `Sayılan maç: +${R.match.participate} katılım, +${R.match.win} zafer, toprak payı en çok +${R.match.territoryCap}. En az 5 dk hayatta kal, aktif oyna.`,
       `Günlük görev toplayınca: +${R.quest.easy} / +${R.quest.medium} / +${R.quest.hard} (kolay / orta / zor).`,
-      `Maçlardan günde en çok ${fmtCount(cap)} Sezon XP (bugün: ${fmtCount(today)}). Görev XP'si, bilet bonusu ve Kademe Atlatma bu sınıra girmez.`,
-      `Her kademe ${fmtCount(R.tierXp)} Sezon XP; tüm hat ${fmtCount(R.tierXp * R.tierCount)} XP. Normal XP'den bağımsızdır.`,
+      `Maçlardan günde en çok ${fmtCount(cap)} Pas XP (bugün: ${fmtCount(today)}). Görev XP'si, pas bonusu ve Kademe Atlatma bu sınıra girmez.`,
+      `Her kademe ${fmtCount(R.tierXp)} Pas XP; tüm hat ${fmtCount(R.tierXp * R.tierCount)} XP. Normal XP'den bağımsızdır.`,
       'Sezon 3 ay sürer (1 Ocak / 1 Nisan / 1 Temmuz / 1 Ekim 00:00, Türkiye saati).',
       'Toplanmayan hak edilmiş kademeler sezon sonunda otomatik verilir; kozmetikler kalıcıdır.',
       `Ücretsiz hat toplamı: ${free.tokens} Jeton + ${free.flags} bayrak + ${free.cosmetics} ürün.`,
-      `Bu sezon toplam Sezon XP'in: ${fmtCount(s.xp)}.`,
+      `Bu sezon toplam Pas XP'in: ${fmtCount(s.xp)}.`,
     ];
     const body = add(text(this, px + 16, py + 44, lines.map((l) => `•  ${l}`).join('\n'), 11, THEME_CSS.text, false, 82));
     body.setWordWrapWidth(pw - 32);
@@ -34590,7 +34835,7 @@ export class LeaderboardScene extends Phaser.Scene {
   _top() { return HEADER_H + TAB_H + COLHEAD_H; }
 
   _buildHeader() {
-    buildHeaderBar(this, { section: 'leaderboard', title: 'LİDERLİK', height: this._top() });
+    buildHeaderBar(this, { section: 'leaderboard', title: 'SIRALAMA', height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
     this.tabs = LEADERBOARD.categories.map((c) => ({
       id: c.id,
@@ -35033,7 +35278,7 @@ cat > "server/career.js" << '__VANTAGE_EOF__'
 //   acc.career = {
 //     tiles,        // toplam ele geçirilen karo
 //     bombs,        // toplam atılan bomba
-//     bombTypes,    // { NAPALM, CHEMICAL, NUCLEAR, HYDROGEN }: türüne göre atılan bomba
+//     bombTypes,    // { NAPALM, CHEMICAL, NUCLEAR, HYDROGEN, ORBITAL }: türüne göre atılan bomba
 //     kills,        // toplam elenen rakip
 //     mvps,         // "Maçın MVP'si" olunan kategori sayısı (bir maçta en çok 3)
 //     bestTiles,    // tek maçta en çok karo
@@ -35540,10 +35785,12 @@ export const INV_CATEGORIES = Object.freeze([
   { id: 'card', label: 'KART' },
   { id: 'ship', label: 'GEMİ' },
   { id: 'maptheme', label: 'HARİTA' },
-  { id: 'emote', label: 'İŞARET' },
+  { id: 'emote', label: 'TEPKİ' },
 ]);
 
 const FLAG_ORDER = ['legendary', 'historical', 'country'];
+/** GEMİ sekmesinde gösterilen slotlar (sıra: devriye / kargo / çıkarma / genel filo). */
+const SHIP_SLOTS = Object.freeze(['wship', 'tship', 'lship', 'ship']);
 
 export class InventoryScene extends Phaser.Scene {
   constructor() {
@@ -35604,7 +35851,7 @@ export class InventoryScene extends Phaser.Scene {
   // BAŞLIK + ÇİPLER
   // -------------------------------------------------------------------
   _buildHeader() {
-    buildHeaderBar(this, { section: 'inventory', title: 'ENVANTER', height: this._top() });
+    buildHeaderBar(this, { section: 'inventory', title: 'CEPHANELİK', height: this._top() });
     this.sub = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
     this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 30, () => this._toggleFilter(), {
       depth: 22, size: 11, audio: this.audio, icon: 'check', iconSize: 14,
@@ -35681,6 +35928,7 @@ export class InventoryScene extends Phaser.Scene {
       return FLAG_CATALOG.map((f, i) => ({ f, i })).sort((a, b) => known(a.f.type) - known(b.f.type) || a.i - b.i).map((x) => x.f);
     }
     if (cat === 'emote') return EMOTES.slice();
+    if (cat === 'ship') return SHIP_SLOTS.flatMap((t) => getCosmeticsByType(t)); // Revizyon 45: devriye + kargo + çıkarma + filo tek GEMİ sekmesinde
     return getCosmeticsByType(cat);
   }
 
@@ -35701,9 +35949,10 @@ export class InventoryScene extends Phaser.Scene {
   /** Görünür kayıtlar: kuşanılı önce, sonra sahip olunanlar, sonra (süzgeç kapalıysa) kilitliler. */
   _buildEntries() {
     const cat = this.cat;
-    const all = this._catalog(cat).map((item, i) => ({
-      cat, item, i, owned: this._isOwned(cat, item), equipped: this._isEquipped(cat, item),
-    }));
+    const all = this._catalog(cat).map((item, i) => {
+      const ec = cat === 'ship' ? item.type : cat; // gemi sekmesinde her ürün kendi slotuyla kuşanılır
+      return { cat: ec, item, i, owned: this._isOwned(ec, item), equipped: this._isEquipped(ec, item) };
+    });
     this._counts = { owned: all.filter((e) => e.owned).length, total: all.length };
     const rank = (e) => (e.equipped ? 0 : e.owned ? 1 : 2);
     const list = this.onlyOwned ? all.filter((e) => e.owned) : all;
@@ -35973,7 +36222,7 @@ export class InventoryScene extends Phaser.Scene {
       g.fillRect(16, 24, cw - 40, 4);
     } else if (e.cat === 'maptheme') {
       drawMapThemePreview(g, 8, 6, cw - 16, 46, item.colors);
-    } else if (e.cat === 'ship') {
+    } else if (e.cat === 'ship' || e.cat === 'wship' || e.cat === 'tship' || e.cat === 'lship') {
       drawShipPreview(g, 8, 6, cw - 16, 46, item.kind, item.c1, item.c2);
     }
   }
@@ -36073,8 +36322,8 @@ export class InventoryScene extends Phaser.Scene {
   _onEntryTap(e, onButton) {
     const item = e.item;
     if (e.cat === 'emote') {
-      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta İŞARET düğmesinden gönderirsin.`, 'info');
-      else this.toasts.show(`${item.name}: Mağaza > İŞARET sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
+      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      else this.toasts.show(`${item.name}: Mağaza > TEPKİ sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
       return;
     }
     if (!e.owned) {
@@ -39240,6 +39489,33 @@ export const MAPTHEMES_EXT = Object.freeze([
 ]);
 
 // ---------------------------------------------------------------------
+// SINIFA ÖZEL GEMİ SKİNLERİ (Revizyon 45): SAVAŞ / DEVRİYE gemisi, TİCARET gemisi ve ÇIKARMA gemisi ayrı slotlardır; üçü aynı anda
+// kuşanılabilir. Sınıfa özel skin varsa o sınıf onu giyer, yoksa genel GEMİ (filo) skinini, o da yoksa mat gri boyayı.
+// ---------------------------------------------------------------------
+const CLASS_SHIP_NAME = Object.freeze({
+  wship: Object.freeze({ plain: 'Devriye Botu', stripe: 'Muhrip', camo: 'Gizli Devriye', plate: 'Zırhlı Kruvazör', ornate: 'Amiral Gemisi', glow: 'Hayalet Savaş Gemisi' }),
+  tship: Object.freeze({ plain: 'Yük Gemisi', stripe: 'Konvoy Gemisi', camo: 'Gizli Kargo', plate: 'Zırhlı Kargo', ornate: 'Ticaret Kalyonu', glow: 'Altın Kervan' }),
+  lship: Object.freeze({ plain: 'Çıkarma Mavnası', stripe: 'Hücumbot', camo: 'Komando Mavnası', plate: 'Zırhlı Çıkarma', ornate: 'Büyük Çıkarma', glow: 'Gece Baskını' }),
+});
+const classShips = (cls, rarity, kind, keys) => ways(keys).map((w) => [`${kind}_${w.key}`, `${w.name} ${CLASS_SHIP_NAME[cls][kind]}`, rarity, kind, w.c2, w.c1]);
+const classBlock = (cls) => [
+  ...classShips(cls, 'basic', 'plain', ['komur', 'zeytin', 'gri']),
+  ...classShips(cls, 'common', 'plain', ['lacivert', 'bordo', 'orman', 'col']),
+  ...classShips(cls, 'common', 'stripe', ['celik', 'kizil']),
+  ...classShips(cls, 'rare', 'stripe', ['mavi', 'turuncu', 'zumrut']),
+  ...classShips(cls, 'rare', 'camo', ['orman', 'col', 'kar']),
+  ...classShips(cls, 'rare', 'plate', ['celik', 'bakir']),
+  ...classShips(cls, 'epic', 'plate', ['obsidyen', 'safir']),
+  ...classShips(cls, 'epic', 'ornate', ['altin', 'turkuaz']),
+  ...classShips(cls, 'epic', 'glow', ['elektrik']),
+  ...classShips(cls, 'legendary', 'ornate', ['gunbatimi', 'yakut']),
+  ...classShips(cls, 'legendary', 'glow', ['lav']),
+];
+export const WSHIPS_EXT = Object.freeze(classBlock('wship'));
+export const TSHIPS_EXT = Object.freeze(classBlock('tship'));
+export const LSHIPS_EXT = Object.freeze(classBlock('lship'));
+
+// ---------------------------------------------------------------------
 // GEMİ SKİNLERİ (YENİ SLOT, Aşama E: ticaret gemisi + savaş gemisi aynı skini taşır)
 // tür: plain (düz boya) · stripe (şeritli) · camo (kamuflaj) · plate (zırh plakalı) · ornate (süslü) · glow (ışıltılı, yalnızca prestij)
 // ---------------------------------------------------------------------
@@ -40152,20 +40428,19 @@ mkdir -p "js/scenes"
 cat > "js/scenes/RankedScene.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - js/scenes/RankedScene.js
-// RANKED EKRANI (Revizyon 35): menüdeki RANKED düğmesi önce buraya açılır.
+// DERECELİ EKRANI (Revizyon 45: yeniden tasarım). Sayı tabloları yerine tek bakışta okunan askeri düzen:
 //
-//   ÜST ŞERİT  : GERİ + başlık.
-//   ÖZET KARTI : güncel lig rozeti, LP çubuğu (kademe içi ilerleme), sonraki hedef, EN YÜKSEK lig, maç / zafer / oran
-//                ve "MAÇ ARA" düğmesi (Ranked Seviye 10'da açılır; kilitliyken sebep + kalan seviye yazar).
-//   LİG LİSTESİ: 9 lig, kaydırılır. Her kart: durum (MEVCUT / GEÇİLDİ / ULAŞILDI / KİLİTLİ), gereken LP, kademe boyu,
-//                bu ligde sıraya göre LP tablosu (zafer / ilk 10 / alt sıralar / ayrılma) ve ligin ödülleri.
+//   KOMUTA KARTI : büyük lig rozeti, lig adı, kademe işaretleri (I / II / III), tek LP çubuğu, "SONRAKİ: lig" ve büyük MAÇ BUL.
+//   LİG YOLU     : 9 lig tek yatay şeritte (geçilenler dolu, mevcut parlak çerçeveli, kilitliler soluk); dokununca altta o ligin
+//                  gereken LP'si ve ödülü yazar.
+//   NASIL İŞLER  : LP kazanç / kayıp tablosu ana ekrandan KALKTI; "(i)" düğmesinin arkasında kısa bir pencerede.
 //   Sayılar config.js'ten gelir (RankedGuide), sunucu ile birebir aynıdır: ekranda yazan LP, maç sonunda verilen LP'dir.
 // =====================================================================
 import Phaser from 'phaser';
 import { RANKED } from '../config.js';
 import { allLeagueGuides, leagueState, rankedSummary } from '../data/rankedGuide.js';
 import { fmtInt } from '../data/social.js';
-import { COLORS, text, title as title_, rect, button, bar, ToastManager } from '../ui/Widgets.js';
+import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
@@ -40193,13 +40468,9 @@ export class RankedScene extends Phaser.Scene {
     this.audio = this.registry.get('audio');
 
     this._applySafe();
-    this.scroll = 0;
-    this.vel = 0;
-    this._drag = null;
     this._unsubs = [];
-    this._contentH = 0;
-    this._cardTops = [];
-    this._firstLayout = true;
+    this._sel = -1;          // yolda seçili lig (-1: mevcut lig)
+    this._info = null;       // açık NASIL İŞLER penceresi
     this.guides = allLeagueGuides();
 
     this.cameras.main.setBackgroundColor(COLORS.bg);
@@ -40209,11 +40480,6 @@ export class RankedScene extends Phaser.Scene {
     this.content = this.add.container(0, 0).setDepth(5);
     this._buildFixed();
     this._rebuild();
-
-    this.input.on('pointerdown', this._onDown, this);
-    this.input.on('pointermove', this._onMove, this);
-    this.input.on('pointerup', this._onUp, this);
-    this.input.on('pointerupoutside', this._onUp, this);
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
     this.scale.on('resize', this._onResize, this);
@@ -40235,14 +40501,13 @@ export class RankedScene extends Phaser.Scene {
     return { total, left: Math.round((this.w - total) / 2), narrow: total < NARROW_W };
   }
 
-  _sumH() { return this.h < 340 ? 82 : 96; }
+  /** Komuta kartı yüksekliği: alçak ekranda sıkışır. */
+  _heroH() { return this.h < 330 ? 104 : this.h < 420 ? 124 : 148; }
 
-  _top() { return HEADER_H + this._sumH() + GAP; }
-
-  _viewH() { return Math.max(60, this.h - this._top()); }
+  _top() { return HEADER_H + this._heroH() + GAP; }
 
   // -------------------------------------------------------------------
-  // SABİT KISIMLAR: başlık + özet kartı
+  // SABİT KISIMLAR: başlık + komuta kartı
   // -------------------------------------------------------------------
   _buildFixed() {
     buildHeaderBar(this, { section: 'ranked', title: 'DERECELİ', height: HEADER_H });
@@ -40250,38 +40515,56 @@ export class RankedScene extends Phaser.Scene {
 
     this.sumBg = rect(this, 0, 0, 100, 80, THEME.card, 1, 20, THEME.line);
     this.sumBg.setInteractive();
-    this.badge = makeIcon(this, 'rank_0', 0, 0, 40, THEME.goldSoft).setDepth(22);
-    this.sumLabel = title_(this, 0, 0, '', 20, THEME_CSS.text, 22);
-    this.lpBar = bar(this, 100, 8, PAL.gold, 22);
-    this.sumLp = text(this, 0, 0, '', 12, THEME_CSS.textSoft, true, 22);
-    this.sumStats = text(this, 0, 0, '', 12, THEME_CSS.textDim, false, 22);
-    this.playBtn = button(this, 'MAÇ ARA', 150, 44, () => this._play(), {
-      depth: 22, size: 15, fill: THEME.violetDeep, icon: 'swords', audio: this.audio, display: true,
+    this.badgeBox = rect(this, 0, 0, 80, 80, THEME.panel, 1, 21, THEME.goldSoft);
+    this.badge = makeIcon(this, 'rank_0', 0, 0, 52, THEME.goldSoft).setDepth(22);
+    this.sumLabel = title_(this, 0, 0, '', 24, THEME_CSS.text, 22);
+    this.pips = [0, 1, 2].map(() => rect(this, 0, 0, 18, 6, THEME.line, 1, 22));
+    this.lpBar = bar(this, 100, 10, PAL.gold, 22);
+    this.sumLp = text(this, 0, 0, '', 13, THEME_CSS.textSoft, true, 22);
+    this.sumNext = text(this, 0, 0, '', 12, THEME_CSS.textDim, false, 22);
+    this.playBtn = button(this, 'MAÇ BUL', 150, 48, () => this._play(), {
+      depth: 22, size: 17, fill: THEME.violetDeep, icon: 'swords', audio: this.audio, display: true,
     });
+    this.infoBtn = button(this, 'NASIL İŞLER', 150, 32, () => this._openInfo(), {
+      depth: 22, size: 11, audio: this.audio,
+    });
+    // LİG YOLU
+    this.pathTitle = text(this, 0, 0, 'LİG YOLU', 11, THEME_CSS.textDim, true, 22);
+    this.detail = text(this, 0, 0, '', 12, THEME_CSS.textSoft, true, 22);
   }
 
   _layoutFixed() {
     const c = this._cols();
-    const sumH = this._sumH();
+    const heroH = this._heroH();
     layoutHeaderBar(this, HEADER_H);
     this.sub.setPosition(104, 32);
 
     const y0 = HEADER_H + GAP / 2;
-    this.sumBg.setPosition(c.left, y0).setSize(c.total, sumH - GAP / 2);
-    if (this.sumBg.input && this.sumBg.input.hitArea) this.sumBg.input.hitArea.setSize(c.total, sumH - GAP / 2);
-    const btnW = c.narrow ? 112 : 150;
-    this.playBtn.resize(btnW, 44).setPos(c.left + c.total - btnW - 10, y0 + Math.round((sumH - GAP / 2 - 44) / 2));
-    const textX = c.left + 62;
-    const textW = c.total - 62 - btnW - 26;
-    this.badge.setPosition(c.left + 34, y0 + Math.round((sumH - GAP / 2) / 2));
-    this.sumLabel.setPosition(textX, y0 + 6);
-    const barY = y0 + 34;
-    this._barW = Math.max(60, Math.min(textW, 300));
-    this.lpBar.bg.setPosition(textX, barY).setSize(this._barW, 8);
-    this.lpBar.fg.setPosition(textX, barY);
-    this.sumLp.setPosition(textX, barY + 12).setWordWrapWidth(textW);
-    this.sumStats.setPosition(textX, barY + 28).setWordWrapWidth(textW);
+    const hh = heroH - GAP / 2;
+    this.sumBg.setPosition(c.left, y0).setSize(c.total, hh);
+    if (this.sumBg.input && this.sumBg.input.hitArea) this.sumBg.input.hitArea.setSize(c.total, hh);
+
+    const btnW = c.narrow ? 120 : 168;
+    const btnH = hh >= 110 ? 48 : 44;
+    this.playBtn.resize(btnW, btnH).setPos(c.left + c.total - btnW - 12, y0 + 10);
+    this.infoBtn.resize(btnW, 30).setPos(c.left + c.total - btnW - 12, y0 + 10 + btnH + 8);
+
+    const bs = Math.min(76, hh - 20);
+    this.badgeBox.setPosition(c.left + 12, y0 + Math.round((hh - bs) / 2)).setSize(bs, bs);
+    this.badge.setPosition(c.left + 12 + bs / 2, y0 + Math.round(hh / 2));
+    this._badgeSize = bs;
+    const textX = c.left + 12 + bs + 14;
+    const textW = Math.max(80, c.total - (textX - c.left) - btnW - 28);
     this._textW = textW;
+    this.sumLabel.setPosition(textX, y0 + 8);
+    this.pips.forEach((p, i) => p.setPosition(textX + i * 22, y0 + 8 + 34).setSize(18, 6));
+    this._barW = textW;
+    const barY = y0 + 8 + 34 + 16;
+    this.lpBar.bg.setPosition(textX, barY).setSize(textW, 10);
+    this.lpBar.fg.setPosition(textX, barY);
+    this.sumLp.setPosition(textX, barY + 14);
+    this.sumNext.setPosition(textX, barY + 32);
+    this._heroBottom = y0 + hh;
   }
 
   _refreshFixed() {
@@ -40293,32 +40576,37 @@ export class RankedScene extends Phaser.Scene {
     this._sum = sum;
 
     setIcon(this.badge, unlocked ? lg.icon : 'lock', unlocked ? lg.color : THEME.textDim);
-    this.sumLabel.setText(unlocked ? lg.label : 'DERECELİ KİLİTLİ');
+    this.badgeBox.setStrokeStyle(2, unlocked ? lg.color : THEME.line, 1);
+    this.sumLabel.setText(unlocked ? lg.label : 'KİLİTLİ');
     this.sumLabel.setColor(unlocked ? cssColor(lg.color) : THEME_CSS.textDim);
+    fitText(this.sumLabel, this._textW || 200, 0.7);
+    // kademe işaretleri: III = 1 dolu, II = 2, I = 3 (son lig hep tam)
+    const filled = unlocked ? (lg.isTop ? 3 : 4 - lg.tier) : 0;
+    this.pips.forEach((p, i) => p.setFillStyle(i < filled ? lg.color : THEME.line, i < filled ? 1 : 0.6));
     this.lpBar.fg.setFillStyle(lg.color, 1);
-    this.lpBar.bg.setSize(this._barW, 8);
+    this.lpBar.bg.setSize(this._barW, 10);
     this.lpBar.setRatio(unlocked ? lg.progress : 0);
-    this.lpBar.fg.setSize(Math.max(1, Math.round(this._barW * (unlocked ? lg.progress : 0))), 8);
+    this.lpBar.fg.setSize(Math.max(1, Math.round(this._barW * (unlocked ? lg.progress : 0))), 10);
 
     if (!unlocked) {
       const left = Math.max(1, RANKED.unlockLevel - w.getLevel());
-      this.sumLp.setText(`Seviye ${RANKED.unlockLevel}'da açılır (şu an ${w.getLevel()}). ${left} seviye kaldı.`);
-      this.sumStats.setText('Normal maç oynayarak XP kazan; kilit bir kez açılınca kalıcıdır.');
+      this.sumLp.setText(`Seviye ${RANKED.unlockLevel}'da açılır  •  şu an ${w.getLevel()}`);
+      this.sumNext.setText(`${left} seviye kaldı`);
+      this.infoBtn.setVisible(false);
       this.playBtn.setLabel('KİLİTLİ');
       this.playBtn.setFill(COLORS.btn);
       this.playBtn.txt.setAlpha(0.7);
-      this.sub.setText(`Seviye ${RANKED.unlockLevel}'da açılır`);
+      this.sub.setText('');
       return;
     }
-    const next = sum.toNextLeague !== null
-      ? `${sum.nextLeagueName} için ${fmtInt(sum.toNextLeague)} LP`
-      : 'En üst ligdesin';
-    this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP  •  ${next}` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP  •  ${next}`);
-    this.sumStats.setText(`En yüksek: ${sum.peak.label} (${fmtInt(sum.peakLp)} LP)  •  ${fmtInt(sum.matches)} maç  •  ${fmtInt(sum.wins)} zafer  •  %${sum.winRate}`);
-    this.playBtn.setLabel('MAÇ ARA');
+    this.infoBtn.setVisible(true);
+    this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP`);
+    this.sumNext.setText(sum.toNextLeague !== null ? `SONRAKİ: ${sum.nextLeagueName}  •  ${fmtInt(sum.toNextLeague)} LP` : 'EN ÜST LİG');
+    fitText(this.sumNext, this._textW || 200, 0.7);
+    this.playBtn.setLabel('MAÇ BUL');
     this.playBtn.setFill(THEME.violetDeep);
     this.playBtn.txt.setAlpha(1);
-    this.sub.setText(`${fmtInt(sum.tierCount)} kademe  •  60 kişilik maç  •  her lig farklı LP tablosu`);
+    this.sub.setText('');
   }
 
   _play() {
@@ -40326,23 +40614,18 @@ export class RankedScene extends Phaser.Scene {
     if (!this._unlocked) {
       const w = this.world;
       const left = Math.max(1, RANKED.unlockLevel - w.getLevel());
-      this.toasts.show(`Ranked Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${w.getLevel()}). ${left} seviye kaldı.`, 'warn');
+      this.toasts.show(`Dereceli Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${w.getLevel()}). ${left} seviye kaldı.`, 'warn');
       return;
     }
     fadeTo(this, 'GameScene', { mode: 'ranked' });
   }
 
   // -------------------------------------------------------------------
-  // LİG KARTLARI
+  // LİG YOLU (tek yatay şerit)
   // -------------------------------------------------------------------
   _add(obj) {
     this.content.add(obj);
     return obj;
-  }
-
-  _cardH(c, g) {
-    const rewardLines = g.rewards.length === 0 ? 1 : Math.min(3, Math.ceil(g.rewards.length / (c.narrow ? 1 : 2)));
-    return c.narrow ? 98 + rewardLines * 15 : Math.max(112, 52 + g.table.length * 15 + 6);
   }
 
   _rebuild() {
@@ -40352,113 +40635,91 @@ export class RankedScene extends Phaser.Scene {
     this._refreshFixed();
     const c = this._cols();
     const prof = this.world.profile;
-    let y = 4;
-    this._cardTops = [];
-    this.guides.forEach((g) => {
+    const curIdx = this._sum ? this._sum.info.leagueIndex : 0;
+    if (this._sel < 0) this._sel = this._unlocked ? curIdx : 0;
+    const top = this._heroBottom + GAP;
+    this._add(this.pathTitle.setPosition(c.left + 2, top));
+    const n = this.guides.length;
+    const gap = 4;
+    const nodeW = Math.floor((c.total - gap * (n - 1)) / n);
+    const availH = this.h - top - 18 - 30 - 8; // başlık + ayrıntı satırı payı
+    const nodeH = Math.max(64, Math.min(96, availH));
+    const ny = top + 18;
+    this._nodes = [];
+    this.guides.forEach((g, i) => {
       const st = this._unlocked || g.index === 0 ? leagueState(g.index, prof.lp || 0, prof.peakLp || 0) : 'locked';
-      const h = this._cardH(c, g);
-      this._cardTops.push(y);
-      this._card(c, g, st, y, h);
-      y += h + GAP;
+      const x = c.left + i * (nodeW + gap);
+      this._node(g, st, x, ny, nodeW, nodeH, i === this._sel);
     });
-    this._contentH = y + 8;
-    if (this._firstLayout) {
-      this._firstLayout = false;
-      const cur = this._sum ? this._sum.info.leagueIndex : 0;
-      this.scroll = this._unlocked ? Math.max(0, (this._cardTops[cur] || 0) - 4) : 0;
-    }
-    this._applyScroll();
+    // yol çizgisi: düğümlerin alt kenarına ince şerit (geçilen kısım lig renginde)
+    const reachedTo = this._unlocked ? curIdx : -1;
+    this._add(rect(this, c.left, ny + nodeH + 3, c.total, 3, THEME.line, 1, 6));
+    if (reachedTo >= 0) this._add(rect(this, c.left, ny + nodeH + 3, Math.max(4, (reachedTo + 1) * (nodeW + gap) - gap), 3, this.guides[reachedTo].color, 1, 7));
+    this.detail.setPosition(c.left + 2, ny + nodeH + 12);
+    this._add(this.detail);
+    this._showDetail(this._sel);
   }
 
-  _card(c, g, st, y, h) {
+  _node(g, st, x, y, w, h, selected) {
     const current = st === 'current';
     const dim = st === 'locked';
     const fill = current ? THEME.goldDeep : THEME.card;
-    const edge = current ? g.color : THEME.line;
-    this._add(rect(this, c.left, y, c.total, h, fill, 1, 5, edge));
-    this._add(rect(this, c.left, y, 5, h, dim ? THEME.line : g.color, 1, 6)); // lig renk şeridi
-
-    const ink = dim ? THEME_CSS.textDim : THEME_CSS.text;
-    const soft = dim ? THEME_CSS.textDim : THEME_CSS.textSoft;
-    const x0 = c.left + 16;
-    // Başlık satırı: rozet + ad + durum
-    const icon = makeIcon(this, dim ? 'lock' : g.icon, x0 + 14, y + 22, 26, dim ? THEME.textDim : g.color).setDepth(6);
+    const edge = selected ? THEME.text : current ? g.color : THEME.line;
+    const box = this._add(rect(this, x, y, w, h, fill, 1, 5, edge));
+    box.setInteractive({ useHandCursor: true });
+    box.on('pointerdown', () => { this._sel = g.index; this._rebuild(); });
+    this._add(rect(this, x, y, w, 4, dim ? THEME.line : g.color, 1, 6)); // lig renk şeridi (üst)
+    const icon = makeIcon(this, dim ? 'lock' : g.icon, x + w / 2, y + 12 + Math.min(18, h * 0.3), Math.min(34, w - 14), dim ? THEME.textDim : g.color).setDepth(6);
     this._add(icon);
-    this._add(text(this, x0 + 36, y + 6, g.name.toUpperCase(), 16, dim ? THEME_CSS.textDim : cssColor(g.color), true, 6));
-    const stCss = st === 'current' ? PAL_CSS.gold : st === 'done' ? PAL_CSS.ok : st === 'reached' ? THEME_CSS.textSoft : THEME_CSS.textDim;
-    this._add(text(this, x0 + 36, y + 26, STATE_LABEL[st], 11, stCss, true, 6));
-
-    // Şartlar
-    const need = g.needLp === 0 ? 'Başlangıç ligi' : `Gereken: ${fmtInt(g.needLp)} LP`;
-    const span = g.isMax ? 'Sınırsız LP (Mareşal I sonrası)' : `Ligi bitir: ${fmtInt(g.span)} LP`;
-    this._add(text(this, x0, y + 46, `${need}`, 12, ink, true, 6));
-    this._add(text(this, x0, y + 62, `3 kademe x ${fmtInt(g.tierLp)} LP  •  ${span}`, 11, soft, false, 6));
-
-    // LP tablosu
-    if (!c.narrow) {
-      const tx = c.left + Math.round(c.total * 0.52);
-      const vx = c.left + c.total - 14;
-      this._add(text(this, tx, y + 6, 'MAÇ BAŞI LP', 10, THEME_CSS.textDim, true, 6));
-      g.table.forEach((r, i) => {
-        const ry = y + 22 + i * 15;
-        this._add(text(this, tx, ry, r.label, 12, soft, false, 6));
-        this._add(text(this, vx, ry, lpStr(r.lp), 12, r.lp > 0 ? PAL_CSS.ok : r.lp < 0 ? PAL_CSS.danger : THEME_CSS.textDim, true, 6).setOrigin(1, 0));
-      });
-      this._rewards(c, g, x0, y + 80, c.total * 0.5 - 24, dim);
-    } else {
-      const parts = g.table.map((r) => `${r.label.replace(' sıra', '').replace('Maçtan ayrılma', 'Ayrılma')}: ${lpStr(r.lp)}`);
-      const half = Math.ceil(parts.length / 2);
-      this._add(text(this, x0, y + 78, parts.slice(0, half).join('  •  '), 11, soft, false, 6));
-      this._add(text(this, x0, y + 93 - 0, parts.slice(half).join('  •  '), 11, soft, false, 6));
-      this._rewards(c, g, x0, y + 112, c.total - 32, dim);
+    const nm = text(this, x + w / 2, y + h - 22, g.name.toUpperCase(), 10, dim ? THEME_CSS.textDim : cssColor(g.color), true, 6).setOrigin(0.5);
+    fitText(nm, w - 6, 0.6);
+    this._add(nm);
+    const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? '' : '';
+    if (tag) {
+      const t = text(this, x + w / 2, y + h - 9, tag, 9, current ? PAL_CSS.gold : PAL_CSS.ok, true, 6).setOrigin(0.5);
+      fitText(t, w - 6, 0.6);
+      this._add(t);
     }
+    this._nodes.push({ box, g, st, x, y, w, h });
   }
 
-  _rewards(c, g, x, y, wrapW, dim) {
-    const css = dim ? THEME_CSS.textDim : PAL_CSS.gold;
-    if (g.rewards.length === 0) {
-      this._add(text(this, x, y, 'Bu lige özel ödül yok.', 11, THEME_CSS.textDim, false, 6));
-      return;
-    }
-    this._add(text(this, x, y, 'ÖDÜL', 10, THEME_CSS.textDim, true, 6));
-    const names = g.rewards.map((r) => {
-      if (r.kind === 'achievement') return `${r.name} (+${r.tokens} Jeton)`;
-      return `${r.name} (${r.typeLabel})`;
+  _showDetail(i) {
+    const g = this.guides[i];
+    if (!g) { this.detail.setText(''); return; }
+    const need = g.needLp === 0 ? 'Başlangıç ligi' : `${fmtInt(g.needLp)} LP`;
+    const names = g.rewards.map((r) => (r.kind === 'achievement' ? `${r.name} (+${r.tokens} Jeton)` : `${r.name} (${r.typeLabel})`));
+    const reward = names.length ? `Ödül: ${names.join(', ')}` : 'Ödül yok';
+    this.detail.setText(`${g.name.toUpperCase()}  •  ${need}  •  ${reward}`);
+    this.detail.setWordWrapWidth(this._cols().total - 4);
+    this.detail.setColor(THEME_CSS.textSoft);
+  }
+
+  // -------------------------------------------------------------------
+  // NASIL İŞLER (LP tablosu, tek pencere)
+  // -------------------------------------------------------------------
+  _openInfo() {
+    if (this._info) return;
+    const idx = this._sum ? this._sum.info.leagueIndex : 0;
+    const g = this.guides[idx];
+    if (!g) return;
+    const objs = [];
+    const keep = (o) => { objs.push(o); return o; };
+    const W = this.w; const H = this.h;
+    const dim = keep(rect(this, 0, 0, W, H, 0x000000, 0.6, 60));
+    dim.setInteractive();
+    const rows = g.table;
+    const pw = Math.min(320, W - 24);
+    const ph = 64 + rows.length * 22;
+    const px = Math.round((W - pw) / 2); const py = Math.round((H - ph) / 2);
+    keep(rect(this, px, py, pw, ph, THEME.card, 1, 61, g.color));
+    keep(title_(this, px + 14, py + 10, `${g.name.toUpperCase()}  •  MAÇ BAŞI LP`, 15, cssColor(g.color), 62));
+    rows.forEach((r, i) => {
+      keep(text(this, px + 14, py + 40 + i * 22, r.label, 13, THEME_CSS.textSoft, false, 62));
+      keep(text(this, px + pw - 14, py + 40 + i * 22, lpStr(r.lp), 13, r.lp > 0 ? PAL_CSS.ok : r.lp < 0 ? PAL_CSS.danger : THEME_CSS.textDim, true, 62).setOrigin(1, 0));
     });
-    this._add(text(this, x + 34, y - 1, names.join('  •  '), 11, css, true, 6).setWordWrapWidth(Math.max(120, wrapW - 34)));
-  }
-
-  // -------------------------------------------------------------------
-  // KAYDIRMA
-  // -------------------------------------------------------------------
-  _maxScroll() { return Math.max(0, this._contentH - this._viewH()); }
-
-  _applyScroll() {
-    this.scroll = Phaser.Math.Clamp(this.scroll, 0, this._maxScroll());
-    this.content.setY(this._top() - this.scroll);
-  }
-
-  _onDown(pointer, over) {
-    if (over && over.length > 0) return;
-    if (pointer.y < this._top()) return;
-    this._drag = { id: pointer.id, lastY: pointer.y };
-    this.vel = 0;
-  }
-
-  _onMove(pointer) {
-    const d = this._drag;
-    if (!d || pointer.id !== d.id) return;
-    const dy = pointer.y - d.lastY;
-    d.lastY = pointer.y;
-    this.scroll -= dy;
-    this.vel = -dy;
-    this._applyScroll();
-  }
-
-  _onUp(pointer) {
-    const d = this._drag;
-    if (!d || pointer.id !== d.id) return;
-    this._drag = null;
+    const close = () => { objs.forEach((o) => o.destroy()); this._info = null; };
+    dim.on('pointerdown', close);
+    this._info = { close, objs };
   }
 
   /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
@@ -40470,16 +40731,11 @@ export class RankedScene extends Phaser.Scene {
 
   _onResize(size) {
     this._applySafe(size);
+    if (this._info) this._info.close();
     this._rebuild();
   }
 
-  update(time, delta) {
-    if (!this._drag && Math.abs(this.vel) > 0.4) {
-      this.scroll += this.vel * (delta / 16);
-      this.vel *= 0.92;
-      this._applyScroll();
-      if (this.scroll <= 0 || this.scroll >= this._maxScroll()) this.vel = 0;
-    }
+  update(time) {
     this.toasts.update(time, this.w / 2, this.h - 12);
   }
 }
@@ -40715,7 +40971,7 @@ cat > "js/systems/Trade.js" << '__VANTAGE_EOF__'
 // akışı onları taşır. Kayıt / geri yükleme: exportState / importState (oda yedeği).
 // =====================================================================
 import { OWNER, OWNER_ARRAY_SIZE, TERRAIN, MAP_SIZE, mulberry32 } from './Map.js';
-import { seaRoute, routeDistanceToPoint } from './SeaPath.js';
+import { seaRoute, routeDistanceToPoint, routeFirstWithin, routePoint } from './SeaPath.js';
 
 export const TRADE_CONFIG = Object.freeze({
   firstSpawnMs: 15000,       // liman bittikten sonra ilk gemi
@@ -40730,9 +40986,10 @@ export const TRADE_CONFIG = Object.freeze({
   minDistance: 8,            // kendi içinde ticaret yapılsa da bundan yakın limanlar eşleşmez (karo)
   maxDistance: 160,          // bundan uzak limanlara gemi gönderilmez (karo)
   pickRouteChecks: 6,        // hedef seçerken en çok kaç adayın deniz rotası hesaplanır (en yakın kuş uçuşu adaylar; sunucu yükü sınırı)
-  cargoBase: 1000,
-  cargoPerTile: 40,
-  cargoMax: 6000,
+  cargoBase: 1600,
+  cargoPerTile: 60,
+  cargoMax: 9000,
+  stackBonus: 0.8,         // Revizyon 45: yığındaki her ek Liman için yük artışı (Fabrika konvoyuyla aynı)
   selfTradeFactor: 0.6,      // aynı sahibin iki limanı arasında yük çarpanı
   srcShare: 0.5,             // yükün gönderen liman sahibine düşen oranı
   dockSearchRadius: 5,       // rıhtım (deniz karosu) arama yarıçapı
@@ -40742,6 +40999,9 @@ export const TRADE_CONFIG = Object.freeze({
     stationRadius: 8,        // Revizyon 41: gemi, bitmiş bir limanın bu kadar karo yakınındaki denize konuşlandırılır
     tollRate: 0.5,           // yükün gümrük payı (Revizyon 44: 0,45 -> 0,50; pahalılaşan gemiyi dengeler)
     detourMax: 1.8,          // yönlendirilmiş yol / doğrudan yol üst sınırı
+    interceptLandings: true, // Revizyon 45: menzilinden geçen (müttefik olmayan) ÇIKARMA gemisine saldırır
+    interceptLoss: 0.7,      // yakalanan çıkarma gemisinin askerlerinin kaybolan oranı (kalan %30 limana döner)
+    engageCooldownMs: 15000, // bir savaş gemisi bu sürede en çok bir çıkarmayı durdurur
   }),
 });
 
@@ -40877,7 +41137,9 @@ export class TradeSystem {
     this._nextAt = new Map();    // liman kökü -> sıradaki gemi zamanı (ms)
     this._docks = new Map();     // liman kökü -> rıhtım karosu (-1 = yok)
     this._lastScan = -Infinity;
-    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0, seized: 0 };
+    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0, seized: 0, intercepted: 0 };
+    // Revizyon 45: Combat, planlı bir çıkarma engellemesini uygulamadan önce savaş gemisinin hâlâ görevde olduğunu buradan sorar
+    this.combat.navalIntercept = (inv) => this._interceptStillValid(inv);
   }
 
   get time() { return this.combat.time; }
@@ -41003,9 +41265,15 @@ export class TradeSystem {
   // -------------------------------------------------------------------
   // TİCARET GEMİSİ
   // -------------------------------------------------------------------
-  _cargoFor(dist, selfTrade) {
+  /** Revizyon 45: yığındaki her ek Liman yükü artırır (en çok 5 sayılır); eskiden 3 Limanlık yığın tek Liman kadar kazandırıyordu. */
+  _stackMult(srcRoot) {
+    const n = Math.max(1, Math.min(5, this.map.builtAt(srcRoot) || 1));
+    return 1 + TRADE_CONFIG.stackBonus * (n - 1);
+  }
+
+  _cargoFor(dist, selfTrade, srcRoot = -1) {
     const c = TRADE_CONFIG;
-    const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * dist);
+    const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * dist) * (srcRoot >= 0 ? this._stackMult(srcRoot) : 1);
     return Math.round(selfTrade ? raw * c.selfTradeFactor : raw);
   }
 
@@ -41080,6 +41348,56 @@ export class TradeSystem {
     return best;
   }
 
+  /**
+   * Revizyon 45: bir çıkarma gemisinin rotası düşman savaş gemisinin menziline giriyorsa, savaş gemisi ona gider ve çıkarmayı
+   * ENGELLER (Combat o ana kadar gemiyi yolda tutar; vurulunca askerlerin `interceptLoss` kadarı ölür, kalanı limana döner).
+   * Her çıkarma bir kez taranır. İttifaktaki (ve kendi) savaş gemileri dokunmaz; savaş gemisi meşgulse (bekleme süresi) sıradaki.
+   */
+  _scanLandings(now) {
+    const cfg = TRADE_CONFIG.warship;
+    const map = this.map;
+    for (const inv of this.combat.navalInvasions.values()) {
+      if (inv._ws) continue;
+      inv._ws = true;
+      let best = null;
+      const route = seaRoute(map, inv.portTile, inv.destTile);
+      if (!route.ok) continue;
+      for (const w of this.warships.values()) {
+        if (w.owner === inv.attacker || this._allied(w.owner, inv.attacker)) continue;
+        if (map.waterBody[w.station] !== map.waterBody[route.tiles[0]]) continue;
+        if ((w.busyUntil || 0) > now) continue;
+        const f = routeFirstWithin(route.tiles, map.xOf(w.station) + 0.5, map.yOf(w.station) + 0.5, cfg.radius);
+        if (f < 0) continue;
+        const hitAt = Math.max(now, Math.round(inv.departAt + f * (inv.arriveAt - inv.departAt)));
+        if (hitAt >= inv.arriveAt) continue; // varıştan sonra vurulamaz
+        if (!best || hitAt < best.hitAt) best = { w, hitAt, f };
+      }
+      if (!best) continue;
+      const pt = routePoint(route.tiles, best.f);
+      const hitTile = map.idx(Math.max(0, Math.min(map.width - 1, Math.floor(pt.x))), Math.max(0, Math.min(map.height - 1, Math.floor(pt.y))));
+      best.w.busyUntil = best.hitAt + cfg.engageCooldownMs;
+      inv.interceptAt = best.hitAt;
+      inv.interceptBy = best.w.id;
+      inv.interceptOwner = best.w.owner;
+      inv.interceptTile = hitTile;
+      this._emit({
+        type: 'warship:intercept', kind: 'landing', id: best.w.id, owner: best.w.owner, invId: inv.id, attacker: inv.attacker,
+        stationTile: best.w.station, hitTile, hitAt: best.hitAt, fromTile: inv.portTile, toTile: inv.destTile,
+        departAt: inv.departAt, arriveAt: inv.arriveAt,
+      });
+    }
+  }
+
+  /** Combat sorusu: planlı engelleme hâlâ geçerli mi? Geçerliyse askerlerin kayıp oranını (0..1), değilse -1 döndürür. */
+  _interceptStillValid(inv) {
+    const w = this.warships.get(inv.interceptBy);
+    if (!w || w.owner !== inv.interceptOwner) return -1;
+    if (!this.combat.troops.isAlive(w.owner)) return -1;
+    if (this._allied(w.owner, inv.attacker)) return -1;
+    this.stats.intercepted = (this.stats.intercepted || 0) + 1;
+    return TRADE_CONFIG.warship.interceptLoss;
+  }
+
   _launchShip(srcRoot, owner) {
     const c = TRADE_CONFIG;
     const map = this.map;
@@ -41091,7 +41409,7 @@ export class TradeSystem {
     const directRoute = seaRoute(map, srcDock, partner.dock);
     if (!directRoute.ok) return false;
     const direct = directRoute.length;
-    const cargo = this._cargoFor(direct, selfTrade);
+    const cargo = this._cargoFor(direct, selfTrade, srcRoot);
     const customs = this._findCustoms(owner, partner.owner, srcDock, partner.dock, directRoute);
     const war = customs ? customs.w : null;
 
@@ -41137,7 +41455,7 @@ export class TradeSystem {
       type: 'trade:launch',
       id: ship.id, owner, to: partner.owner,
       fromTile: srcDock, toTile: partner.dock, viaTile,
-      warOwner: ship.warOwner,
+      warOwner: ship.warOwner, warId: ship.warId,
       cargo, departAt: now, viaAt, arriveAt,
       durationMs: arriveAt - now,
     });
@@ -41202,6 +41520,9 @@ export class TradeSystem {
         this._sinkWarship(w, 'port_lost');
       }
     }
+
+    // Revizyon 45: yoldaki ÇIKARMA gemileri savaş gemisi menzilinden geçiyor mu?
+    if (c.warship.interceptLandings) this._scanLandings(now);
 
     // Yoldaki gemiler: gümrük, varış
     for (const s of [...this.ships.values()]) {
@@ -41312,11 +41633,11 @@ export const HEADER_SUB_Y = 32;
  */
 export const SECTIONS = Object.freeze({
   store:       Object.freeze({ id: 'store',       label: 'MAĞAZA',   accent: THEME.gold,        soft: THEME_CSS.goldSoft,  deep: 0x5a4416 }),
-  inventory:   Object.freeze({ id: 'inventory',   label: 'ENVANTER', accent: THEME.green,       soft: THEME_CSS.greenSoft, deep: THEME.greenDeep }),
+  inventory:   Object.freeze({ id: 'inventory',   label: 'CEPHANELİK', accent: THEME.green,       soft: THEME_CSS.greenSoft, deep: THEME.greenDeep }),
   quests:      Object.freeze({ id: 'quests',      label: 'GÖREVLER', accent: THEME.orange,      soft: '#e0a46a',           deep: 0x5e3515 }),
-  season:      Object.freeze({ id: 'season',      label: 'SEZON',    accent: THEME.ice,         soft: THEME_CSS.iceSoft,   deep: THEME.iceDeep }),
+  season:      Object.freeze({ id: 'season',      label: 'SAVAŞ PASI', accent: THEME.ice,         soft: THEME_CSS.iceSoft,   deep: THEME.iceDeep }),
   ranked:      Object.freeze({ id: 'ranked',      label: 'DERECELİ', accent: THEME.violet,      soft: '#b5a7cf',           deep: THEME.violetDeep }),
-  leaderboard: Object.freeze({ id: 'leaderboard', label: 'LİDERLİK', accent: THEME.medalSilver, soft: '#c7ccd4',           deep: 0x464c56 }),
+  leaderboard: Object.freeze({ id: 'leaderboard', label: 'SIRALAMA', accent: THEME.medalSilver, soft: '#c7ccd4',           deep: 0x464c56 }),
   profile:     Object.freeze({ id: 'profile',     label: 'PROFİL',   accent: THEME.red,         soft: THEME_CSS.redSoft,   deep: THEME.redDeep }),
   settings:    Object.freeze({ id: 'settings',    label: 'AYARLAR',  accent: THEME.steel,       soft: THEME_CSS.textSoft,  deep: THEME.btn }),
 });
@@ -42360,6 +42681,41 @@ export function routeDistanceToPoint(tiles, x, y) {
     best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
   }
   return best;
+}
+
+/**
+ * Rotanın (x, y) noktasına `radius` karodan yakın ilk girdiği yer: rota uzunluğunun oranı (0..1), girmiyorsa -1.
+ * Savaş gemisi menzili için kullanılır (çıkarma gemisini ne zaman yakalar).
+ */
+export function routeFirstWithin(tiles, x, y, radius) {
+  const n = tiles.length;
+  if (n === 0) return -1;
+  const px = (t) => (t % MAP_WIDTH) + 0.5;
+  const py = (t) => ((t / MAP_WIDTH) | 0) + 0.5;
+  const total = routeLength(tiles);
+  if (n === 1) return Math.hypot(x - px(tiles[0]), y - py(tiles[0])) <= radius ? 0 : -1;
+  let walked = 0;
+  for (let i = 1; i < n; i++) {
+    const ax = px(tiles[i - 1]); const ay = py(tiles[i - 1]);
+    const bx = px(tiles[i]); const by = py(tiles[i]);
+    const dx = bx - ax; const dy = by - ay;
+    const seg = Math.hypot(dx, dy);
+    // doğru parçası ile daire kesişimi: |a + t d - c|^2 = r^2, en küçük t in [0,1]
+    const fx = ax - x; const fy = ay - y;
+    const A = dx * dx + dy * dy;
+    const C = fx * fx + fy * fy - radius * radius;
+    if (C <= 0) return total > 0 ? walked / total : 0;
+    if (A > 0) {
+      const B = 2 * (fx * dx + fy * dy);
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const t = (-B - Math.sqrt(disc)) / (2 * A);
+        if (t >= 0 && t <= 1) return total > 0 ? (walked + t * seg) / total : 0;
+      }
+    }
+    walked += seg;
+  }
+  return -1;
 }
 __VANTAGE_EOF__
 
@@ -44896,7 +45252,7 @@ cat > "js/systems/Convoy.js" << '__VANTAGE_EOF__'
 //   KAMYON  : her yolda intervalMs'de bir kamyon çıkar (yolda en çok maxTrucksPerLink, odada maxTrucksTotal).
 //   GELİR   : yük = (cargoBase + cargoPerTile x yol uzunluğu), yığındaki fabrika sayısıyla biraz artar ve her Fabrikanın dakikalık
 //             geliri için TAVAN vardır (capRate x o Fabrikanın geliri): yakın kurulan Fabrika + Şehir çiftleri kazandırır ama
-//             mevcut gelire en çok +%25 ekler.
+//             mevcut gelire en çok +%55 ekler (Revizyon 45: +%25 -> +%55, kamyon geliri düşüktü).
 //             Kendi Şehrine: yükün tamamı sana. Rakip Şehrine (barışta): %70 sana, %30 Şehrin sahibine (karşılıklı).
 //   KESME   : kamyon, savaşta olduğun birinin toprağından geçerken (ya da o toprağı ele geçirince) YAĞMALANIR:
 //             yükün %50'si yağmalayana gider, kamyon yok olur. Hedef Şehir savaştaki birine geçtiyse varışta aynı kural.
@@ -44915,17 +45271,17 @@ export const CONVOY_CONFIG = Object.freeze({
   maxLinksPerFactory: 3,        // bir Fabrikadan çıkan en çok yol
   maxCandidates: 6,             // yol hesabı için bakılan en yakın aday sayısı
   routeBudgetPerScan: 30,       // tarama başına en çok YENİ A* hesabı (sunucuyu kilitlemesin)
-  intervalMs: 20000,            // bir yoldan kamyon çıkma aralığı
+  intervalMs: 15000,            // bir yoldan kamyon çıkma aralığı
   jitterMs: 2500,
   maxTrucksPerLink: 2,
   maxTrucksTotal: 96,
   tilesPerSecond: 3.2,          // kamyon hızı
   minTravelMs: 3000,
-  cargoBase: 120,
-  cargoPerTile: 14,
-  cargoMax: 520,
-  stackBonus: 0.4,              // yığındaki her ek Fabrika için yük artışı (en çok 5 fabrika sayılır)
-  capRate: 0.25,                // Fabrika başına dakikalık konvoy geliri <= bu x o Fabrikanın geliri
+  cargoBase: 300,               // Revizyon 45: ~2x (kamyon geliri çok düşüktü)
+  cargoPerTile: 34,
+  cargoMax: 1300,
+  stackBonus: 0.8,              // yığındaki her ek Fabrika için yük artışı (en çok 5 fabrika sayılır)
+  capRate: 0.55,                // Fabrika başına dakikalık konvoy geliri <= bu x o Fabrikanın geliri
   srcShare: 0.7,                // rakip Şehre giden yükte gönderenin payı (kalan Şehrin sahibine)
   raidShare: 0.5,               // yağmada yağmalayanın aldığı pay
 });

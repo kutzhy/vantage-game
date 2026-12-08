@@ -119,7 +119,7 @@ export class LeaderboardScene extends Phaser.Scene {
   _top() { return HEADER_H + TAB_H + COLHEAD_H; }
 
   _buildHeader() {
-    buildHeaderBar(this, { section: 'leaderboard', title: 'LİDERLİK', height: this._top() });
+    buildHeaderBar(this, { section: 'leaderboard', title: 'SIRALAMA', height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
     this.tabs = LEADERBOARD.categories.map((c) => ({
       id: c.id,

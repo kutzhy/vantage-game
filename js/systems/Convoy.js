@@ -9,7 +9,7 @@
 //   KAMYON  : her yolda intervalMs'de bir kamyon çıkar (yolda en çok maxTrucksPerLink, odada maxTrucksTotal).
 //   GELİR   : yük = (cargoBase + cargoPerTile x yol uzunluğu), yığındaki fabrika sayısıyla biraz artar ve her Fabrikanın dakikalık
 //             geliri için TAVAN vardır (capRate x o Fabrikanın geliri): yakın kurulan Fabrika + Şehir çiftleri kazandırır ama
-//             mevcut gelire en çok +%25 ekler.
+//             mevcut gelire en çok +%55 ekler (Revizyon 45: +%25 -> +%55, kamyon geliri düşüktü).
 //             Kendi Şehrine: yükün tamamı sana. Rakip Şehrine (barışta): %70 sana, %30 Şehrin sahibine (karşılıklı).
 //   KESME   : kamyon, savaşta olduğun birinin toprağından geçerken (ya da o toprağı ele geçirince) YAĞMALANIR:
 //             yükün %50'si yağmalayana gider, kamyon yok olur. Hedef Şehir savaştaki birine geçtiyse varışta aynı kural.
@@ -28,17 +28,17 @@ export const CONVOY_CONFIG = Object.freeze({
   maxLinksPerFactory: 3,        // bir Fabrikadan çıkan en çok yol
   maxCandidates: 6,             // yol hesabı için bakılan en yakın aday sayısı
   routeBudgetPerScan: 30,       // tarama başına en çok YENİ A* hesabı (sunucuyu kilitlemesin)
-  intervalMs: 20000,            // bir yoldan kamyon çıkma aralığı
+  intervalMs: 15000,            // bir yoldan kamyon çıkma aralığı
   jitterMs: 2500,
   maxTrucksPerLink: 2,
   maxTrucksTotal: 96,
   tilesPerSecond: 3.2,          // kamyon hızı
   minTravelMs: 3000,
-  cargoBase: 120,
-  cargoPerTile: 14,
-  cargoMax: 520,
-  stackBonus: 0.4,              // yığındaki her ek Fabrika için yük artışı (en çok 5 fabrika sayılır)
-  capRate: 0.25,                // Fabrika başına dakikalık konvoy geliri <= bu x o Fabrikanın geliri
+  cargoBase: 300,               // Revizyon 45: ~2x (kamyon geliri çok düşüktü)
+  cargoPerTile: 34,
+  cargoMax: 1300,
+  stackBonus: 0.8,              // yığındaki her ek Fabrika için yük artışı (en çok 5 fabrika sayılır)
+  capRate: 0.55,                // Fabrika başına dakikalık konvoy geliri <= bu x o Fabrikanın geliri
   srcShare: 0.7,                // rakip Şehre giden yükte gönderenin payı (kalan Şehrin sahibine)
   raidShare: 0.5,               // yağmada yağmalayanın aldığı pay
 });

@@ -150,8 +150,8 @@ const REASON_TEXT = Object.freeze({
   not_enough_gold: 'Yeterli altın yok.',
   not_owner: 'Bu karo size ait değil.',
   occupied: 'Alanda başka türden bir bina var.',
-  emote_not_owned: 'Bu işarete sahip değilsiniz. Mağaza > İŞARET.',
-  emote_cooldown: 'İşaret beklemede.',
+  emote_not_owned: 'Bu tepkiye sahip değilsiniz. Mağaza > TEPKİ.',
+  emote_cooldown: 'Tepki beklemede.',
   not_coastal: 'Liman sadece kıyıya kurulur.',
   out_of_bounds: 'Bina harita dışına taşıyor.',
   ruins: 'Bomba krateri: bu bölge bir süre alınamaz / inşa edilemez.',
@@ -742,11 +742,11 @@ export class ClientWorld extends Emitter {
     }
     if (p.reason === 'emote_cooldown' && Number.isFinite(p.leftMs)) {
       this._emoteReadyAt = Date.now() + p.leftMs; // sunucunun saatine uy
-      this.emit('toast', { text: `İşaret beklemede: ${Math.ceil(p.leftMs / 1000)} sn`, kind: 'warn' });
+      this.emit('toast', { text: `Tepki beklemede: ${Math.ceil(p.leftMs / 1000)} sn`, kind: 'warn' });
       return;
     }
     this._emoteReadyAt = 0; // reddedilen istek bekleme başlatmaz
-    this.emit('toast', { text: REASON_TEXT[p.reason] || TR.reasons[p.reason] || 'İşaret gönderilemedi.', kind: 'warn' });
+    this.emit('toast', { text: REASON_TEXT[p.reason] || TR.reasons[p.reason] || 'Tepki gönderilemedi.', kind: 'warn' });
   }
 
   /** emote:show { from, id } -> sahne ikonu gösterir. Bozuk paket sessizce yok sayılır. */
@@ -1401,6 +1401,15 @@ export class ClientWorld extends Emitter {
         break;
       case 'naval:launch':
         this.emit('naval', e);
+        break;
+      case 'warship:intercept':
+        // Revizyon 45: savaş gemisi menzilindeki çıkarma gemisine yöneldi (animasyon; sonuç 'naval:intercepted' ile gelir)
+        this.emit('warshipIntercept', e);
+        break;
+      case 'naval:intercepted':
+        if (e.attacker === me) this.emit('toast', { text: `Çıkarma gemin ${this.ownerName(e.owner)} savaş gemisince durduruldu: ${e.lost} asker kaybedildi`, kind: 'warn' });
+        else if (e.owner === me) this.emit('toast', { text: `Savaş geminiz bir çıkarmayı durdurdu: ${e.lost} düşman askeri etkisiz`, kind: 'good' });
+        this.emit('navalIntercepted', e);
         break;
       case 'trade:launch':
         this.emit('trade', e); // gemi animasyonu (ara noktalı)

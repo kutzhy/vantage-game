@@ -1,16 +1,16 @@
 // =====================================================================
 // VANTAGE: World PvP - js/scenes/SeasonScene.js
-// SEZON ekranı (Revizyon 25, 4. Aşama; Revizyon 32: ücretli hat; Revizyon 35: ÇEYREK SEZON + ELİT / KOMUTA + KADEME ATLATMA).
+// SEZON ekranı (Revizyon 25, 4. Aşama; Revizyon 32: ücretli hat; Revizyon 35: ÇEYREK SEZON + ELİT / KOMUTA + KADEMEYİ ATLAMA).
 //
-//   ÜST (sabit)  : sezon adı, kalan süre / başlamasına kalan süre, kademe (örn. 12 / 60), Sezon XP çubuğu,
+//   ÜST (sabit)  : sezon adı, kalan süre / başlamasına kalan süre, kademe (örn. 12 / 60), Pas XP çubuğu,
 //                  "TÜMÜNÜ TOPLA", bilet düğmesi (BİLET AL -> Elit; Elit sahibine KOMUTA'YA GEÇ; Komuta sahibine "AKTİF" etiketi),
-//                  "KADEME ATLAT" (Jeton -> Sezon XP), "BİLGİ".
+//                  "KADEMEYİ ATLA" (Jeton -> Pas XP), "BİLGİ".
 //   HAT (yatay)  : Battle Pass düzeni. Üstte ÜCRETSİZ hat, ortada kademe numarası + ilerleme çizgisi,
 //                  altta BİLET hattı: ELİT ya da KOMUTA (sol sütundaki iki etiket arasında geçiş; biri açıkken diğeri gizlenir,
 //                  böylece düşük ekranlarda satır sayısı iki kalır). 60 kademe, parmakla yatay kaydırılır.
 //                  Sol sütun sabittir.
 //   PERFORMANS   : yalnızca ekranda görünen kademe sütunları (+1 pay) oluşturulur; kaydırdıkça eklenir / silinir.
-//   ÖN SEZON     : sezon başlamadıysa hat önizlenir, geri sayım gösterilir, Sezon XP'si birikmez; bilet alınabilir,
+//   ÖN SEZON     : sezon başlamadıysa hat önizlenir, geri sayım gösterilir, Pas XP'si birikmez; bilet alınabilir,
 //                  Kademe Atlatma yapılamaz.
 //
 //   TAKVİM ve tüm durum SUNUCUDAN gelir (world.getSeason(): startsAt / endsAt / started / pass ...).
@@ -32,7 +32,7 @@ import { TR } from '../i18n/tr.js';
 import {
   EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager,
 } from '../ui/Widgets.js';
-import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
+import { buildHeaderBar, layoutHeaderBar, SECTIONS } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon } from '../ui/Icons.js';
 import { plate, PAL } from '../ui/Plates.js';
@@ -182,7 +182,7 @@ export class SeasonScene extends Phaser.Scene {
   _top() { return seasonTop(this.h); }
 
   _buildHeader() {
-    buildHeaderBar(this, { section: 'season', title: 'SEZON', height: this._top() });
+    buildHeaderBar(this, { section: 'season', title: SECTIONS.season.label, height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
     this.balance = text(this, 0, 0, '', 18, THEME_CSS.iceSoft, true, 22).setOrigin(1, 0);
     this.balanceIc = makeIcon(this, 'token', 0, 0, 20, THEME.ice).setDepth(22);
@@ -197,13 +197,13 @@ export class SeasonScene extends Phaser.Scene {
     this.claimAll = button(this, 'TÜMÜNÜ TOPLA', 128, 36, () => this._claim('all'), {
       depth: 22, size: 12, fill: COLORS.btnGood, audio: this.audio,
     });
-    this.ticketBtn = button(this, 'BİLET AL', 168, 36, () => this._openTicket(), {
+    this.ticketBtn = button(this, 'PASI AÇ', 168, 36, () => this._openTicket(), {
       depth: 22, size: 12, fill: THEME.gold, audio: this.audio,
     });
     this.ticketOwned = rect(this, 0, 0, 168, 36, COLORS.btnGood, 1, 22, THEME.green);
     this.ticketOwnedTxt = text(this, 0, 0, '', 12, THEME_CSS.greenSoft, true, 23).setOrigin(0.5);
     this.ticketInfo = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
-    this.skipBtn = button(this, 'KADEME ATLAT', 128, 30, () => this._openSkip(), { depth: 22, size: 11, audio: this.audio });
+    this.skipBtn = button(this, 'KADEMEYİ ATLA', 128, 30, () => this._openSkip(), { depth: 22, size: 11, audio: this.audio });
     this._layoutHeader();
   }
 
@@ -262,8 +262,8 @@ export class SeasonScene extends Phaser.Scene {
     } else {
       this.tierText.setText(`KADEME ${prog.tier} / ${SEASON_RULES.tierCount}`);
       this.xpText.setText(prog.maxed
-        ? (wide ? `Hat tamamlandı  •  toplam ${fmtCount(s.xp)} Sezon XP` : 'Hat tamamlandı')
-        : (wide ? `${fmtCount(prog.into)} / ${fmtCount(prog.need)} Sezon XP  •  toplam ${fmtCount(s.xp)}` : `${fmtCount(prog.into)} / ${fmtCount(prog.need)} XP`));
+        ? (wide ? `Hat tamamlandı  •  toplam ${fmtCount(s.xp)} Pas XP` : 'Hat tamamlandı')
+        : (wide ? `${fmtCount(prog.into)} / ${fmtCount(prog.need)} Pas XP  •  toplam ${fmtCount(s.xp)}` : `${fmtCount(prog.into)} / ${fmtCount(prog.need)} XP`));
     }
     this.barFg.setSize(prog.ratio > 0 ? Math.max(2, Math.round(this._barW * prog.ratio)) : 0, 10);
     this.barFg.setFillStyle(prog.maxed ? THEME.green : THEME.gold, 1);
@@ -282,20 +282,20 @@ export class SeasonScene extends Phaser.Scene {
     const nextLevel = rank === 0 ? 'elit' : 'command';
     const price = passUpgradePrice(viewPass(s), nextLevel);
     this.ticketBtn.setVisible(showBuy);
-    this.ticketBtn.setLabel(rank === 0 ? `BİLET AL  •  ${fmtCount(price || 0)}` : `KOMUTA'YA GEÇ  •  ${fmtCount(price || 0)}`);
+    this.ticketBtn.setLabel(rank === 0 ? `PASI AÇ  •  ${fmtCount(price || 0)}` : `KOMUTA'YA GEÇ  •  ${fmtCount(price || 0)}`);
     this.ticketBtn.setEnabled(showBuy && !this._busy);
     this.ticketOwned.setVisible(showOwned);
     this.ticketOwnedTxt.setVisible(showOwned);
-    this.ticketOwnedTxt.setText(`${rank >= 2 ? 'KOMUTA' : cmdOn || rank === 1 ? 'ELİT' : 'BİLET'} AKTİF  •  +%${pct} XP`);
+    this.ticketOwnedTxt.setText(`${rank >= 2 ? 'KOMUTA' : cmdOn || rank === 1 ? 'ELİT' : 'PAS'} AKTİF  •  +%${pct} XP`);
     fitText(this.ticketOwnedTxt, this.ticketOwned.width - 10, 0.7);
     this.ticketInfo.setVisible(sellable && !this._L.compact);
     const sum = trackSummary(s.n, 'premium');
     const cmdSum = trackSummary(s.n, 'command');
     const elitPct = Number.isFinite(s.xpBonusPct) ? s.xpBonusPct : SEASON_PREMIUM.xpBonusPct;
-    if (rank >= 2) this.ticketInfo.setText(`Komuta açık: Elit + ${cmdSum.cosmetics} üst düzey ürün, Sezon XP'ne +%${pct}.`);
+    if (rank >= 2) this.ticketInfo.setText(`Komuta açık: Elit + ${cmdSum.cosmetics} üst düzey ürün, Pas XP'ne +%${pct}.`);
     else if (rank === 1 && cmdOn) this.ticketInfo.setText(`Elit açık (+%${elitPct} XP). Komuta: +${cmdSum.cosmetics} üst düzey ürün, +%${SEASON_PREMIUM.commandXpBonusPct} XP.`);
-    else if (rank === 1) this.ticketInfo.setText(`Ücretli hat açık: ${sum.cosmetics} kozmetik + ${sum.flags} bayrak, Sezon XP'ne +%${elitPct}.`);
-    else this.ticketInfo.setText(`Bilet: ${sum.cosmetics} özel kozmetik + ${sum.flags} bayrak, Sezon XP'ne +%${elitPct}. Jeton iadesi yok.`);
+    else if (rank === 1) this.ticketInfo.setText(`Ücretli hat açık: ${sum.cosmetics} kozmetik + ${sum.flags} bayrak, Pas XP'ne +%${elitPct}.`);
+    else this.ticketInfo.setText(`Premium pas: ${sum.cosmetics} özel kozmetik + ${sum.flags} bayrak, Pas XP'ne +%${elitPct}. Jeton iadesi yok.`);
 
     // Kademe Atlatma: sezon başladıysa ve hat bitmediyse
     const left = SEASON_RULES.tierCount - prog.tier;
@@ -398,7 +398,7 @@ export class SeasonScene extends Phaser.Scene {
         fx(rect(this, PAD, py, cellW, L.cardH, PASS_FILL, 1, 21, owned ? PASS_COLOR : THEME.line));
         fx(rect(this, PAD, py, 3, L.cardH, PASS_COLOR, 1, 22));
         fx(makeIcon(this, owned ? 'unlock' : 'lock', cx, py + L.cardH / 2 - 16, 18, owned ? THEME.green : PASS_COLOR).setDepth(22));
-        const t2 = fx(text(this, cx, py + L.cardH / 2 + 8, 'SEZON\nBİLETİ', 10, owned ? THEME_CSS.goldSoft : THEME_CSS.text, true, 22).setOrigin(0.5).setAlign('center'));
+        const t2 = fx(text(this, cx, py + L.cardH / 2 + 8, 'PREMİUM\nPAS', 10, owned ? THEME_CSS.goldSoft : THEME_CSS.text, true, 22).setOrigin(0.5).setAlign('center'));
         fitText(t2, cellW - 8, 0.6);
         if (!owned && s.premiumEnabled) {
           this._fixedHits.push({ x: PAD, y: py, w: cellW, h: L.cardH, kind: 'ticket', fn: () => this._openTicket('elit') });
@@ -567,7 +567,7 @@ export class SeasonScene extends Phaser.Scene {
     let color;
     if (claimed) { label = 'ALINDI'; color = THEME_CSS.greenSoft; }
     else if (claimable) { label = 'TOPLA'; color = THEME_CSS.text; }
-    else if (locked) { label = cmd ? 'KOMUTA' : this._hasCommand ? 'ELİT' : 'BİLET'; color = THEME_CSS.goldSoft; }
+    else if (locked) { label = cmd ? 'KOMUTA' : this._hasCommand ? 'ELİT' : 'PAS'; color = THEME_CSS.goldSoft; }
     else { label = `${fmtCount(st.tier * SEASON_RULES.tierXp)} XP`; color = THEME_CSS.textDim; }
     this._add(col, text(this, cx, by + bh / 2, label, claimable ? 11 : 9, color, true, 7).setOrigin(0.5));
 
@@ -614,9 +614,9 @@ export class SeasonScene extends Phaser.Scene {
         const s = this.world.getSeason();
         if (level === 'command') {
           this._lane = 'command';
-          this.toasts.show(`Komuta Bileti alındı. Komuta hattı açıldı, Sezon XP'ne +%${s.commandXpBonusPct ?? SEASON_PREMIUM.commandXpBonusPct}.`, 'good');
+          this.toasts.show(`Komuta Pası alındı. Komuta hattı açıldı, Pas XP'ne +%${s.commandXpBonusPct ?? SEASON_PREMIUM.commandXpBonusPct}.`, 'good');
         } else {
-          this.toasts.show(`Elit Bileti alındı. Ücretli hat açıldı, Sezon XP'ne +%${s.xpBonusPct}.`, 'good');
+          this.toasts.show(`Elit Pası alındı. Ücretli hat açıldı, Pas XP'ne +%${s.xpBonusPct}.`, 'good');
         }
       } else {
         this.toasts.show(TR.reasons[res && res.reason] || TR.reasons.offline, 'warn');
@@ -702,7 +702,7 @@ export class SeasonScene extends Phaser.Scene {
     const cmdPct = Number.isFinite(s.commandXpBonusPct) ? s.commandXpBonusPct : SEASON_PREMIUM.commandXpBonusPct;
     const pw = Math.min(460, this.w - 24);
     const ph = Math.min(this.h - 12, (enough ? 292 : 312) + (seg ? 44 : 0));
-    const heading = lv === 'command' ? `KOMUTA BİLETİ  •  SEZON ${s.n}` : `ELİT BİLETİ  •  SEZON ${s.n}`;
+    const heading = lv === 'command' ? `KOMUTA PASI  •  SEZON ${s.n}` : `ELİT PASI  •  SEZON ${s.n}`;
     const { add, px, py } = this._modalFrame(pw, ph, heading, lv === 'command' ? PAL.danger : PAL.gold);
 
     if (seg) {
@@ -721,14 +721,14 @@ export class SeasonScene extends Phaser.Scene {
 
     const lines = lv === 'command' ? [
       `Elit hattının tamamı + KOMUTA hattı: ${cmdSum.cosmetics} üst düzey ürün (her 5. kademede).`,
-      `Kazandığın her Sezon XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
+      `Kazandığın her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
       rank >= 1
-        ? `Elit biletin sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
+        ? `Elit pasın sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
         : 'Yalnızca bu sezon geçerlidir. JETON İADESİ YOKTUR.',
     ] : [
       `${s.name}: ücretli hat, ${SEASON_RULES.tierCount} kademe. ${sum.cosmetics} kozmetik + ${sum.flags} bayrak.`,
-      `Kazandığın her Sezon XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
-      'Bilet yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
+      `Kazandığın her Pas XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
+      'Pas yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
     ];
     const body = add(text(this, px + 16, py + 46 + (seg ? 44 : 0), lines.map((l) => `•  ${l}`).join('\n'), 12, THEME_CSS.text, false, 82));
     body.setWordWrapWidth(pw - 32);
@@ -755,7 +755,7 @@ export class SeasonScene extends Phaser.Scene {
   }
 
   /**
-   * KADEME ATLAT penceresi: 1 / 5 / 10 kademe (kalan kademeyle sınırlı). Fiyat sunucuda hesaplanır; burada yalnızca gösterilir.
+   * KADEMEYİ ATLA penceresi: 1 / 5 / 10 kademe (kalan kademeyle sınırlı). Fiyat sunucuda hesaplanır; burada yalnızca gösterilir.
    * Atlatılan XP bilet bonusu almaz, günlük sınıra girmez. İade yok.
    */
   _openSkip(count) {
@@ -773,7 +773,7 @@ export class SeasonScene extends Phaser.Scene {
     const enough = have >= price;
     const pw = Math.min(460, this.w - 24);
     const ph = Math.min(this.h - 12, enough ? 300 : 320);
-    const { add, px, py } = this._modalFrame(pw, ph, `KADEME ATLAT  •  SEZON ${s.n}`, PAL.info);
+    const { add, px, py } = this._modalFrame(pw, ph, `KADEMEYİ ATLA  •  SEZON ${s.n}`, PAL.info);
 
     const sw = Math.floor((pw - 32) / opts.length);
     opts.forEach((c, i) => {
@@ -784,8 +784,8 @@ export class SeasonScene extends Phaser.Scene {
     });
 
     const lines = [
-      `Her kademe ${fmtCount(SEASON_RULES.tierXp)} Sezon XP = ${fmtCount(per)} Jeton. Şimdi KADEME ${prog.tier}, sonra KADEME ${prog.tier + n}.`,
-      'Atlatılan kademelerin ödülleri hemen toplanabilir olur. Bilet XP bonusu almaz, günlük sınıra girmez.',
+      `Her kademe ${fmtCount(SEASON_RULES.tierXp)} Pas XP = ${fmtCount(per)} Jeton. Şimdi KADEME ${prog.tier}, sonra KADEME ${prog.tier + n}.`,
+      'Atlatılan kademelerin ödülleri hemen toplanabilir olur. Pas XP bonusu almaz, günlük sınıra girmez.',
       'JETON İADESİ YOKTUR.',
     ];
     const body = add(text(this, px + 16, py + 84, lines.map((l) => `•  ${l}`).join('\n'), 12, THEME_CSS.text, false, 82));
@@ -811,7 +811,7 @@ export class SeasonScene extends Phaser.Scene {
     this._modal.count = n;
   }
 
-  /** "BİLGİ": Sezon XP kuralları (eski sayfa notlarının yerine). */
+  /** "BİLGİ": Pas XP kuralları (eski sayfa notlarının yerine). */
   _openInfo() {
     const s = this.world.getSeason();
     const R = SEASON_RULES;
@@ -820,16 +820,16 @@ export class SeasonScene extends Phaser.Scene {
     const free = trackSummary(s.n, 'free');
     const pw = Math.min(520, this.w - 24);
     const ph = Math.min(this.h - 12, 312);
-    const { add, px, py } = this._modalFrame(pw, ph, 'SEZON XP NASIL KAZANILIR', PAL.info);
+    const { add, px, py } = this._modalFrame(pw, ph, 'PAS XP NASIL KAZANILIR', PAL.info);
     const lines = [
       `Sayılan maç: +${R.match.participate} katılım, +${R.match.win} zafer, toprak payı en çok +${R.match.territoryCap}. En az 5 dk hayatta kal, aktif oyna.`,
       `Günlük görev toplayınca: +${R.quest.easy} / +${R.quest.medium} / +${R.quest.hard} (kolay / orta / zor).`,
-      `Maçlardan günde en çok ${fmtCount(cap)} Sezon XP (bugün: ${fmtCount(today)}). Görev XP'si, bilet bonusu ve Kademe Atlatma bu sınıra girmez.`,
-      `Her kademe ${fmtCount(R.tierXp)} Sezon XP; tüm hat ${fmtCount(R.tierXp * R.tierCount)} XP. Normal XP'den bağımsızdır.`,
+      `Maçlardan günde en çok ${fmtCount(cap)} Pas XP (bugün: ${fmtCount(today)}). Görev XP'si, pas bonusu ve Kademe Atlatma bu sınıra girmez.`,
+      `Her kademe ${fmtCount(R.tierXp)} Pas XP; tüm hat ${fmtCount(R.tierXp * R.tierCount)} XP. Normal XP'den bağımsızdır.`,
       'Sezon 3 ay sürer (1 Ocak / 1 Nisan / 1 Temmuz / 1 Ekim 00:00, Türkiye saati).',
       'Toplanmayan hak edilmiş kademeler sezon sonunda otomatik verilir; kozmetikler kalıcıdır.',
       `Ücretsiz hat toplamı: ${free.tokens} Jeton + ${free.flags} bayrak + ${free.cosmetics} ürün.`,
-      `Bu sezon toplam Sezon XP'in: ${fmtCount(s.xp)}.`,
+      `Bu sezon toplam Pas XP'in: ${fmtCount(s.xp)}.`,
     ];
     const body = add(text(this, px + 16, py + 44, lines.map((l) => `•  ${l}`).join('\n'), 11, THEME_CSS.text, false, 82));
     body.setWordWrapWidth(pw - 32);
