@@ -4,10 +4,12 @@
 //
 //   TASARIM: "Savaş Odası" - mat, opak, keskin köşeli metal plakalar (js/ui/Plates.js, js/ui/Theme.js)
 //
-//   - Üst çubuk: Seviye/Rütbe, Asker, Altın, Jeton, Fetih yüzdesi, SES / MÜZ / AYRIL
+//   - Üst çubuk (Revizyon 39: yalnızca BİLGİ + tek MENÜ düğmesi): Rütbe, Asker, Altın, Jeton, Fetih yüzdesi
+//   - MENÜ: SES AYARLARI, DEVAM ET ve (araya 24 px boşluk koyulmuş) OYUNDAN AYRIL
 //   - Seçili karo paneli: Saldır / Deniz Çıkarması / İttifak / İnşa
-//   - Saldırı yüzdesi butonları: %10 %25 %35 %50 %75
-//   - Bina kurma menüsü (6 ikonlu kart, sürükle-bırak)
+//   - BAŞPARMAK ÇUBUĞU (tek satır, alt köşeler): sol köşe saldırı yüzdeleri %10..%75, sağ köşe BOMBA AT + İNŞA,
+//     ortada (iki yanından 16 px boşlukla) GERİ ÇEK. İŞARET düğmesi sağ kenarda başparmak hizasında yüzer.
+//   - İNŞA: ortada büyük 3x2 bina menüsü; bina seçilince haritada yer seçilir, İNŞA ET / İPTAL ile onaylanır
 //   - AYRIL onay penceresi (maçtan temiz çıkış)
 //   - Lobi (Ranked/Casual), maç sonu (sıralama + LP), ittifak teklifi, toast
 //   - Mareşal isimleri alevli çerçeveyle gösterilir (lobi listesi)
@@ -64,8 +66,8 @@ const TOAST_COLORS = Object.freeze({
   warn: THEME_CSS.redSoft,
 });
 
-const DOCK_BASE = 128; // alt şerit: 4 + 56 (bina kartları) + 8 + 56 (yüzde / geri çek / işaret / bomba) + 4
-let DOCK_H = DOCK_BASE; // = DOCK_BASE + alt güvenli boşluk (her layout'ta güncellenir)
+const DOCK_PAD = 8; // başparmak çubuğunun üst boşluğu (Revizyon 39: tek satır 8 + 56 + alt pay = 72 px; eskiden 128 px)
+let DOCK_H = DOCK_PAD + TOUCH.bar + TOUCH.edgePad; // alt güvenli boşluk eklenerek her layout'ta güncellenir
 const LB_W = 400;
 const LB_H = 300;
 const LB_ROWS = 5;
@@ -79,6 +81,10 @@ const EL_H = 188;
 let RK_W = 150; // canlı sıralama kutusu (dar ekranda layout()'ta daralır)
 const RK_ROWS = 6; // ilk 5 + (ilk 5 dışındaysam) ben
 const RK_ROW_H = 17;
+const RK_HEAD = 34; // katlanmış kutunun yüksekliği (saat + sıram); açılınca satırlar eklenir
+let rkCollapsedMemo = null; // oyuncunun son seçimi (null = ekran boyuna göre varsayılan)
+const MN_W = 300; // MENÜ penceresi
+const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar uzakta (en az TOUCH.danger)
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
@@ -86,26 +92,33 @@ const BOMB_IDS = Object.keys(BOMBS);
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
 const SEL_BTN_W = 160; // kartın yanındaki eylem düğmeleri
-const SEL_BTN_H = 44;
-const SEL_BTN_STEP = 48;
+const SEL_BTN_H = 48; // dokunma alanı en az 48 (Material); düğmeler arası 8 px
+const SEL_BTN_STEP = SEL_BTN_H + TOUCH.gap;
 
-// Alt şeritteki bina kartları (hepsi açıkta, yan yana)
-const STRIP_H = 56; // alt şerit bina kartı yüksekliği (dokunma: en az 56)
+// İNŞA menüsü (ortada, 3 sütun x 2 satır bina kartı)
+const BM_COLS = 3;
+const BM_GAP = TOUCH.gap;
+const BM_HEAD = 60;   // sağ üstte 48x48 kapat düğmesi + altındaki kartlarla >= 8 px boşluk
+const BM_PAD = 12;
+let BM_CARD_W = 150;
+let BM_CARD_H = 80;
+let BM_W = 0;
+let BM_H = 0;
 const BB_COL_W = 92;   // bomba menüsü: her bomba bir SÜTUN (ikon + ad + ALTIN düğmesi + JETON düğmesi alt alta)
-const BB_COL_GAP = 6;
+const BB_COL_GAP = 8;
 const BB_PAD = 6;
-const BB_HEAD = 34;   // başlık yüksekliği
+const BB_HEAD = 56;   // başlık yüksekliği (sağ üstte 48x48 kapat düğmesi sığar)
 const BB_TOP = 32;    // sütun içinde ikon / ad satırı yüksekliği
-let BB_BTN_H = 40;    // dar ekranda layout()'ta azalır (en az 32); dokunma alanı yine 44'e tamamlanır
-let BB_BTN_GAP = 4;   // ALTIN ile JETON arası: düğme küçüldükçe açılır (44 px'lik dokunma alanları kesişmesin)
+let BB_BTN_H = 48;    // dokunma hedefi sabit 48 (azaltılmaz)
+let BB_BTN_GAP = 8;   // ALTIN ile JETON arası >= 8 px
 const BB_W = BOMB_IDS.length * BB_COL_W + (BOMB_IDS.length - 1) * BB_COL_GAP + 2 * BB_PAD + 4;
 let BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
 // Askeri İşaret seçici (5 sütun x 2 satır; 640x360'ta panel alt şeridin üstünde kalır)
 const EM_COLS = 5;
-let EM_CELL_H = 56;      // dar ekranda layout()'ta azalır (en az 46)
+let EM_CELL_H = 56;      // dar ekranda layout()'ta azalır (en az 48: dokunma hedefi)
 const EM_CELL_W = 64;
 const EM_GAP = 8;
-const EM_HEAD = 40;
+const EM_HEAD = 56;
 const EM_PAD = 8;
 const EM_W = EM_COLS * EM_CELL_W + (EM_COLS - 1) * EM_GAP + 2 * EM_PAD;
 let EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
@@ -116,8 +129,6 @@ const EMOTE_FAIL = Object.freeze({
   emote_not_owned: 'Bu işarete sahip değilsiniz.',
   invalid_payload: 'Geçersiz işaret.',
 });
-const STRIP_GAP = TOUCH.gap;
-const STRIP_MAX_W = 112;
 
 const DRAG_HINT = Object.freeze({
   out_of_bounds: 'harita dışına taşıyor',
@@ -176,6 +187,7 @@ export class HUD {
     this._alarmOn = false;
     this._lastTime = 0;
     this.leaveOpen = false;
+    this.menuOpen = false;
     this._marshalRows = [];
     this._flameDrawn = false;
 
@@ -190,6 +202,7 @@ export class HUD {
     this._buildMisc();
     this._buildAlarm();
     this._buildVolume();
+    this._buildMenu();
     this._buildProposal();
     this._buildLobby();
     this._buildEnd();
@@ -331,13 +344,13 @@ export class HUD {
       pressFeedback(this.scene, bg, txt);
       onTap();
     });
-    this._touch.push({ name: opts.name || label || 'btn', rect: () => btn.hitRect(), visible: () => bg.visible, bar: !!opts.bar });
+    this._touch.push({ name: opts.name || label || 'btn', rect: () => btn.hitRect(), visible: () => bg.visible, bar: !!opts.bar, danger: !!opts.danger });
     return btn;
   }
 
   /** Düğme olmayan dokunma hedefleri (bina kartı, işaret hücresi): yerleşim testi için kayıt. */
-  _trackTouch(name, rect, visible, bar = false) {
-    this._touch.push({ name, rect, visible, bar });
+  _trackTouch(name, rect, visible, bar = false, danger = false) {
+    this._touch.push({ name, rect, visible, bar, danger });
   }
 
   /** Şu an görünen tüm dokunma hedefleri: [{name, x, y, w, h, bar}] */
@@ -345,7 +358,7 @@ export class HUD {
     const out = [];
     for (const t of this._touch) {
       if (!t.visible()) continue;
-      out.push({ name: t.name, bar: t.bar, ...t.rect() });
+      out.push({ name: t.name, bar: t.bar, danger: !!t.danger, ...t.rect() });
     }
     return out;
   }
@@ -415,22 +428,13 @@ export class HUD {
     this.conqVal = this._text('%0.0 / %80', 13, THEME_CSS.text, true);
     this.conqBar = this._bar(100, 5, COLOR.conquest);
 
-    // Ses aç/kapa (sağ üst)
-    this.muteBtn = this._button('SES', 44, 44, () => { if (this.audio) this.audio.toggleMute(); }, {
-      size: 11,
+    // Tek MENÜ düğmesi (sağ üst): SES AYARLARI ve OYUNDAN AYRIL artık onun içinde (kazara basma yok, üst çubuk sadece bilgi)
+    this.menuBtn = this._button('MENÜ', 60, 44, () => this.openMenu(), {
+      name: 'menu',
+      size: 13,
       depth: 13,
-      silent: true,
+      display: true,
     });
-    this._refreshMute();
-
-    // AYRIL: maç içinde sağ üst köşe (onay penceresi açar)
-    this.leaveBtn = this._button('AYRIL', 76, 44, () => this.openLeave(), {
-      name: 'leave-top',
-      size: 12,
-      depth: 13,
-      fill: COLOR.btnDanger,
-    });
-    this.leaveBtn.setVisible(false);
   }
 
   // -------------------------------------------------------------------
@@ -439,15 +443,98 @@ export class HUD {
   _buildVolume() {
     this.volPanel = null;
     if (!this.audio) return;
-    this.volBtn = this._button('MÜZ', 44, 44, () => this.volPanel.toggle(), {
-      size: 10,
-      depth: 13,
-      silent: true,
-    });
     this.volPanel = new VolumePanel(this.scene, this.audio, {
       depth: 90,
       reg: (obj, depth) => this._reg(obj, depth),
     });
+  }
+
+  // -------------------------------------------------------------------
+  // MENÜ PENCERESİ (Revizyon 39): SES AYARLARI / DEVAM ET / OYUNDAN AYRIL
+  //   Üst çubukta SES, MÜZ ve AYRIL yan yana duruyordu; küçük ekranda kazara basılıyordu. Hepsi tek MENÜ düğmesinin
+  //   arkasında. OYUNDAN AYRIL en altta, diğerlerinden MN_GAP_DANGER px uzakta ve ayrıca onay penceresi ister.
+  // -------------------------------------------------------------------
+  _buildMenu() {
+    this.menuOpen = false;
+    this.mnDim = this._rect(this.w, this.h, COLOR.dim, 0.62, 91);
+    this.mnDim.setInteractive();
+    this.mnDim.on('pointerdown', () => this.closeMenu());
+    this.mnPanel = this._panel(MN_W, 240, 92, PAL.info);
+    this.mnTitle = this._title('MENÜ', 20, THEME_CSS.text, 93).setOrigin(0.5, 0);
+    this.mnSound = this._button('SES AYARLARI', MN_W - 40, TOUCH.bar, () => this._menuSound(), {
+      name: 'menu-sound', depth: 93, size: 15, display: true,
+    });
+    this.mnStay = this._button('DEVAM ET', MN_W - 40, TOUCH.bar, () => this.closeMenu(), {
+      name: 'menu-stay', depth: 93, size: 15, display: true, fill: COLOR.btnGood,
+    });
+    this.mnLeave = this._button('OYUNDAN AYRIL', MN_W - 40, TOUCH.bar, () => this._menuLeave(), {
+      name: 'menu-leave', depth: 93, size: 15, display: true, fill: COLOR.btnDanger, danger: true,
+    });
+    this._setMenuVisible(false);
+  }
+
+  _setMenuVisible(v) {
+    [this.mnDim, this.mnPanel, this.mnTitle].forEach((o) => o.setVisible(v));
+    this.mnSound.setVisible(v && !!this.volPanel);
+    this.mnStay.setVisible(v);
+    this.mnLeave.setVisible(v && this.world.phase === 'playing');
+  }
+
+  openMenu() {
+    if (this.menuOpen || this.leaveOpen) return false;
+    this.scene.cancelBuildDrag();
+    this.scene.cancelBombTargeting();
+    this._closeBuildMenu();
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    if (this.volPanel) this.volPanel.setOpen(false);
+    this.menuOpen = true;
+    this._setMenuVisible(true);
+    this._layoutMenu();
+    return true;
+  }
+
+  closeMenu() {
+    if (!this.menuOpen && !this.mnPanel.visible) return;
+    this.menuOpen = false;
+    this._setMenuVisible(false);
+  }
+
+  _menuSound() {
+    this.closeMenu();
+    if (this.volPanel) this.volPanel.setOpen(true);
+  }
+
+  _menuLeave() {
+    this.closeMenu();
+    this.openLeave();
+  }
+
+  _layoutMenu() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.mnDim, w, h);
+    const inMatch = this.world.phase === 'playing';
+    const hasSound = !!this.volPanel;
+    // başlık 46 + [SES] 56 + 8 + [DEVAM] 56 + (AYRIL varsa 24 + 56) + 16
+    let ph = 46 + (hasSound ? TOUCH.bar + TOUCH.gap : 0) + TOUCH.bar + (inMatch ? MN_GAP_DANGER + TOUCH.bar : 0) + 16;
+    ph = Math.min(ph, h - SAFE.top - SAFE.bottom - 8);
+    const cxs = SAFE.left + (w - SAFE.left - SAFE.right) / 2;
+    const x = Math.round(cxs - MN_W / 2);
+    const y = Math.round(Math.max(SAFE.top + 4, SAFE.top + (h - SAFE.top - SAFE.bottom - ph) / 2));
+    this._resizeRect(this.mnPanel, MN_W, ph);
+    this.mnPanel.setPosition(x, y);
+    this.mnTitle.setPosition(cxs, y + 12);
+    let cy = y + 46;
+    if (hasSound) {
+      this.mnSound.setPos(x + 20, cy);
+      cy += TOUCH.bar + TOUCH.gap;
+    }
+    this.mnStay.setPos(x + 20, cy);
+    cy += TOUCH.bar + MN_GAP_DANGER;
+    this.mnLeave.setPos(x + 20, cy);
+    this.mnLeave.setVisible(this.menuOpen && inMatch);
+    this.mnSound.setVisible(this.menuOpen && hasSound);
   }
 
   // -------------------------------------------------------------------
@@ -524,12 +611,6 @@ export class HUD {
     } else {
       this.alarmTxt.setVisible(false);
     }
-  }
-
-  _refreshMute() {
-    const muted = !!(this.audio && this.audio.isMuted());
-    this.muteBtn.setLabel(muted ? 'SES X' : 'SES');
-    this.muteBtn.setFill(muted ? COLOR.btnDanger : COLOR.btnGood);
   }
 
   // -------------------------------------------------------------------
@@ -628,18 +709,28 @@ export class HUD {
     this.pctBtns = COMBAT_CONFIG.attackPercents.map((p) =>
       this._button(`%${p}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 16, name: `pct${p}`, bar: true })
     );
+    // GERİ ÇEK: yalnızca saldırı varken görünür; çubuğun ORTASINDA, iki yanından en az 16 px uzakta (kazara basılmasın)
     this.attackChip = this._button('GERİ ÇEK', 96, TOUCH.bar, () => this.world.requestRetreatAll(), {
       fill: COLOR.btnDanger,
       size: 13,
       display: true,
       name: 'retreat',
       bar: true,
+      danger: true,
     });
-    this.bombToggle = this._button('BOMBA AT', 96, TOUCH.bar, () => this._toggleBombMenu(), {
+    this.bombToggle = this._button('BOMBA AT', 88, TOUCH.bar, () => this._toggleBombMenu(), {
       fill: COLOR.btnDanger,
       size: 13,
       display: true,
       name: 'bomb',
+      bar: true,
+    });
+    // İNŞA: sağ alt köşe (sağ başparmak). Dokununca ortada büyük bina menüsü açılır.
+    this.buildBtn = this._button('İNŞA', 88, TOUCH.bar, () => this._toggleBuildMenu(), {
+      fill: COLOR.btnGood,
+      size: 15,
+      display: true,
+      name: 'build',
       bar: true,
     });
     // Bomba bekleme süresi çubuğu (BOMBA AT düğmesinin alt kenarına biner) + havadaki füze sayacı
@@ -729,16 +820,29 @@ export class HUD {
   }
 
   // -------------------------------------------------------------------
-  // BİNA ŞERİDİ (altta açıkta kartlar) + SÜRÜKLE & BIRAK
-  //   Menü yok: 6 bina kartı alt şeritte hep görünür. Karta basılı tut,
-  //   haritaya sürükle, bırak.
+  // İNŞA MENÜSÜ + YER SEÇME (Revizyon 39)
+  //   Alt şeritte 6 küçük kart yerine TEK "İNŞA" düğmesi (sağ alt köşe, sağ başparmak). Dokununca ekranın ortasında
+  //   3x2 büyük kart menüsü açılır; bir bina seçilince menü kapanır, haritada yer seçilir (dokun, gerekirse haritayı
+  //   kaydır, tekrar dokun) ve İNŞA ET / İPTAL düğmeleriyle onaylanır. Parmak binayı örtmez, yanlış yere bırakma olmaz.
   // -------------------------------------------------------------------
   _buildBuildMenu() {
+    this.buildMenuOpen = false;
+    this.placing = null; // { id }: yer seçme modu
+    this.bmDim = this._rect(this.w, this.h, COLOR.dim, 0.62, 87);
+    this.bmDim.setInteractive();
+    this.bmDim.on('pointerdown', () => this._closeBuildMenu());
+    this.bmPanel = this._panel(400, 200, 88, PAL.gold);
+    this.bmTitle = this._title('İNŞA ET', 18, THEME_CSS.text, 90).setOrigin(0, 0);
+    this.bmHint = this._text('Bir bina seç, sonra haritada yerini seç', 11, PAL_CSS.dim, false, 90).setOrigin(1, 0);
+    this.bmClose = this._button('X', 48, 48, () => this._closeBuildMenu(), {
+      depth: 90,
+      fill: COLOR.btnDanger,
+      size: 16,
+      name: 'build-close',
+    });
     this.bmCards = BUILDING_IDS.map((id) => this._makeBuildCard(id));
-    this.dragging = null;
 
-    // Sürükleme sırasında parmağı / imleci izleyen simge ve ipucu bandı
-    this.dgIcon = this._icon('b_city', 44, THEME.text, 85);
+    // Yer seçme sırasında üstte durum bandı (ad, fiyat, geçerlilik) ve altta İNŞA ET / İPTAL
     this.dgBanner = this._reg(
       this.scene.add.text(0, 0, '', {
         fontFamily: FONT,
@@ -752,41 +856,57 @@ export class HUD {
       }),
       86
     ).setOrigin(0.5, 0);
-    this.dgIcon.setVisible(false);
+    this.plConfirm = this._button('İNŞA ET', 150, TOUCH.bar, () => this.scene.confirmBuildPlace(), {
+      name: 'place-confirm',
+      depth: 36,
+      fill: COLOR.btnGood,
+      size: 16,
+      display: true,
+    });
+    this.plCancel = this._button('İPTAL', 110, TOUCH.bar, () => this.scene.cancelBuildDrag(), {
+      name: 'place-cancel',
+      depth: 36,
+      fill: COLOR.btn,
+      size: 14,
+      display: true,
+    });
     this.dgBanner.setVisible(false);
-    this._setBuildStripVisible(false);
+    this.plConfirm.setVisible(false);
+    this.plCancel.setVisible(false);
+    this._setBuildMenuVisible(false);
   }
 
   _makeBuildCard(id) {
     const def = BUILDINGS[id];
-    const bg = this._rect(STRIP_MAX_W, STRIP_H, COLOR.card, 1, 14, null);
+    const bg = this._rect(BM_CARD_W, BM_CARD_H, COLOR.card, 1, 89, null);
     bg.setInteractive({ useHandCursor: true });
     plate(this.scene, bg, {
       style: 'btn',
       accent: def.color,
-      register: (g) => this._reg(g, 14.5),
+      register: (g) => this._reg(g, 89.5),
     });
     // İkonun arkasında mat, köşeli ikon plakası (parlama yok)
-    const glow = this._reg(this.scene.add.rectangle(0, 0, 25, 25, THEME.panel, 1).setOrigin(0.5), 14.2);
+    const glow = this._reg(this.scene.add.rectangle(0, 0, 40, 40, THEME.panel, 1).setOrigin(0.5), 89.2);
     glow.setStrokeStyle(1, THEME.line, 1);
-    const icon = this._icon(def.icon, 19, def.color, 15);
-    const name = this._text(def.name, 10, THEME_CSS.text, true, 15).setOrigin(0.5, 0);
-    const cost = this._text(formatNumber(def.goldCost), 10, PAL_CSS.gold, true, 15).setOrigin(0.5, 0);
-    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]}`, 8, PAL_CSS.dim, false, 15).setOrigin(1, 0);
+    const icon = this._icon(def.icon, 30, def.color, 90);
+    const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
+    const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
+    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
-      id, bg, icon, name, cost, size, glow, affordable: true, w: STRIP_MAX_W,
-      setPos: (x, y, cw = STRIP_MAX_W) => {
+      id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
+      setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
         card.w = cw;
+        card.h = ch;
         bg.setPosition(x, y);
-        this._resizeRect(bg, cw, STRIP_H);
-        glow.setPosition(x + cw / 2, y + 15);
-        icon.setPosition(x + cw / 2, y + 15);
-        // Uzun adlar dar karta sığsın diye küçültülür
+        this._resizeRect(bg, cw, ch);
+        glow.setPosition(x + 10 + 20, y + ch / 2);
+        icon.setPosition(x + 10 + 20, y + ch / 2);
+        const tx = x + 58;
         name.setScale(1);
-        if (name.width > cw - 8) name.setScale((cw - 8) / name.width);
-        name.setPosition(x + cw / 2, y + 28);
-        cost.setPosition(x + cw / 2, y + 41);
-        size.setPosition(x + cw - 4, y + 2);
+        if (name.width > cw - 64) name.setScale((cw - 64) / name.width);
+        name.setPosition(tx, y + Math.round(ch * 0.27));
+        cost.setPosition(tx, y + Math.round(ch * 0.53));
+        size.setPosition(tx, y + Math.round(ch * 0.78));
       },
       setVisible: (v) => {
         bg.setVisible(v); glow.setVisible(v); icon.setVisible(v);
@@ -800,68 +920,151 @@ export class HUD {
         cost.setColor(v ? PAL_CSS.gold : PAL_CSS.danger);
       },
     };
-    // Basınca sürükleme başlar; kısa dokunuş = ipucu
-    bg.on('pointerdown', (pointer) => {
+    bg.on('pointerdown', () => {
       if (this.audio) this.audio.play('click');
       Haptics.impact('light', 40);
-      this._beginBuildDrag(id, pointer);
+      this._pickBuilding(id);
     });
-    this._trackTouch(`card-${id}`, () => ({ x: bg.x, y: bg.y, w: card.w, h: STRIP_H }), () => bg.visible, true);
+    this._trackTouch(`card-${id}`, () => ({ x: bg.x, y: bg.y, w: card.w, h: card.h }), () => bg.visible, false);
     return card;
   }
 
-  _beginBuildDrag(id, pointer) {
-    if (this.world.phase !== 'playing') return;
-    if (!this.scene.beginBuildDrag(id, pointer)) return;
-    this.dragging = { id, startX: pointer.x, startY: pointer.y, at: this.scene.time.now };
-    setIcon(this.dgIcon, BUILDINGS[id].icon, BUILDINGS[id].color);
-    this.dgIcon.setVisible(true);
-    this.dgBanner.setVisible(true);
+  _setBuildMenuVisible(v) {
+    [this.bmDim, this.bmPanel, this.bmTitle, this.bmHint].forEach((o) => o.setVisible(v));
+    this.bmClose.setVisible(v);
+    this.bmCards.forEach((c) => c.setVisible(v));
   }
 
-  /** Sahne, sürükleme durumunu her harekette bildirir. */
-  updateBuildDrag(d) {
-    if (!this.dragging) return;
-    const lift = d.touch ? 28 : 0;
-    this.dgIcon.setPosition(d.sx, d.sy - lift);
+  _layoutBuildMenu() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.bmDim, w, h);
+    const rows = Math.ceil(this.bmCards.length / BM_COLS);
+    const maxW = w - SAFE.left - SAFE.right - 16;
+    const maxH = h - SAFE.top - SAFE.bottom - 8;
+    BM_W = Math.min(560, maxW);
+    BM_CARD_W = Math.floor((BM_W - 2 * BM_PAD - (BM_COLS - 1) * BM_GAP) / BM_COLS);
+    // yükseklik: başlık + satırlar; dar ekranda kart yüksekliği azalır ama dokunma alanı en az 48 kalır
+    const room = maxH - BM_HEAD - 2 * BM_PAD;
+    BM_CARD_H = Math.max(TOUCH.min, Math.min(88, Math.floor((room - (rows - 1) * BM_GAP) / rows)));
+    BM_H = BM_HEAD + BM_PAD + rows * BM_CARD_H + (rows - 1) * BM_GAP + BM_PAD;
+    const x = Math.round(SAFE.left + (w - SAFE.left - SAFE.right - BM_W) / 2);
+    const y = Math.round(Math.max(SAFE.top + 4, SAFE.top + (h - SAFE.top - SAFE.bottom - BM_H) / 2));
+    this._resizeRect(this.bmPanel, BM_W, BM_H);
+    this.bmPanel.setPosition(x, y);
+    this.bmTitle.setPosition(x + BM_PAD + 4, y + 12);
+    this.bmClose.setPos(x + BM_W - 48 - 4, y + 2);
+    this.bmHint.setPosition(x + BM_W - 48 - 12, y + 16);
+    this.bmCards.forEach((c, i) => {
+      const cx = x + BM_PAD + (i % BM_COLS) * (BM_CARD_W + BM_GAP);
+      const cy = y + BM_HEAD + Math.floor(i / BM_COLS) * (BM_CARD_H + BM_GAP);
+      c.setPos(cx, cy, BM_CARD_W, BM_CARD_H);
+    });
+  }
+
+  _toggleBuildMenu() {
+    if (this.buildMenuOpen) {
+      this._closeBuildMenu();
+      return;
+    }
+    if (this.world.phase !== 'playing' || this.world.eliminated) return;
+    this.scene.cancelBuildDrag(); // yer seçerken İNŞA'ya basmak = seçimi bırak, menüyü aç
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    this.scene.cancelBombTargeting();
+    if (this.volPanel) this.volPanel.setOpen(false);
+    this.buildMenuOpen = true;
+    this._layoutBuildMenu();
+    this._setBuildMenuVisible(true);
+    this._refreshBuildStrip(true);
+    this._syncHomeButton();
+  }
+
+  /** Menüyü kapatır; yer seçme (hayalet) varsa onu da iptal eder. */
+  _closeBuildMenu() {
+    const was = this.buildMenuOpen;
+    this.buildMenuOpen = false;
+    if (was || this.bmPanel.visible) this._setBuildMenuVisible(false);
+    if (this.placing) this.scene.cancelBuildDrag();
+    this._syncHomeButton();
+  }
+
+  /** Karta dokunuldu: altın yetmiyorsa menü açık kalır ve uyarı verir; yetiyorsa yer seçme başlar. */
+  _pickBuilding(id) {
+    const w = this.world;
+    if (w.phase !== 'playing' || w.eliminated) return;
+    const price = w.buildingCostNow(id);
+    if (w.stats.gold < price) {
+      this._toast(`${BUILDINGS[id].name} için ${formatNumber(price)} altın gerekir.`, 'warn');
+      return;
+    }
+    this._closeBuildMenu();
+    this.scene.beginBuildPlace(id);
+  }
+
+  _buildStatus(d) {
     let txt;
     let bg = THEME_CSS.card;
-    let color = THEME_CSS.text;
     const name = BUILDINGS[d.id].name;
-    if (d.overUi) {
-      txt = `${name}  •  burada bırakırsan İPTAL`;
-      color = THEME_CSS.textDim;
+    if (d.tile === null || d.tile === undefined) {
+      txt = `${name}  •  haritaya dokunarak yerini seç`;
     } else if (d.valid) {
       // süre: taban x (1 + %10 x aynı türden mevcut bina), en çok 25 sn (inşa sistemi, Revizyon 29)
       const secs = Math.round(buildTimeMs(d.id, this.world.youOwner ? this.world.map.countBuildings(this.world.youOwner, d.id) : 0) / 1000);
       txt = d.stacked
-        ? `${name}  •  bırak: YIĞINA EKLE x${d.count} (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`
-        : `${name}  •  bırak: İNŞA ET (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`;
+        ? `${name}  •  YIĞINA EKLE x${d.count} (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`
+        : `${name}  •  uygun yer (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`;
       bg = THEME_CSS.greenDeep;
     } else {
       txt = `${name}  •  ${DRAG_HINT[d.reason] || 'buraya kurulamaz'}`;
       bg = THEME_CSS.redDeep;
     }
-    if (this.dgBanner.text !== txt) this.dgBanner.setText(txt);
-    if (this._dgBg !== bg) { this._dgBg = bg; this.dgBanner.setBackgroundColor(bg); }
-    this.dgBanner.setColor(color);
+    return { txt, bg };
+  }
+
+  /** Sahne, yer seçme modunu başlattı. */
+  beginPlace(id) {
+    this.placing = { id };
+    this._refreshPlacing();
+    this._syncHomeButton();
+  }
+
+  /** Sahne, sürükleme / yer seçme durumunu her değişiklikte bildirir. */
+  updateBuildDrag(d) {
+    if (!this.placing) return;
+    const st = this._buildStatus(d);
+    if (this.dgBanner.text !== st.txt) this.dgBanner.setText(st.txt);
+    if (this._dgBg !== st.bg) { this._dgBg = st.bg; this.dgBanner.setBackgroundColor(st.bg); }
+    this.dgBanner.setColor(d.overUi ? THEME_CSS.textDim : THEME_CSS.text);
     this.dgBanner.setPosition(this.w / 2, TOP_H + 8);
+    this.plConfirm.setEnabled(!!d.valid);
   }
 
-  /** Sürükleme bitti. sent: inşa isteği gönderildi mi? */
-  endBuildDrag(sent) {
-    const was = this.dragging;
-    this.dragging = null;
-    this.dgIcon.setVisible(false);
+  /** Yer seçme / sürükleme bitti (onaylandı ya da iptal). sent: inşa isteği gönderildi mi? */
+  endBuildDrag() {
+    this.placing = null;
     this.dgBanner.setVisible(false);
-    if (!was) return;
-    const tapped = this.scene.time.now - was.at < 220;
-    if (!sent && tapped) this._toast('Binayı basılı tutup haritaya sürükleyin, bırakın.', 'info');
+    this.plConfirm.setVisible(false);
+    this.plCancel.setVisible(false);
+    this._syncHomeButton();
   }
 
-  /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt şerit: bina kartları + düğmeler) */
+  /** Yer seçme araçları yalnızca maçta ve yer seçilirken görünür. */
+  _refreshPlacing() {
+    const show = !!this.placing && this.world.phase === 'playing' && !this.world.eliminated;
+    if (this.dgBanner.visible !== show) this.dgBanner.setVisible(show);
+    if (this.plConfirm.bg.visible !== show) this.plConfirm.setVisible(show);
+    if (this.plCancel.bg.visible !== show) this.plCancel.setVisible(show);
+    if (!show && this.placing && (this.world.phase !== 'playing' || this.world.eliminated)) this.scene.cancelBuildDrag();
+  }
+
+  /** Haritanın görünür bölgesi (üst çubuk altı, alt çubuk üstü): hayalet başlangıç konumu ve tutorial okları için. */
+  mapTop() { return TOP_H + 6; }
+  mapBottom() { return this.h - DOCK_H - 6; }
+
+  /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt çubuk, açık pencereler) */
   blocksMap(x, y) {
-    if (this.leaveOpen) return true;
+    if (this.leaveOpen || this.menuOpen || this.buildMenuOpen) return true;
     if (y < TOP_H) return true;
     if (y > this.h - DOCK_H) return true;
     const b = this._emBox;
@@ -869,17 +1072,14 @@ export class HUD {
     return false;
   }
 
-  /** Etkin bir bina sürüklemesi varsa iptal eder (menü yok; eski adı korundu). */
-  _closeBuildMenu() {
-    if (this.dragging) this.scene.cancelBuildDrag();
-  }
-
   _setBuildStripVisible(v) {
-    this.bmCards.forEach((c) => c.setVisible(v));
+    // geriye uyum: şerit kalktı; yalnızca İNŞA düğmesinin görünürlüğü
+    this.buildBtn.setVisible(v);
   }
 
-  /** Kartlar: sıradaki (güncel) fiyat + altın yetiyor mu. */
-  _refreshBuildStrip() {
+  /** Menü açıkken kartlar: sıradaki (güncel) fiyat + altın yetiyor mu. */
+  _refreshBuildStrip(force = false) {
+    if (!this.buildMenuOpen && !force) return;
     if (this.world.phase !== 'playing' || this.world.eliminated) return;
     const gold = this.world.stats.gold;
     this.bmCards.forEach((c) => {
@@ -900,7 +1100,7 @@ export class HUD {
   _buildBombMenu() {
     this.bbPanel = this._panel(BB_W, BB_H, 20, PAL.danger);
     this.bbTitle = this._title('BOMBA AT', 15, PAL_CSS.danger, 22);
-    this.bbClose = this._button('X', 40, 28, () => this._closeBombMenu(), {
+    this.bbClose = this._button('X', 48, 48, () => this._closeBombMenu(), {
       depth: 22,
       fill: COLOR.btnDanger,
       size: 14,
@@ -935,13 +1135,20 @@ export class HUD {
     this._setBombMenuVisible(false);
   }
 
-  /** ÜSSÜM düğmesi yalnızca maçta, elenmemişken ve bomba / işaret menüsü kapalıyken görünür (menü altında kalıp yanlış basılmasın). */
+  /**
+   * Yüzen düğmeler (ÜSSÜM sağ üstte, İŞARET sağ kenarda): yalnızca maçta, elenmemişken ve hiçbir menü / pencere /
+   * yer seçme açık değilken görünür (menünün altında kalıp yanlış basılmasın).
+   */
   _syncHomeButton() {
     if (!this.homeBtn) return;
     const w = this.world;
-    const v = !!w && w.phase === 'playing' && !w.eliminated && !this.bombMenuOpen && !this.emoteMenuOpen;
+    const playing = !!w && w.phase === 'playing' && !w.eliminated;
+    const clear = !this.bombMenuOpen && !this.emoteMenuOpen && !this.buildMenuOpen && !this.menuOpen && !this.leaveOpen && !this.placing;
+    const v = playing && clear;
     this.homeBtn.setVisible(v);
     this.homeIc.setVisible(v);
+    this.emoteBtn.setVisible(v);
+    this.emoteIc.setVisible(v);
   }
 
   _setBombMenuVisible(v) {
@@ -1025,7 +1232,8 @@ export class HUD {
     this.emPanel = this._panel(EM_W, EM_H, 20, PAL.info);
     this.emTitle = this._title('ASKERİ İŞARET', 15, THEME_CSS.text, 22);
     this.emSub = this._text('', 11, PAL_CSS.dim, false, 22).setOrigin(1, 0);
-    this.emClose = this._button('X', 40, 28, () => this._closeEmoteMenu(), {
+    this.emClose = this._button('X', 48, 48, () => this._closeEmoteMenu(), {
+      name: 'emote-close',
       depth: 22,
       fill: COLOR.btnDanger,
       size: 14,
@@ -1077,16 +1285,16 @@ export class HUD {
     const dockTop = this.h - DOCK_H;
     // Dar / kısa ekranda hücre yüksekliği azalır (en az 46): menü alt şeride binmesin
     const room = dockTop - 6 - (TOP_H + 4);
-    EM_CELL_H = Math.max(46, Math.min(56, Math.floor((room - EM_HEAD - EM_GAP - 10) / 2)));
+    EM_CELL_H = Math.max(TOUCH.min, Math.min(56, Math.floor((room - EM_HEAD - EM_GAP - 10) / 2)));
     EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
     const x = w - SAFE.right - 8 - EM_W;
     const y = TOP_H + 4;
     this._emBox = { x, y, w: EM_W, h: EM_H };
     this._resizeRect(this.emPanel, EM_W, EM_H);
     this.emPanel.setPosition(x, y);
-    this.emTitle.setPosition(x + 12, y + 6);
-    this.emSub.setPosition(x + EM_W - 58, y + 11);
-    this.emClose.setPos(x + EM_W - 8 - 40, y + 3);
+    this.emTitle.setPosition(x + 12, y + 16);
+    this.emSub.setPosition(x + EM_W - 58, y + 21);
+    this.emClose.setPos(x + EM_W - 52, y + 4);
     this.emCells.forEach((c, i) => {
       const cx = x + EM_PAD + (i % EM_COLS) * (EM_CELL_W + EM_GAP);
       const cy = y + EM_HEAD + Math.floor(i / EM_COLS) * (EM_CELL_H + EM_GAP);
@@ -1774,6 +1982,7 @@ export class HUD {
     });
     this.lvLeave = this._button('AYRIL', 160, 48, () => this._confirmLeave(), {
       name: 'leave-confirm',
+      danger: true,
       depth: 97,
       fill: COLOR.btnDanger,
       size: 14,
@@ -1906,9 +2115,17 @@ export class HUD {
   _buildRank() {
     this.rkPanel = this._panel(RK_W, 10, 14, PAL.info);
     this.rkPanel.disableInteractive && this.rkPanel.disableInteractive();
-    this.rkClockIc = this._icon('clock', 13, THEME.gold, 16);
-    this.rkClock = this._text('--:--', 12, PAL_CSS.gold, true, 16).setOrigin(0, 0);
-    this.rkLabel = this._text('SIRALAMA', 9, PAL_CSS.dim, true, 16).setOrigin(1, 0);
+    this.rkClockIc = this._icon('clock', 15, THEME.gold, 16);
+    this.rkClock = this._text('--:--', 14, PAL_CSS.gold, true, 16).setOrigin(0, 0.5);
+    this.rkLabel = this._text('SIRALAMA', 10, PAL_CSS.dim, true, 16).setOrigin(1, 0.5);
+    // KATLANIR (Revizyon 39): küçük ekranda varsayılan KAPALI (yalnız saat + sıram); başlığa dokununca 5 satır açılır.
+    // Dokunma alanı görünür başlıktan büyüktür (en az 48 px yükseklik).
+    this._rkCollapsed = rkCollapsedMemo !== null ? rkCollapsedMemo : this.h < 480;
+    this.rkChev = this._reg(this.scene.add.graphics(), 17);
+    this.rkHit = this._rect(RK_W, TOUCH.min, 0xffffff, 0.001, 18, null);
+    this.rkHit.setInteractive({ useHandCursor: true });
+    this.rkHit.on('pointerdown', () => this._toggleRank());
+    this._trackTouch('rank-toggle', () => ({ x: this.rkHit.x, y: this.rkHit.y, w: RK_W, h: TOUCH.min }), () => this.rkHit.visible);
     this.rkSwatch = [];
     this.rkName = [];
     this.rkPct = [];
@@ -1942,13 +2159,23 @@ export class HUD {
     this.rkClock.setVisible(v);
     this.rkClockIc.setVisible(v);
     this.rkLabel.setVisible(v);
+    this.rkChev.setVisible(v);
+    this.rkHit.setVisible(v);
     for (let i = 0; i < RK_ROWS; i++) {
-      const on = v && i < this._rkRows;
+      const on = v && !this._rkCollapsed && i < this._rkRows;
       this.rkSwatch[i].setVisible(on);
       this.rkName[i].setVisible(on);
       this.rkPct[i].setVisible(on);
     }
     if (!v) this.clBanner.setVisible(false);
+  }
+
+  /** SIRALAMA başlığına dokunuldu: 5 satırı aç / kapat (seçim hatırlanır). */
+  _toggleRank() {
+    this._rkCollapsed = !this._rkCollapsed;
+    rkCollapsedMemo = this._rkCollapsed;
+    this._rkKey = '';
+    this._refreshRank(this._lastTime || 0);
   }
 
   _fmtClock(ms) {
@@ -1966,7 +2193,7 @@ export class HUD {
     }
     const list = w.getTopOwners(5);
     const rem = w.matchRemainingMs();
-    const key = `${this._fmtClock(rem === null ? 0 : rem)}|${list.map((r) => `${r.owner}:${r.pct.toFixed(1)}`).join(',')}`;
+    const key = `${this._rkCollapsed ? 'c' : 'o'}|${this._fmtClock(rem === null ? 0 : rem)}|${list.map((r) => `${r.owner}:${r.pct.toFixed(1)}`).join(',')}`;
     const rowsChanged = this._rkRows !== list.length;
     if (key === this._rkKey && !rowsChanged && this.rkPanel.visible) {
       this._pulseClock(time, rem);
@@ -1978,14 +2205,21 @@ export class HUD {
     this.rkClock.setVisible(true);
     this.rkClockIc.setVisible(true);
     this.rkLabel.setVisible(true);
-    this._resizeRect(this.rkPanel, RK_W, 26 + list.length * RK_ROW_H + 4);
+    this.rkChev.setVisible(true);
+    this.rkHit.setVisible(true);
+    // Katlanmış: başlıkta saat + sıram (#N %x); açık: 5 satır
+    const mine = list.find((r) => r.isMe);
+    this._setCached('rkLabel', this.rkLabel, this._rkCollapsed && mine ? `#${mine.rank}  %${mine.pct.toFixed(1)}` : 'SIRALAMA');
+    this.rkLabel.setColor(this._rkCollapsed && mine ? PAL_CSS.gold : PAL_CSS.dim);
+    this.rkLabel.setFontSize && this.rkLabel.setFontSize(fs(this._rkCollapsed ? 12 : 10));
+    this._resizeRect(this.rkPanel, RK_W, this._rkCollapsed ? RK_HEAD : RK_HEAD + 2 + list.length * RK_ROW_H + 4);
     if (this.rkPanel.deco) this.rkPanel.deco.setAccent(rem !== null && rem <= 60000 ? PAL.danger : PAL.info);
     this.rkClock.setText(rem === null ? '--:--' : this._fmtClock(rem));
     this.rkClockIc.setTint(rem !== null && rem <= 60000 ? THEME.red : THEME.gold);
     this.rkClock.setColor(rem !== null && rem <= 60000 ? PAL_CSS.danger : PAL_CSS.gold);
     for (let i = 0; i < RK_ROWS; i++) {
       const r = list[i];
-      const on = !!r;
+      const on = !!r && !this._rkCollapsed;
       this.rkSwatch[i].setVisible(on);
       this.rkName[i].setVisible(on);
       this.rkPct[i].setVisible(on);
@@ -2022,13 +2256,22 @@ export class HUD {
     // ÜSSÜM düğmesi (48x48) sağ kenarda, SIRALAMA kutusu hemen soluna: ikisi ASLA üst üste binmez
     const x = w - SAFE.right - 8 - 48 - 8 - RK_W;
     const y = TOP_H + 8;
-    this._resizeRect(this.rkPanel, RK_W, this._rkRows ? 26 + this._rkRows * RK_ROW_H + 4 : 26);
+    const rows = this._rkCollapsed ? 0 : this._rkRows;
+    this._resizeRect(this.rkPanel, RK_W, rows ? RK_HEAD + 2 + rows * RK_ROW_H + 4 : RK_HEAD);
     this.rkPanel.setPosition(x, y);
-    this.rkClockIc.setPosition(x + 16, y + 14);
-    this.rkClock.setPosition(x + 28, y + 5);
-    this.rkLabel.setPosition(x + RK_W - 8, y + 8);
+    this.rkClockIc.setPosition(x + 16, y + RK_HEAD / 2);
+    this.rkClock.setPosition(x + 30, y + RK_HEAD / 2);
+    this.rkLabel.setPosition(x + RK_W - 24, y + RK_HEAD / 2);
+    // Katlama göstergesi: açıkken yukarı, kapalıyken aşağı bakan küçük üçgen
+    const cx = x + RK_W - 12;
+    const cy = y + RK_HEAD / 2;
+    this.rkChev.clear();
+    this.rkChev.fillStyle(THEME.textSoft, 1);
+    if (this._rkCollapsed) this.rkChev.fillTriangle(cx - 5, cy - 3, cx + 5, cy - 3, cx, cy + 4);
+    else this.rkChev.fillTriangle(cx - 5, cy + 3, cx + 5, cy + 3, cx, cy - 4);
+    this.rkHit.setPosition(x, y + Math.round((RK_HEAD - TOUCH.min) / 2));
     for (let i = 0; i < RK_ROWS; i++) {
-      const ry = y + 27 + i * RK_ROW_H;
+      const ry = y + RK_HEAD + 2 + i * RK_ROW_H;
       this.rkSwatch[i].setPosition(x + 8, ry + 1);
       this.rkName[i].setPosition(x + 16, ry);
       this.rkPct[i].setPosition(x + RK_W - 8, ry);
@@ -2052,8 +2295,6 @@ export class HUD {
     this.pctBtns.forEach((b) => b.setVisible(show));
     this._setBuildStripVisible(show);
     this.bombToggle.setVisible(show);
-    this.emoteBtn.setVisible(show);
-    this.emoteIc.setVisible(show);
     this._syncHomeButton();
     this.tacticTxt.setVisible(show);
     if (!show) {
@@ -2073,6 +2314,7 @@ export class HUD {
   /** AYRIL düğmesi / Esc: onay penceresini açar (sadece maç sırasında). */
   openLeave() {
     if (this.leaveOpen || this.world.phase !== 'playing') return false;
+    this.closeMenu();
     this.scene.cancelBuildDrag();
     this.scene.cancelBombTargeting();
     this._closeBuildMenu();
@@ -2184,7 +2426,6 @@ export class HUD {
     });
     on('connection', () => this._refreshConnection());
     on('profile', () => this._refreshTop(true));
-    if (this.audio) this._unsubs.push(this.audio.on('change', () => this._refreshMute()));
     on('stats', () => this._refreshTop());
     // Bina düştü / yığın değişti: seçili bina kartı (ad, getiri, YIK) hemen yenilenir
     on('buildings', () => { if (this.selTile !== null) this._refreshSelection(); });
@@ -2195,12 +2436,8 @@ export class HUD {
 
   _syncPhase() {
     const p = this.world.phase;
-    // AYRIL yalnızca maçta (sağ üst köşe); görünürlük değişince sağ kontroller yeniden hizalanır
-    const inMatch = p === 'playing';
-    if (this.leaveBtn.bg.visible !== inMatch) {
-      this.leaveBtn.setVisible(inMatch);
-      this.layout(this.w, this.h);
-    }
+    // MENÜ penceresindeki OYUNDAN AYRIL yalnızca maçta görünür
+    if (this.menuOpen) this._layoutMenu();
     this._setLobbyVisible(p === 'lobby' || p === 'idle');
     this._setEndVisible(p === 'ended');
     if (p === 'lobby' || p === 'idle') this._refreshLobby();
@@ -2210,6 +2447,7 @@ export class HUD {
       this._cancelElimTimer();
       if (this.elState !== 'none') this._setElimView('none');
       if (this.leaveOpen) this.closeLeave();
+      this.closeMenu();
       this.scene.cancelBuildDrag();
       this._closeBuildMenu();
       this._closeBombMenu();
@@ -2427,7 +2665,7 @@ export class HUD {
     const L = SAFE.left;
     const R = SAFE.right;
     TOP_H = TOP_BASE + T0;
-    DOCK_H = DOCK_BASE - 4 + Math.max(TOUCH.edgePad, SAFE.bottom); // alt kenardan en az 6 px (veya gezinme çubuğu payı) içeride
+    DOCK_H = DOCK_PAD + TOUCH.bar + Math.max(TOUCH.edgePad, SAFE.bottom); // alt kenardan en az 8 px (veya gezinme çubuğu payı) içeride
     RK_W = Math.max(116, Math.min(150, Math.floor(w * 0.19)));
 
     // Üst çubuk (opak metal şerit + paslı alt kenar)
@@ -2474,7 +2712,7 @@ export class HUD {
     this.incomeVal.setPosition(x + 9, T0 + 36);
     x += gW + 6;
 
-    // Sağ kontroller: [MÜZ] [SES] [AYRIL]
+    // Sağ üst: tek MENÜ düğmesi
     this._layoutRightControls();
     const rightW = this._rightControlsWidth();
 
@@ -2505,38 +2743,42 @@ export class HUD {
     this.conqLbl.setVisible(roomy);
     this.conqIc.setVisible(roomy);
 
-    if (this.volPanel) this.volPanel.placeTopRight(w - R - 8, TOP_H + 6, w, h);
+    if (this.volPanel) this.volPanel.placeCenter(L, SAFE.top, w - L - R, h - SAFE.top - SAFE.bottom);
 
     // Seçim paneli
     this._layoutSelection();
 
-    // Alt şerit: üstte 6 bina kartı (56 px), altta [GERİ ÇEK] [yüzde x5] [İŞARET] [BOMBA AT] (56 px); aralar en az 8 px
+    // BAŞPARMAK ÇUBUĞU: tek satır (8 + 56 + alt pay). Sol köşe: yüzdeler · sağ köşe: BOMBA AT + İNŞA · orta: GERİ ÇEK
     const dockTop = h - DOCK_H;
-    const row1 = dockTop + 4;
-    const row2 = row1 + STRIP_H + TOUCH.gap;
+    const row = dockTop + DOCK_PAD;
     this.dock.setPosition(-3, dockTop);
     this._resizeRect(this.dock, w + 6, DOCK_H + 3);
-    const nCards = this.bmCards.length;
-    const cw = Math.min(STRIP_MAX_W, Math.floor((w - L - R - 16 - (nCards - 1) * STRIP_GAP) / nCards));
-    const stripW = nCards * cw + (nCards - 1) * STRIP_GAP;
-    const sx = Math.round(L + (w - L - R - stripW) / 2);
-    this.bmCards.forEach((c, i) => c.setPos(sx + i * (cw + STRIP_GAP), row1, cw));
-
     const dr = dockRowLayout(w, L, R, this.pctBtns.length);
     this._dockRow = dr;
     this.pctLabel.setVisible(false);
     this.pctIc.setVisible(false);
     this.pctBtns.forEach((b, i) => {
       b.resize(dr.pct[i].w, TOUCH.bar);
-      b.setPos(dr.pct[i].x, row2);
+      b.setPos(dr.pct[i].x, row);
     });
-    this.attackChip.resize(dr.retreat.w, TOUCH.bar);
-    this.attackChip.setPos(dr.retreat.x, row2);
+    if (dr.retreat.above) {
+      // çok dar ekran: GERİ ÇEK satırın ÜSTÜNE (en az 16 px uzakta) çıkar
+      this.attackChip.resize(dr.retreat.w, TOUCH.min);
+      this.attackChip.setPos(dr.retreat.x, row - TOUCH.danger - TOUCH.min);
+    } else {
+      this.attackChip.resize(dr.retreat.w, TOUCH.bar);
+      this.attackChip.setPos(dr.retreat.x, row);
+    }
     this.bombToggle.resize(dr.bomb.w, TOUCH.bar);
-    this.bombToggle.setPos(dr.bomb.x, row2);
-    this.emoteBtn.setPos(dr.emote.x, row2);
-    this.emoteBtn.txt.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 42);
-    this.emoteIc.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 20);
+    this.bombToggle.setPos(dr.bomb.x, row);
+    this.buildBtn.resize(dr.build.w, TOUCH.bar);
+    this.buildBtn.setPos(dr.build.x, row);
+    // İŞARET: sağ kenarda, çubuğun hemen üstünde (sağ başparmağın doğal erişimi)
+    const ex = w - R - 8 - TOUCH.bar;
+    const ey = dockTop - TOUCH.gap - TOUCH.bar;
+    this.emoteBtn.setPos(ex, ey);
+    this.emoteBtn.txt.setPosition(ex + TOUCH.bar / 2, ey + 42);
+    this.emoteIc.setPosition(ex + TOUCH.bar / 2, ey + 20);
     // ÜSSÜM: sağ kenar, üst çubuğun altı. SIRALAMA kutusu onun SOLUNDA durur (_layoutRank)
     const hx = w - R - 8 - 48;
     const hy = TOP_H + 8;
@@ -2544,27 +2786,25 @@ export class HUD {
     this.homeBtn.txt.setPosition(hx + 24, hy + 38);
     this.homeIc.setPosition(hx + 24, hy + 17);
     this._layoutEmoteMenu();
+    this._layoutMenu();
+    this._layoutBuildMenu();
+    // Bomba bekleme çubuğu    this._layoutEmoteMenu();
     // Bomba bekleme çubuğu düğmenin alt kenarında; bilgi yazıları şeridin hemen ÜSTÜNDE (haritanın üzerinde)
     this.bombCdBar.setWidth(dr.bomb.w - 8);
-    this.bombCdBar.setPos(dr.bomb.x + 4, row2 + TOUCH.bar - 8);
-    this.bombFlightTxt.setOrigin(1, 0).setPosition(w - R - 10, dockTop - 22);
+    this.bombCdBar.setPos(dr.bomb.x + 4, row + TOUCH.bar - 8);
+    this.bombFlightTxt.setOrigin(1, 0).setPosition(ex - 8, dockTop - 22);
     this.tacticTxt.setOrigin(0, 0).setPosition(L + 10, dockTop - 22);
 
     // Bomba menüsü (sağ): sütunlar yan yana; yükseklik alt şeride binmeyecek şekilde ayarlanır
-    const room = dockTop - 6 - (TOP_H + 4);
-    BB_BTN_H = 32;
-    for (let bh = 40; bh >= 32; bh--) {
-      const gap = Math.max(4, 2 * Math.ceil((TOUCH.min - bh) / 2));
-      if (BB_HEAD + BB_TOP + 2 * bh + gap + BB_PAD <= room) { BB_BTN_H = bh; break; }
-    }
-    BB_BTN_GAP = Math.max(4, 2 * Math.ceil((TOUCH.min - BB_BTN_H) / 2)); // iki düğmenin 44 px'lik dokunma alanları kesişmez
+    BB_BTN_H = TOUCH.min;
+    BB_BTN_GAP = TOUCH.gap; // ALTIN ile JETON: iki 48 px'lik hedef arası 8 px
     BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
     const bbx = w - R - 8 - BB_W;
     const bby = TOP_H + 4;
     this._resizeRect(this.bbPanel, BB_W, BB_H);
     this.bbPanel.setPosition(bbx, bby);
-    this.bbTitle.setPosition(bbx + 12, bby + 8);
-    this.bbClose.setPos(bbx + BB_W - 8 - 40, bby + 3);
+    this.bbTitle.setPosition(bbx + 12, bby + 18);
+    this.bbClose.setPos(bbx + BB_W - 52, bby + 4);
     this.bbRows.forEach((r, i) => {
       const cx = bbx + BB_PAD + 2 + i * (BB_COL_W + BB_COL_GAP);
       const top = bby + BB_HEAD;
@@ -2581,9 +2821,12 @@ export class HUD {
     });
 
     // Hedefleme düğmeleri (alt orta)
-    this.tgFire.setPos(Math.round(w / 2) - 135, dockTop - 64);
-    this.tgCancel.setPos(Math.round(w / 2) + 5, dockTop - 64);
+    // ATEŞLE / ONAY düğmesi ile İPTAL arası en az 16 px (yanlış basma yok)
+    this.tgFire.setPos(Math.round(w / 2) - TOUCH.danger / 2 - 130, dockTop - 64);
+    this.tgCancel.setPos(Math.round(w / 2) + TOUCH.danger / 2, dockTop - 64);
     this.tgBanner.setPosition(w / 2, dockTop - 100);
+    this.plConfirm.setPos(Math.round(w / 2) - TOUCH.danger / 2 - 150, dockTop - 64);
+    this.plCancel.setPos(Math.round(w / 2) + TOUCH.danger / 2, dockTop - 64);
 
     // Bantlar
     this.connBanner.setPosition(w / 2, TOP_H + 6);
@@ -2618,27 +2861,13 @@ export class HUD {
     this._layoutToasts();
   }
 
-  /** Sağ üst düğmeler: AYRIL yalnızca maçta görünür; diğerleri onun soluna kayar (düğmeler arası 10 px: yanlış basma yok). */
+  /** Sağ üst: yalnızca MENÜ düğmesi (SES / MÜZ / AYRIL onun içine taşındı). */
   _rightControlsWidth() {
-    const leave = this.leaveBtn.bg.visible ? 76 + 10 : 0;
-    return 8 + SAFE.right + leave + 44 + (this.volBtn ? 10 + 44 : 0) + 6;
+    return 8 + SAFE.right + 60 + 6;
   }
 
   _layoutRightControls() {
-    const w = this.w;
-    const y = SAFE.top + 5;
-    let x = w - SAFE.right - 8;
-    if (this.leaveBtn.bg.visible) {
-      x -= 76;
-      this.leaveBtn.setPos(x, y);
-      x -= 10;
-    }
-    x -= 44;
-    this.muteBtn.setPos(x, y);
-    if (this.volBtn) {
-      x -= 10 + 44;
-      this.volBtn.setPos(x, y);
-    }
+    this.menuBtn.setPos(this.w - SAFE.right - 8 - 60, SAFE.top + 5);
   }
 
   _layoutSelection() {
@@ -2727,17 +2956,11 @@ export class HUD {
     const playing = w.phase === 'playing';
     const acting = playing && !w.eliminated; // elenen oyuncunun eylem şeridi gizlenir (izleme)
     this.dock.setVisible(acting);
-    if (this.leaveBtn.bg.visible !== playing) {
-      this.leaveBtn.setVisible(playing);
-      this.layout(this.w, this.h); // sağ kontroller + kutu genişlikleri yeniden hizalanır
-    }
     this.pctLabel.setVisible(false);
     this.pctIc.setVisible(false);
     this.pctBtns.forEach((b) => b.setVisible(acting));
     this._setBuildStripVisible(acting);
     this.bombToggle.setVisible(acting);
-    this.emoteBtn.setVisible(acting);
-    this.emoteIc.setVisible(acting);
     this._syncHomeButton();
     this.tacticTxt.setVisible(acting);
     if (!acting) this._closeEmoteMenu();
@@ -2812,6 +3035,7 @@ export class HUD {
     this._refreshAlarm(time);
     this._refreshProtection();
     this._refreshTargeting();
+    this._refreshPlacing();
     this._animateFlames(time);
 
     if (this._accTop >= 120) {

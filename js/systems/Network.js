@@ -43,6 +43,10 @@ export { NET_STATUS };
 
 const RESUME_TIMEOUT_MS = 6000;
 const OFFLINE_AFTER_MS = 15000;
+/** Ön plana dönüşte canlılık sorgusu (zombi soket): bu sürede hiçbir cevap / paket gelmezse soket zorla yenilenir. */
+export const PING_TIMEOUT_MS = 2000;
+/** Art arda ön plan olayları (visibilitychange + appStateChange + online) tek sorguya birleşir; bu süre içinde "canlı" sonucu yeniden kullanılır. */
+export const PROBE_REUSE_MS = 1500;
 
 const FORWARDED_EVENTS = [
   NET_EVENTS.LOBBY_JOINED,
@@ -149,6 +153,10 @@ export class Network extends Emitter {
     this._resumeTimer = null;
     this._offlineTimer = null;
     this._lifecycleBound = false;
+    this._probing = null;        // süren canlılık sorgusu (Promise) — tek seferde bir tane
+    this._lastAliveAt = -Infinity; // son "canlı" kanıtı (ack ya da herhangi bir sunucu paketi), ms
+    this._lastRxAt = -Infinity;  // sunucudan gelen son paket zamanı (ms)
+    this._forcedReconnect = false; // zombi soket yüzünden bilerek yenileniyoruz (disconnect 'io client disconnect' ama niyetli DEĞİL)
   }
 
   // -------------------------------------------------------------------
@@ -194,6 +202,9 @@ export class Network extends Emitter {
   }
 
   _bind(socket) {
+    // Sunucudan gelen HER paket (olay, ack, Socket.io ping'i) bağlantının canlı olduğunun kanıtıdır
+    if (typeof socket.onAny === 'function') socket.onAny(() => { this._lastRxAt = Date.now(); });
+    if (socket.io && typeof socket.io.on === 'function') socket.io.on('ping', () => { this._lastRxAt = Date.now(); });
     socket.on('connect', () => this._onConnect());
     socket.on('disconnect', (reason) => this._onDisconnect(reason));
     socket.on('connect_error', (err) => {
@@ -271,6 +282,15 @@ export class Network extends Emitter {
   _onDisconnect(reason) {
     this.lastDrop = String(reason || '');
     if (reason === 'io client disconnect') {
+      if (this._forcedReconnect) {
+        // Zombi soket yenilemesi: niyetli bir çıkış DEĞİL, ağ kopması gibi davran (oyun / lobi oturumu korunur, yeniden bağlanınca resume)
+        this._forcedReconnect = false;
+        this.lastDrop = 'ping zaman aşımı (soket yenilendi)';
+        this._setStatus(NET_STATUS.RECONNECTING);
+        this._armOfflineTimer();
+        this.emit('disconnected', 'ping timeout');
+        return;
+      }
       this._setStatus(NET_STATUS.IDLE);
       return;
     }
@@ -459,16 +479,18 @@ export class Network extends Emitter {
     if (this._lifecycleBound) return;
     this._lifecycleBound = true;
 
-    const nudge = () => {
-      if (this.socket && !this.socket.connected) this.socket.connect();
-    };
+    // Önce soket kopuksa yeniden bağlanmayı dene; "bağlı" görünüyorsa GERÇEKTEN canlı mı diye sunucuya ping at (zombi soket).
+    const nudge = () => { this.probe(); };
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) nudge();
       });
     }
-    if (typeof window !== 'undefined') window.addEventListener('online', nudge);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', nudge);
+      window.addEventListener('pageshow', nudge); // tarayıcı sayfayı önbellekten geri getirince
+    }
 
     try {
       const { App } = await import('@capacitor/app');
@@ -478,6 +500,69 @@ export class Network extends Emitter {
     } catch (_) {
       // Tarayıcıda Capacitor yok; sorun değil.
     }
+  }
+
+  /**
+   * CANLILIK SORGUSU (Revizyon 40, zombi soket): telefon arka plandan dönünce işletim sistemi bağlantıyı sessizce
+   * öldürmüş olabilir; soket "bağlı" görünür ama paket gitmez / gelmez (donmuş harita). Bu işlev:
+   *   - soket yoksa hiçbir şey yapmaz ('none');
+   *   - soket kopuksa yeniden bağlanmayı başlatır ('reconnecting');
+   *   - bağlı görünüyorsa sunucuya 'net:ping' (ack) yollar; PING_TIMEOUT_MS (2 sn) içinde ack GELMEZ ve başka hiçbir
+   *     sunucu paketi de gelmezse soketi ZORLA yeniler ('dead'); oyun / lobi oturumu resume ile sürer;
+   *   - cevap ya da herhangi bir sunucu paketi gelirse 'alive'.
+   * Aynı anda tek sorgu çalışır; art arda çağrılar birleşir, yakın zamanda "canlı" çıkmışsa yeniden sormaz.
+   * @returns {Promise<'none'|'reconnecting'|'alive'|'dead'>}
+   */
+  probe() {
+    const s = this.socket;
+    if (!s) return Promise.resolve('none');
+    if (!s.connected) {
+      s.connect();
+      return Promise.resolve('reconnecting');
+    }
+    if (this._probing) return this._probing;
+    const now = Date.now();
+    if (now - this._lastAliveAt < PROBE_REUSE_MS) return Promise.resolve('alive');
+
+    const startedAt = now;
+    this._probing = new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this._probing = null;
+        if (result === 'alive') this._lastAliveAt = Date.now();
+        resolve(result);
+      };
+      timer = setTimeout(() => {
+        // Sorgu süresince başka bir sunucu paketi geldiyse (ör. world:stats) bağlantı canlıdır (eski sunucu ping bilmese de)
+        if (this._lastRxAt >= startedAt) { finish('alive'); return; }
+        if (this.socket !== s) { finish('none'); return; } // bu arada soket değişti / kapatıldı
+        finish('dead');
+        this._forceReconnect(s);
+      }, PING_TIMEOUT_MS);
+      try {
+        s.emit(NET_EVENTS.NET_PING, { t: startedAt }, () => finish('alive'));
+      } catch (_) {
+        finish('dead');
+        this._forceReconnect(s);
+      }
+    });
+    return this._probing;
+  }
+
+  /** Zombi soketi bırak ve YENİ bir taşıma ile bağlan (Socket.io yeniden bağlanma + resume akışı devralır). */
+  _forceReconnect(socket) {
+    if (!socket || this.socket !== socket) return;
+    this._forcedReconnect = true; // _onDisconnect bunu niyetli çıkış sanmasın
+    try {
+      socket.disconnect(); // eski (ölü) taşımayı senkron bırakır: 'disconnect' olayı hemen gelir
+    } finally {
+      this._forcedReconnect = false;
+    }
+    socket.connect(); // yeni taşıma; 'connect' -> _onConnect -> hello + session:resume
   }
 
   // -------------------------------------------------------------------

@@ -26,7 +26,7 @@ export const HOWTO_DOC = Object.freeze({
     'GENİŞLE VE SALDIR\n\nAlttaki yüzde düğmesiyle askerlerinin ne kadarını göndereceğini seç.\n\n' +
     'Boş araziye ÇİFT dokun: askerlerin orayı ele geçirir. Rakibin bölgesine bir kez dokun, açılan kartta SALDIR\'a bas.\n\n' +
     'Gemiler yalnızca denizde yol alır; kıyıdaki limandan adalara çıkarma yapabilirsin.',
-    'İNŞA ET\n\nAlttaki kartı basılı tutup parlayan alana sürükle: ŞEHİR asker kapasiteni ve üretimini artırır, FABRİKA ve LİMAN altın kazandırır, liman gemiyle ticaret yapar.\n\n' +
+    'İNŞA ET\n\nSağ alttaki İNŞA düğmesine bas, açılan menüden binayı seç, haritada yerine dokun ve İNŞA ET\'e onayla: ŞEHİR asker kapasiteni ve üretimini artırır, FABRİKA ve LİMAN altın kazandırır, liman gemiyle ticaret yapar.\n\n' +
     'Hesabını bağlarsan ilerlemen cihaz değiştirsen de kaybolmaz.',
   ]),
 });

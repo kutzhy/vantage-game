@@ -334,6 +334,27 @@ export class Diplomacy {
     return out;
   }
 
+  /**
+   * Yeniden bağlanan oyuncunun diplomasi görünümü (world:snapshot ekidir; Revizyon 40).
+   * allies: [[diğer sahip, bitiş ms]] yalnızca BU oyuncunun süren ittifakları
+   * traitors: [[sahip, bitiş ms]] süren [HAİN] damgaları (ihanet olayı herkese açıktır)
+   * proposalsIn: bu oyuncuya süren gelen teklifleri gönderenler
+   */
+  snapshotFor(ownerId) {
+    const allies = [];
+    for (const [key, exp] of this.alliances) {
+      if (exp <= this.time) continue;
+      const [a, b] = key.split(':').map(Number);
+      if (a === ownerId) allies.push([b, exp]);
+      else if (b === ownerId) allies.push([a, exp]);
+    }
+    const traitors = [];
+    for (let o = 1; o < this.traitorUntil.length; o++) {
+      if (this.traitorUntil[o] > this.time) traitors.push([o, this.traitorUntil[o]]);
+    }
+    return { allies, traitors, proposalsIn: this.getIncomingProposals(ownerId) };
+  }
+
   getIncomingProposals(ownerId) {
     const out = [];
     for (const [key, exp] of this.proposals) {

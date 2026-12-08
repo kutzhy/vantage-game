@@ -19,6 +19,7 @@
 //   'combat' (event)           her savaş / diplomasi olayı
 //   'naval' (event)            gemi animasyonu için deniz çıkarması başladı
 //   'proposal'                 gelen ittifak teklifi
+//   'diplomacy'                yeniden bağlanma snapshot'ı ittifak / hain / teklif listesini baştan kurdu (Revizyon 40)
 //   'suddenDeath'              Ani Ölüm başladı (sayaç YOK)
 //   'matchEnd' ({winnerId, youWon, reason})
 //   'connection' (status)      ağ durumu
@@ -192,6 +193,7 @@ const DEFAULT_PROFILE = Object.freeze({
   auth: { provider: 'guest', id: null, displayName: null },
   authBonusClaimed: false,
   authBonusAvailable: true,  // sunucu bildirir: kapalıysa menüde "+10 JETON" vaadi gizlenir
+  serverProduction: false,   // sunucu ÜRETİM modunda mı? (true ise sahte test ödeme / giriş / reklam sağlayıcıları kullanılmaz)
   processedTx: [],           // işlenmiş işlem ID'leri (çift ödül önleme)
   lp: 0,                     // Ranked Lig Puanı (sunucu cüzdanından)
   peakLp: 0,
@@ -392,6 +394,7 @@ export class ClientWorld extends Emitter {
       authBonusClaimed: w.authBonusClaimed,
       authBonusAvailable: w.authBonusAvailable !== false,
       linkEnabled: w.linkEnabled !== false,
+      serverProduction: w.serverProduction === true,
       // Sunucu hangi hesabın bağlı olduğunu bilir: misafir mi, Google / Apple mı (alan yoksa mevcut değer korunur)
       ...('link' in w
         ? { auth: w.link && typeof w.link === 'object' && w.link.provider
@@ -1049,11 +1052,29 @@ export class ClientWorld extends Emitter {
     if (p.tribes) this._registerTribes(p.tribes);
     this._setServerTime(p.t);
     this._borderCache.at = -Infinity;
+    this._applyDiplomacy(p.diplomacy);
 
     if (this.phase !== 'playing') this._setPhase('playing');
     this._checkSelfElimination();
     this.emit('snapshot');
     this.emit('stats');
+  }
+
+  /**
+   * Yeniden bağlanma snapshot'ındaki diplomasi durumunu (müttefikler, hainler, gelen teklifler) AYNEN kurar (Revizyon 40).
+   * Kopma sırasında kurulan / bozulan / süresi dolan ittifaklar için gelen olaylar kaçırılmış olabilir; eski "hayalet"
+   * ittifaklar silinir, sunucudaki güncel liste yazılır. Alan yoksa (maç başı yayını) mevcut durum korunur.
+   */
+  _applyDiplomacy(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return;
+    const pair = (x) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] > 0 && Number.isFinite(x[1]);
+    this.allies.clear();
+    for (const a of Array.isArray(d.allies) ? d.allies : []) if (pair(a)) this.allies.set(a[0], a[1]);
+    this.traitors.clear();
+    for (const t of Array.isArray(d.traitors) ? d.traitors : []) if (pair(t)) this.traitors.set(t[0], t[1]);
+    this.proposalsIn = (Array.isArray(d.proposalsIn) ? d.proposalsIn : []).filter((o) => Number.isInteger(o) && o > 0);
+    this.emit('proposal', this.proposalsIn[0]); // teklif penceresini yenile (liste boşsa kapanır)
+    this.emit('diplomacy');
   }
 
   _onDelta(p) {

@@ -3,18 +3,52 @@
 // MOBİL (DOKUNMATİK) YERLEŞİM YARDIMCILARI. Saf JS: Phaser / DOM'a bağlı DEĞİL (DOM yoksa güvenli varsayılan).
 //
 //   - Güvenli alan (çentik / gezinme çubuğu): CSS env(safe-area-inset-*) değerleri okunur ve HUD'a verilir.
-//   - Dokunma ölçüleri: alt çubuk düğmeleri en az 56 px, diğer düğmeler en az 44 px, aralıklar en az 8 px.
-//   - dockRowLayout(): alt çubuğun ikinci satırı (GERİ ÇEK | % düğmeleri | İŞARET | BOMBA AT) hesabı.
+//   - Dokunma ölçüleri (Revizyon 39): hit alanı en az 48 px (Material 48 dp / Apple 44 pt), ana eylemler 56 px, aralık en az 8 px,
+//     tehlikeli eylemler komşudan en az 16 px uzak.
+//   - dockRowLayout(): TEK satırlık BAŞPARMAK çubuğu: sol köşe % düğmeleri, sağ köşe BOMBA + İNŞA, GERİ ÇEK ortada.
+//   - applySafeViewport(): Menü / Mağaza / Ayarlar gibi sahneleri çentik ve yuvarlak köşelerin içine alır.
+//   - classifyGesture(): dokunuş mu kaydırma mı (harita karo seçimi).
 //   - rectsOverlap / rectInside: yerleşim testleri ve hata ayıklama için.
 // =====================================================================
 
 export const TOUCH = Object.freeze({
-  bar: 56,      // alt çubuktaki her düğmenin en küçük kenarı
-  min: 44,      // diğer tüm düğmelerin en küçük DOKUNMA alanı
-  gap: 8,       // alt çubuk düğmeleri arası en küçük boşluk
-  edgePad: 6,   // ekranın alt kenarından en az bu kadar içeride
-  tapSlop: 10,  // parmak bu kadar (px) kaymadan kalktıysa DOKUNUŞ, fazla kaydıysa KAYDIRMA sayılır (seçim iptal)
+  bar: 56,      // ana eylem düğmeleri (alt çubuk, onay / iptal): en küçük kenar
+  min: 48,      // her dokunma hedefinin en küçük ALANI (Material 48 dp; Apple 44 pt'yi de karşılar). Görsel küçükse hit alanı büyür
+  apple: 44,    // Apple HIG alt sınırı (yalnızca testlerde "kesin ihlal" eşiği)
+  gap: 8,       // komşu dokunma hedefleri arası en küçük boşluk (Material: 8 dp)
+  danger: 16,   // tehlikeli eylemler (GERİ ÇEK, AYRIL, SİL) komşularından en az bu kadar uzak durur
+  edgePad: 8,   // ekranın alt kenarından en az bu kadar içeride
+  tapSlop: 12,  // dokunmatik: parmak bu kadar (px) kaymadan kalktıysa DOKUNUŞ, fazla kaydıysa KAYDIRMA sayılır (seçim iptal)
+  mouseSlop: 6, // fare: daha hassas
 });
+
+/** Dokunuş / kaydırma ayrımı sabitleri (GameScene ve kaydırılan listeler aynı değerleri kullanır). */
+export const TAP = Object.freeze({
+  maxMs: 400,        // bu süreden uzun basılı tutma dokunuş değildir
+  doubleMs: 450,     // çift dokunuş penceresi
+  doubleDist: 34,    // iki dokunuş arası en fazla mesafe (px)
+});
+
+/** Dokunmatik mi fare mi: kayma toleransı (px). */
+export function tapSlopFor(isTouch) {
+  return isTouch ? TOUCH.tapSlop : TOUCH.mouseSlop;
+}
+
+/**
+ * Bir parmak hareketini sınıflar. SAF işlev (GameScene'in karo seçme kararı buna dayanır).
+ *   dist    : başlangıçtan en uzak sapma (px)
+ *   ms      : basılı kalma süresi
+ *   touch   : dokunmatik mi
+ *   pointers: ekranda aynı anda kaç parmak var (2+ = çimdik / çoklu dokunuş)
+ *   moved   : önceden "kaydırma" olarak işaretlendi mi (bir kez aşılan eşik geri alınmaz)
+ * @returns {'tap'|'pan'|'pinch'|'hold'}
+ */
+export function classifyGesture({ dist = 0, ms = 0, touch = true, pointers = 1, moved = false } = {}) {
+  if (pointers >= 2) return 'pinch';
+  if (moved || dist > tapSlopFor(touch)) return 'pan';
+  if (ms >= TAP.maxMs) return 'hold';
+  return 'tap';
+}
 
 /** Güvenli alan payları (CSS px). Yatay modda çentik genelde sol / sağda, gezinme çubuğu altta olur. */
 export const SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -64,46 +98,72 @@ export function readSafeInsets() {
 }
 
 /**
- * Alt çubuğun ikinci satırı: [GERİ ÇEK] [yüzde x n] [İŞARET] [BOMBA AT].
- * Soldan GERİ ÇEK, sağdan İŞARET + BOMBA AT yaslanır; yüzde düğmeleri aradaki boşlukta ortalanır.
- * Yer yetmezse önce yan düğmeler daralır (en az 60), sonra yüzde düğmeleri (en az 48, yalnızca çok dar ekranda).
- * @returns {{ok:boolean, retreat:{x:number,w:number}, pct:{x:number,w:number}[], emote:{x:number,w:number}, bomb:{x:number,w:number}}}
+ * TEK satırlık başparmak çubuğu (Revizyon 39). Yatay telefonda iki başparmak ekranın ALT KÖŞELERİNDEDİR:
+ *   SOL köşe : saldırı yüzdeleri (n düğme)             SAĞ köşe : [BOMBA AT] [İNŞA]
+ *   ORTA     : GERİ ÇEK (yalnızca saldırı varken görünür), iki yanından en az 16 px boşlukla (kazara basılmasın)
+ * Yer yetmezse önce sağ düğmeler (88 > 68), sonra yüzde düğmeleri (56 > 48) daralır; GERİ ÇEK 72 px'e sığmazsa
+ * satırın ÜSTÜNE, sol köşeye çıkar (above = true).
+ * @returns {{ok:boolean, pw:number, pct:{x:number,w:number}[], retreat:{x:number,w:number,above:boolean}, bomb:{x:number,w:number}, build:{x:number,w:number}}}
  */
 export function dockRowLayout(totalW, left = 0, right = 0, nPct = 5) {
   const GAP = TOUCH.gap;
+  const DANGER = TOUCH.danger;
   const x0 = left + 8;
   const x1 = totalW - right - 8;
   const avail = x1 - x0;
-  const EW = TOUCH.bar; // İŞARET düğmesi (kare)
+  const RET_MIN = 72;
+  const RET_MAX = 112;
   let pw = TOUCH.bar;
-  let side = 72;
-  const SIDE_MAX = 112;
-  const gaps = (n) => (n + 2) * GAP;
-  let need = 2 * side + nPct * pw + EW + gaps(nPct);
-  if (avail < need) {
-    side = Math.max(60, side - Math.ceil((need - avail) / 2));
-    need = 2 * side + nPct * pw + EW + gaps(nPct);
-  }
-  if (avail < need) {
-    pw = Math.max(48, pw - Math.ceil((need - avail) / nPct));
-    need = 2 * side + nPct * pw + EW + gaps(nPct);
-  }
-  const ok = avail >= need && pw >= TOUCH.bar;
-  let slack = Math.max(0, avail - need);
-  const grow = Math.min(SIDE_MAX - side, Math.floor(slack / 2));
-  side += grow;
-  slack -= grow * 2;
+  let bw = 88;
+  const leftW = () => nPct * pw + (nPct - 1) * GAP;
+  const rightW = () => 2 * bw + GAP;
+  const retW = () => avail - leftW() - rightW() - 2 * DANGER;
+  while (retW() < RET_MIN && bw > 68) bw -= 2;
+  while (retW() < RET_MIN && pw > 48) pw -= 1;
+  const fits = avail >= leftW() + rightW() + DANGER; // GERİ ÇEK yukarı çıksa bile iki küme çakışmasın
+  const above = retW() < RET_MIN;
+  const ok = fits && pw >= 48;
 
-  const retreat = { x: x0, w: side };
-  const bomb = { x: x1 - side, w: side };
-  const emote = { x: bomb.x - GAP - EW, w: EW };
-  const groupW = nPct * pw + (nPct - 1) * GAP;
-  const leftEdge = retreat.x + retreat.w + GAP;
-  const rightEdge = emote.x - GAP;
-  const startX = Math.round(leftEdge + Math.max(0, (rightEdge - leftEdge - groupW) / 2));
   const pct = [];
-  for (let i = 0; i < nPct; i++) pct.push({ x: startX + i * (pw + GAP), w: pw });
-  return { ok, retreat, pct, emote, bomb };
+  for (let i = 0; i < nPct; i++) pct.push({ x: x0 + i * (pw + GAP), w: pw });
+  const build = { x: x1 - bw, w: bw };
+  const bomb = { x: build.x - GAP - bw, w: bw };
+  let retreat;
+  if (above) {
+    retreat = { x: x0, w: Math.max(RET_MIN, Math.min(RET_MAX, 96)), above: true };
+  } else {
+    const rw = Math.min(RET_MAX, retW());
+    const leftEnd = x0 + leftW() + DANGER;
+    retreat = { x: Math.round(leftEnd + (retW() - rw) / 2), w: rw, above: false };
+  }
+  return { ok, pw, pct, retreat, bomb, build };
+}
+
+/**
+ * Güvenli alan görünüm penceresi (Revizyon 39). Menü, Mağaza, Ayarlar gibi sahneler tam ekran düzen kurar ve çentik /
+ * yuvarlak köşe / gezinme çubuğunun altında kalabilir. Bu işlev ana kameranın görünüm penceresini güvenli alana daraltır;
+ * sahne bu kutuyla ({w, h}) kendi düzenini kurar. Güvenli alan yoksa hiçbir şey değişmez (kamera dokunulmaz).
+ * Yön değişince sahnenin yeniden boyutlandırma işleyicisinde yeniden çağrılır.
+ * @param {object} [size] yeniden boyutlandırma olayının { width, height } değeri (yoksa scale.width / height)
+ * @returns {{w:number, h:number, left:number, top:number}}
+ */
+export function applySafeViewport(scene, size) {
+  const W = size && size.width > 0 ? size.width : scene.scale.width;
+  const H = size && size.height > 0 ? size.height : scene.scale.height;
+  const s = readSafeInsets();
+  const L = s.left;
+  const R = s.right;
+  const T = s.top;
+  const B = s.bottom;
+  const w = Math.max(1, W - L - R);
+  const h = Math.max(1, H - T - B);
+  const cam = scene.cameras && scene.cameras.main;
+  const insetNow = !!(L || R || T || B);
+  if (cam && typeof cam.setViewport === 'function' && (insetNow || scene.__safeApplied)) {
+    cam.setViewport(L, T, w, h);
+    scene.__safeApplied = insetNow;
+  }
+  return { w, h, left: L, top: T };
 }
 
 /** İki dikdörtgen {x,y,w,h} kesişiyor mu? (kenar teması kesişme sayılmaz) */

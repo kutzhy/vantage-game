@@ -16,9 +16,12 @@
 // =====================================================================
 import { STORE_CONFIG, NET_EVENTS } from '../config.js';
 import { Emitter } from './Emitter.js';
-import { testDialog } from '../utils/TestUI.js';
+import { DEV_TOOLS } from '../utils/DevTools.js';
+import { createTestAuthProvider } from '../utils/TestProviders.js';
 
+/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek sağlayıcı bağlanana kadar "beklemede"). */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_AUTH_MODE) return env.VITE_AUTH_MODE;
@@ -27,7 +30,6 @@ function resolveMode() {
 }
 
 export const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
-const TEST_ID_KEY = 'vantage_test_identity_v1';
 
 /**
  * Tek "Hesabı Bağla" düğmesinin kullanacağı sağlayıcı. Şimdilik iOS'ta Apple, diğerlerinde Google
@@ -39,36 +41,6 @@ export function defaultProvider() {
     if (cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'ios') return 'apple';
   } catch (_) { /* yoksay */ }
   return 'google';
-}
-
-/** Bu cihaza özgü kalıcı test kimliği: çıkış yapıp tekrar bağlanan oyuncu AYNI hesaba döner. */
-function testIdentity() {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(TEST_ID_KEY);
-      if (saved && /^[a-z0-9]{8,24}$/.test(saved)) return saved;
-      const fresh = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
-      localStorage.setItem(TEST_ID_KEY, fresh);
-      return fresh;
-    }
-  } catch (_) { /* yoksay */ }
-  return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
-}
-
-class TestAuthProvider {
-  async signIn(kind) {
-    const label = PROVIDER_LABEL[kind] || kind;
-    const choice = await testDialog({
-      title: `TEST GİRİŞİ (${label})`,
-      body: `Gerçek ${label} hesabı kullanılmaz.\nBu cihaza özgü test kullanıcısı ile devam edilsin mi?`,
-      buttons: [{ label: 'Devam Et', primary: true }, { label: 'İptal' }],
-    });
-    if (choice !== 0) return { ok: false, reason: 'cancelled' };
-    await new Promise((r) => setTimeout(r, 500));
-    return { ok: true, id: `test_${kind}_${testIdentity()}`, displayName: `Test ${label} Kullanıcısı` };
-  }
-
-  async signOut() { return { ok: true }; }
 }
 
 /** Giriş / çıkış / silme hatalarının oyuncuya gösterilecek metinleri. */
@@ -101,11 +73,16 @@ export class AuthService extends Emitter {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestAuthProvider() : null; // gerçek sağlayıcı Faz 5
+    // Gerçek Google / Apple girişi mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestAuthProvider() : null;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /** Giriş kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   get network() { return this.world.network; }
 

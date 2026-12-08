@@ -5,13 +5,19 @@
 // Gerçek (native) sağlayıcılar bağlandığında bu dosya kullanılmaz.
 //
 // DOM olmayan ortamlarda (Node testleri) pencereler otomatik onaylanır.
+//
+// REVİZYON 40: YALNIZCA GELİŞTİRMEDE çalışır. Üretim derlemesinde bu dosya pakete girmez
+// (vite.config.js TestProviders.js'i boş yer tutucuyla değiştirir); yine de her işlev DEV_TOOLS kapalıysa
+// hiçbir pencere açmaz (ikinci savunma): onay penceresi "iptal" (-1), ödüllü reklam "tamamlanmadı" döner.
 // =====================================================================
+import { BANNER_HEIGHT as CFG_BANNER_HEIGHT } from '../config.js';
+import { DEV_TOOLS } from './DevTools.js';
 
 const HAS_DOM = typeof document !== 'undefined';
 const STYLE_ID = 'vantage-testui-style';
 const BANNER_ID = 'vantage-test-banner';
 
-export const BANNER_HEIGHT = 50;
+export const BANNER_HEIGHT = CFG_BANNER_HEIGHT;
 
 function ensureStyle() {
   if (!HAS_DOM || document.getElementById(STYLE_ID)) return;
@@ -54,6 +60,7 @@ function overlay(innerHtmlBuilder) {
  * DOM yoksa birincil düğme otomatik seçilir.
  */
 export function testDialog({ title, body, buttons }) {
+  if (!DEV_TOOLS) return Promise.resolve(-1); // üretimde sahte pencere YOK: seçim "iptal"
   if (!HAS_DOM) {
     const idx = buttons.findIndex((b) => b.primary);
     return Promise.resolve(idx >= 0 ? idx : 0);
@@ -85,7 +92,7 @@ export function testDialog({ title, body, buttons }) {
 
 /** Test banner yer tutucusu (sadece ana menüde gösterilir). */
 export function setTestBanner(visible) {
-  if (!HAS_DOM) return;
+  if (!DEV_TOOLS || !HAS_DOM) return;
   ensureStyle();
   let el = document.getElementById(BANNER_ID);
   if (visible) {
@@ -105,6 +112,7 @@ export function setTestBanner(visible) {
  * Süre dolmadan kapatılırsa ödül verilmez. -> { completed:boolean }
  */
 export function testRewardedAd({ seconds = 3, reward = 5, rewardText = `+${reward} Jeton` } = {}) {
+  if (!DEV_TOOLS) return Promise.resolve({ completed: false }); // üretimde sahte reklam YOK: ödül verilmez
   if (!HAS_DOM) return Promise.resolve({ completed: true });
   return new Promise((resolve) => {
     let left = seconds;

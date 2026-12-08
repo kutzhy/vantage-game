@@ -234,6 +234,8 @@ export const ADS = Object.freeze({
   xpBoostPerDay: 3,       // Günlük XP x2 reklamı sınırı
   xpBoostMultiplier: 2,   // Maç XP'si çarpanı
 });
+/** Ana menü banner reklamının yüksekliği (px); yerleşim bu kadar yer ayırır. Test banner'ı da gerçek ağ da aynı ölçüyü kullanır. */
+export const BANNER_HEIGHT = 50;
 
 // ---------------------------------------------------------------------
 // 5-b0) GÜN SINIRI: günlük giriş ödülü, reklam / XP x2 hakları, maç Jetonu ve Günün Teklifi
@@ -786,6 +788,7 @@ export const NET_EVENTS = Object.freeze({
   ACTION_RETREAT: 'action:retreat',    // { attackId }
   ACTION_BOMB: 'action:bomb',          // { bomb:'NAPALM'|..., tile, payWith:'gold'|'tokens' }
   SESSION_RESUME: 'session:resume',    // { roomId, resumeToken }  (resumeToken = sessionId)
+  NET_PING: 'net:ping',                // {} (ack -> { ok, t })  canlılık sorgusu: ön plana dönünce zombi soket tespiti (Revizyon 40)
 
   // --- Faz 6: Sunucu hesabı / cüzdan ---
   ACCOUNT_HELLO: 'account:hello',        // { accountId?, secret? }  -> account:state

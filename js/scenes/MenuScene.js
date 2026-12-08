@@ -15,14 +15,13 @@
 //   - Ses aç/kapa butonu
 // =====================================================================
 import Phaser from 'phaser';
-import { LOBBY, RANKED, STORE_CONFIG } from '../config.js';
+import { LOBBY, RANKED, STORE_CONFIG, BANNER_HEIGHT } from '../config.js';
 import { validateName, nameReasonText } from '../data/names.js';
 import { GameMap, MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { NET_STATUS } from '../systems/Emitter.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { APP_VERSION } from '../data/legal.js';
 import { getFlag, drawFlag } from '../data/flags.js';
-import { BANNER_HEIGHT } from '../utils/TestUI.js';
 import { COLORS, text, title, rect, panel, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
 import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
 import { drawFlameFrame } from '../ui/Neon.js';
@@ -34,6 +33,7 @@ import { VolumePanel } from '../ui/VolumePanel.js';
 import { SECTIONS } from '../ui/HeaderBar.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo, openShutters } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const MENU_MAP_KEY = 'vantage-menu-map';
 
@@ -51,8 +51,7 @@ export class MenuScene extends Phaser.Scene {
     this.auth = this.registry.get('auth');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this._unsubs = [];
     this._busy = false;
 
@@ -247,11 +246,11 @@ export class MenuScene extends Phaser.Scene {
   _buildMisc() {
     this.connText = text(this, 12, 10, '', 11, THEME_CSS.textDim, true, 20);
     // SES düğmesi Müzik / Efekt kaydırıcılarının olduğu paneli açar (kapat/aç panelin içinde)
-    this.soundBtn = button(this, 'SES', 44, 30, () => this.volPanel && this.volPanel.toggle(), {
+    this.soundBtn = button(this, 'SES', 56, 44, () => this.volPanel && this.volPanel.toggle(), {
       size: 11, depth: 20, audio: this.audio,
     });
     // AYARLAR: dişli simgesi (vektör) -> SettingsScene
-    this.settingsBtn = button(this, '', 40, 30, () => this._openSettings(), {
+    this.settingsBtn = button(this, '', 48, 44, () => this._openSettings(), {
       size: 11, depth: 20, audio: this.audio, icon: 'gear', iconSize: 20,
     });
     this.volPanel = this.audio ? new VolumePanel(this, this.audio, { depth: 90 }) : null;
@@ -396,16 +395,24 @@ export class MenuScene extends Phaser.Scene {
       this.leaderBtn.setPos(bx, y);
     }
 
-    this.settingsBtn.setPos(W - 50, 8);
-    if (this.settingsBtn.icon) this.settingsBtn.icon.setPosition(W - 50 + this.settingsBtn.w / 2, 8 + this.settingsBtn.h / 2); // etiketsiz: ikon tam ortada
-    this.soundBtn.setPos(W - 100, 8);
-    if (this.volPanel) this.volPanel.placeTopRight(W - 8, 44, W, H);
+    // SES + AYARLAR: 44 px yüksek, aralarında 8 px; dokunma alanları 48x48'e tamamlanır ve kesişmez
+    const gx = W - 8 - this.settingsBtn.w;
+    this.settingsBtn.setPos(gx, 6);
+    if (this.settingsBtn.icon) this.settingsBtn.icon.setPosition(gx + this.settingsBtn.w / 2, 6 + this.settingsBtn.h / 2); // etiketsiz: ikon tam ortada
+    this.soundBtn.setPos(gx - 8 - this.soundBtn.w, 6);
+    if (this.volPanel) this.volPanel.placeTopRight(W - 8, 6 + 44 + 4, W, H);
     this.version.setPosition(W - 10, bottom - 4);
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._layout();
     this._refresh();
   }

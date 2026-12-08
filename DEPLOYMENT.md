@@ -1,7 +1,7 @@
 # VANTAGE: World PvP - Yayınlama Kontrol Listesi
 
 ## 0. Yayından ÖNCE tamamlanması gerekenler (engelleyici)
-- [ ] IAP, Reklam ve Giriş servisleri TEST modunda (sahte). Mağazada gerçek sağlayıcıya (makbuz / SSV doğrulaması) bağlanmalı.
+- [ ] IAP, Reklam ve Giriş servisleri üretim derlemesinde **"BEKLEMEDE"** (Revizyon 40): sahte test pencereleri pakete girmez, satın alma / Google-Apple girişi / ödüllü reklam düğmeleri "bu sürümde etkin değil" der. Mağaza hesapları açılınca gerçek sağlayıcılar (makbuz / SSV doğrulaması) bağlanmalı.
 - [ ] Sunucu hesapları `server/data/accounts.json` dosyasında. Render gibi geçici disklerde **kalıcı disk** bağlayın
       (`VANTAGE_DATA_DIR`) veya `AccountStore`'u gerçek bir veritabanıyla değiştirin; aksi hâlde jeton / bayrak / LP sıfırlanır.
 - [ ] Google / Apple girişi sunucuda doğrulanmıyor (şimdilik cihaz bazlı hesap).
@@ -44,9 +44,9 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
    | `NODE_ENV` | `production` | Zorunlu: Render proxy'sinin arkasında doğru IP (hesap sınırı) ve güvenli mağaza kuralları |
    | `VITE_SERVER_URL` | `same-origin` | Zorunlu (derleme sırasında okunur): istemci sunucuyu kendi adresinde arar |
    | `NODE_VERSION` | `20` | Önerilir (Node >= 18 gerekir) |
-   | `ALLOW_TEST_PURCHASES` | `1` | YALNIZCA test: sahte ödemeyle Jeton alınabilsin. Herkese açık yayında SİLİN |
-   | `ALLOW_UNVERIFIED_AUTH_BONUS` | `1` | YALNIZCA test: HESABI BAĞLA ve +10 Jeton çalışsın. Herkese açık yayında SİLİN |
-   `PORT` Render tarafından verilir (yazmayın). `CORS_ORIGIN` gerekmez: sunucu zaten tüm kaynaklara açıktır ve oyun aynı adreste çalışır. İsteğe bağlı: `VITE_IAP_MODE=test`, `VITE_ADS_MODE=test`, `VITE_AUTH_MODE=test` (zaten varsayılan).
+   | `ALLOW_TEST_PURCHASES` | (EKLEMEYİN) | Revizyon 40'tan beri üretimde **ETKİSİZ**: `1` verilse bile sunucu yok sayar ve Logs'a `[GÜVENLİK] ... YOK SAYILDI` yazar. Render'da varsa SİLİN |
+   | `ALLOW_UNVERIFIED_AUTH_BONUS` | (EKLEMEYİN) | Aynı: üretimde etkisiz (yok sayılır). Render'da varsa SİLİN |
+   `PORT` Render tarafından verilir (yazmayın). `CORS_ORIGIN` gerekmez: sunucu zaten tüm kaynaklara açıktır ve oyun aynı adreste çalışır. `VITE_IAP_MODE` / `VITE_ADS_MODE` / `VITE_AUTH_MODE` yalnızca geliştirme sunucusunda (`npm run dev`) okunur; üretim derlemesinde (`npm run build`) değerleri ne olursa olsun "test" seçilmez. Sunucu açılışında Logs'ta `[ortam] ÜRETİM: test satın alma KAPALI ...` satırını görmelisiniz; `[ortam] GELİŞTİRME` görürseniz Render'da `NODE_ENV=production` eksiktir (sunucu `RENDER` değişkenini görünce yine de kilitli kalır, ama ayarlayın).
 4. Deploy bitince Logs'ta şu iki satırı görün: `VANTAGE sunucusu <port> portunda çalışıyor.` ve `İstemci yayında: /opt/render/project/src/dist`. İkincisi yerine "İstemci yayınlanmıyor (dist/index.html yok)" yazıyorsa derleme çalışmamıştır (Build Command'ı kontrol edin).
 5. `https://<servis>.onrender.com/health` -> `{"ok":true,...}`; `https://<servis>.onrender.com/` -> oyun açılır. Telefonda aynı adresi tarayıcıdan açın (yatay tutun).
 6. Capacitor uygulaması için (isteğe bağlı): `.env.production` içine `VITE_SERVER_URL=https://<servis>.onrender.com` yazıp `npm run build && npx cap sync`. (`same-origin` yalnızca tarayıcıda çalışır; uygulama içinde `capacitor://` adresi olduğundan tam adres gerekir.)
@@ -92,9 +92,7 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
   (`VANTAGE_DATA_DIR` ile değiştirilebilir). **Render'ın varsayılan diski geçicidir**:
   kalıcı disk (Persistent Disk) bağlayıp `VANTAGE_DATA_DIR` değerini o yola verin
   veya `server/database.js` içindeki `AccountStore`'u gerçek bir veritabanıyla değiştirin.
-- Üretimde (`NODE_ENV=production`) test satın alımları KAPALIDIR. Gerçek IAP makbuz
-  doğrulaması eklenene kadar açmak için `ALLOW_TEST_PURCHASES=1` (yalnızca test).
-- Hesap bağlama ödülü (+10 Jeton) üretimde KAPALIDIR (kimlik sunucuda doğrulanmıyor). Yalnızca test için `ALLOW_UNVERIFIED_AUTH_BONUS=1`.
+- Üretimde (`NODE_ENV=production`, ya da Render'ın kendi `RENDER` değişkeni) test satın alımları, doğrulanmamış hesap bağlama ve +10 Jeton bağlama ödülü **HER ZAMAN KAPALIDIR** (Revizyon 40, fail-closed). `ALLOW_TEST_PURCHASES=1` / `ALLOW_UNVERIFIED_AUTH_BONUS=1` üretimde YOK SAYILIR (bunlar yalnızca geliştirmede anlamlıdır ve orada zaten varsayılan açıktır). Gerçek IAP makbuz doğrulaması ve Google / Apple kimlik doğrulaması yazılana kadar üretimde satın alma ve hesap bağlama çalışmaz; bu bilinçli bir "beklemede" durumudur.
 - Günlük sıfırlamalar (giriş ödülü, reklam sayaçları, Günün Teklifi) Türkiye saatine (UTC+3, gece 00:00) göredir.
 - Reklam ödülü ve Google/Apple giriş bonusu henüz sunucuda doğrulanmıyor
   (AdMob SSV ve kimlik jetonu doğrulaması gerekir).
@@ -141,7 +139,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 - Yeni ağ olayları: `tutorial:progress`, `tutorial:complete`, `tutorial:skip` (hesap başına dakikada 6). Hesapta yeni alanlar: `hasCompletedTutorial`, `tutorialAttempts` (eski kayıtlar ilk girişte kendiliğinden tamamlanır; elle göç yok). Yeni dosya: `server/tutorial.js`. İstemcide yeni sahne: `InventoryScene` (ek ağ olayı yok; mevcut `account:equip*` kullanılır).
 - `VANTAGE_TUTORIAL=0` eğitimi kapatır (yalnızca test / acil durum). Eğitim odası `rooms.json` yedeğine yazılmaz.
 - **Jeton güvenliği (yayın öncesi zorunlu):**
-  - [ ] Render'da `NODE_ENV=production` AYARLI olsun. Aksi hâlde `ALLOW_TEST_PURCHASES` varsayılan açıktır ve istemci sahte `txId` ile bedava Jeton alabilir. Üretimde `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` ayarlanmamalı.
+  - [x] (Revizyon 40) Kapı artık fail-closed: Render'da `NODE_ENV=production` unutulsa bile (`RENDER` değişkeni algılanır) ve `ALLOW_*` bayrakları açık kalsa bile test satın alma / doğrulanmamış bağlama KAPALIDIR. Yine de `NODE_ENV=production` ayarlayın, `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` değişkenlerini SİLİN ve açılışta Logs'ta `[ortam] ÜRETİM` satırını görün.
   - [ ] Gerçek IAP için sunucu tarafı makbuz doğrulaması (Google Play Developer API / App Store Server API) yazılmadan satın alma açma; `server/database.js` -> `claim` -> `iap` dalındaki TODO.
   - [ ] Ödüllü reklam için AdMob SSV (sunucu tarafı doğrulama) bağlanana kadar ödül küçük ve sınırlıdır (günlük sınır + 30 sn aralık).
   - Eğitim hiçbir ödül vermez (Jeton yok), bu yüzden yeni hesap açarak Jeton kasma yolu yoktur. IP başına yeni hesap sınırı (`VANTAGE_ACCOUNTS_PER_IP`) yine de açık kalsın.
@@ -183,7 +181,7 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - [ ] Gerçek IAP makbuz doğrulaması hâlâ yazılmadı (yukarıdaki uyarılar geçerli); yeni iki paket için ek iş gerekmez.
 
 ## Revizyon 34 (Giriş, Ayarlar, hesap bağlama / silme)
-- **Ortam değişkeni:** `ALLOW_UNVERIFIED_AUTH_BONUS=1` artık hem "+10 Jeton bağlama ödülünü" hem **hesap bağlamayı** (`account:link`) açar. Üretimde (`NODE_ENV=production`) VARSAYILAN KAPALI: bağlama `auth_disabled` döner ve oyuncular misafir kalır. Google ID token / Apple identity token sunucuda doğrulanmadan bunu AÇMAYIN (kimliği bilen hesabı devralır).
+- **Ortam değişkeni:** `ALLOW_UNVERIFIED_AUTH_BONUS=1` hem "+10 Jeton bağlama ödülünü" hem **hesap bağlamayı** (`account:link`) açardı. Revizyon 40'tan beri üretimde (`NODE_ENV=production` / Render) **bayrak yok sayılır, her zaman KAPALI**: bağlama `auth_disabled` döner ve oyuncular misafir kalır. Google ID token / Apple identity token sunucuda doğrulanmadan bunu AÇMAYIN (kimliği bilen hesabı devralır).
 - **Veri biçimi:** `accounts.json` kayıtlarına iki alan eklendi: `link` ({provider, hash, label, at}; ham kimlik saklanmaz) ve `extraSecretHashes` (ek cihaz anahtarları). Eski kayıtlar yüklenirken tamamlanır; geriye dönük sorun yok. Geri dönüş (eski sürüme) güvenlidir: eski kod bu alanları yok sayar, ama çok cihazlı girişte eklenen anahtarlar eski sürümde geçersiz olur.
 - **Yeni socket olayları:** `account:link`, `account:logout`, `account:delete` (config.js `NET_EVENTS`). Sunucu ve istemci birlikte yayınlanmalı; eski istemci yeni sunucuda çalışır (yeni olayları kullanmaz) ama menüdeki Ayarlar / Giriş ekranı olmaz ve eski istemcinin menüdeki "Google / Apple ile Giriş" düğmesi bonus isterken `not_linked` yanıtı alır (bonus verilmez).
 - **Hesap silme ve yedekler:** silme `accounts.json` ve `accounts.json.bak` dosyalarını yeniden yazar. Barındırma sağlayıcınızın disk anlık görüntüleri / dış yedekleri bunu KAPSAMAZ: saklama süresini gizlilik metninde belirtin.
@@ -227,3 +225,18 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **Yeni dosyalar:** `server/clientHost.js` (dist yayınlama), `.gitignore`. **Değişen:** `server/server.js` (yalnızca `mountClient` çağrısı + açılış günlüğü), `js/systems/Network.js` (`VITE_SERVER_URL=same-origin`), `vite.config.js` (hata mesajı).
 - Yeni ortam değişkeni: `VITE_SERVER_URL=same-origin` (derleme), isteğe bağlı `VANTAGE_CLIENT_DIR` (dist yolu). `dist` yoksa sunucu eskisi gibi yalnızca API / socket sunucusu olarak çalışır.
 - Önbellek: `index.html` her seferinde doğrulanır, `assets/` içindeki karma adlı dosyalar 1 yıl önbelleğe alınır; yeni sürüm yayınlanınca oyuncular yenilemeyle günceli alır.
+
+## Revizyon 39 (Mobil UI/UX: dokunma hedefleri, baş parmak bölgesi, güvenli alan, İNŞA menüsü)
+- **Yalnızca istemci değişti** (`js/`); sunucu, ortam değişkeni, veri alanı veya socket olayı YOK. Render'da yeniden dağıtım yeterli (`js/` klasörünün TAMAMINI yükleyin; yeni dosya yok, `Layout.js`, `HUD.js`, `GameScene.js`, `Tutorial.js`, `VolumePanel.js`, `SettingRows.js` ve 10 sahne değişti).
+- Capacitor: `npm run build` sonrası `npx cap sync`. `index.html` içindeki `viewport-fit=cover` KALMALI; çentik payları buna bağlı.
+- Geri dönüş güvenli: eski sürümün js klasörüne dönmek yeterli.
+
+## Revizyon 40 (güvenlik sertleştirmesi: fail-closed ortam kapısı, test arayüzü üretimden çıkarıldı, zombi soket, ittifak snapshot)
+- **Yeni dosyalar:** `server/envGuard.js`, `js/utils/DevTools.js`, `js/utils/TestProviders.js`, `js/utils/TestProvidersStub.js`, `scripts/verifyBuild.mjs`. **Değişen:** `server/server.js`, `server/database.js`, `js/systems/{Combat,ClientWorld,Network,IAP,Auth}.js`, `js/utils/{Ads,TestUI}.js`, `js/scenes/MenuScene.js`, `js/config.js`, `vite.config.js`, `package.json` (`build` komutu). **Yeni socket olayı:** `net:ping` (ack). Sunucu ve istemci BİRLİKTE yayınlanmalı (`js/`, `server/`, `scripts/`, `vite.config.js`, `package.json` TAMAMI).
+- **Render'da yapılacak (bir kez):** (1) Environment'tan `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` silinmiş olsun (siz sildiniz); (2) `NODE_ENV=production` ve `VITE_SERVER_URL=same-origin` kalsın; (3) Build Command `npm install && npm run build` kalsın: `build` artık `vite build` sonrası `scripts/verifyBuild.mjs` çalıştırır ve paketin içinde sahte test penceresi kalıntısı bulursa derleme BAŞARISIZ olur (Render'da dağıtım durur; bu bilinçlidir). Yalnızca yerel deneme için `VANTAGE_SKIP_BUILD_VERIFY=1`; Render'da KULLANMAYIN.
+- **Üretim algılama:** `NODE_ENV=production` (büyük / küçük harf fark etmez) **veya** barındırma değişkenlerinden biri (`RENDER`, `RENDER_SERVICE_ID`, `RENDER_EXTERNAL_URL`, `RAILWAY_ENVIRONMENT`, `FLY_APP_NAME`, `DYNO`, `K_SERVICE`) **veya** `VANTAGE_FORCE_PRODUCTION=1`. Bunlardan biri varsa test satın alma, doğrulanmamış hesap bağlama ve bağlama ödülü kapalıdır. Logs'ta açılışta `[ortam] ÜRETİM ...` görünür; bayrak unutulmuşsa ayrıca `[GÜVENLİK] ALLOW_... üretimde YOK SAYILDI` uyarısı çıkar.
+- **Cüzdan alanı:** `account:state` / cüzdana `serverProduction` (bool) eklendi. İstemci bunu görünce (geliştirme istemcisi üretim sunucusuna bağlansa bile) sahte sağlayıcıları kullanmaz. Eski istemci alanı yok sayar.
+- **Ağ:** `net:ping` (olay başına 30 / dk, her zaman ack döner; sınır aşılsa bile `rate_limited` ack'i gelir, istemci bunu "canlı" sayar). Ön plana dönüşte istemci ping atar, 2 sn içinde ack ya da başka hiçbir sunucu paketi gelmezse soketi yeniler ve `session:resume` ile maça döner. Eski sunucuya (ping bilmeyen) karşı yeni istemci lobide / menüde her ön plana dönüşte bir kez yeniden bağlanabilir; maçta `world:stats` paketleri geldiği için bağlantı korunur. Sunucu ve istemciyi birlikte yayınlayın.
+- **`world:snapshot`:** yeniden bağlanma snapshot'ına `diplomacy` ({ allies, traitors, proposalsIn }) eklendi; yalnızca o oyuncuya gider (ittifaklar özel). Maç başı oda yayınında bu alan yoktur.
+- **Geri dönüş:** önceki sürüme dönmek güvenlidir (veri biçimi değişmedi); yalnızca `ALLOW_*` bayrakları geri dönülen eski sürümde yeniden etkili olur, o yüzden Render'da silinmiş kalmaları gerekir.
+

@@ -17,7 +17,7 @@
 //   - Fare: sürükle + tekerlek ile zoom (masaüstü test)
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TAP, tapSlopFor, classifyGesture } from '../ui/Layout.js';
 import {
   MAP_WIDTH,
   MAP_HEIGHT,
@@ -61,10 +61,9 @@ const WORLD_W = MAP_WIDTH * TILE;
 const WORLD_H = MAP_HEIGHT * TILE;
 const MAX_ZOOM = 6;
 const CAMERA_MARGIN = 80;               // harita kenarından taşabilecek pay (dünya px)
-const TAP_MAX_MS = 400;
-const TAP_MAX_MOVE = TOUCH.tapSlop;     // piksel: 10 px'den fazla kayan parmak KAYDIRMA sayılır, karo seçilmez
-const DOUBLE_TAP_MS = 450;              // çift dokunuş penceresi (ikinci dokunuş = eylem)
-const DOUBLE_TAP_DIST = 34;             // iki dokunuş arası en fazla mesafe (px)
+// Dokunuş / kaydırma ayrımı Layout.js'te (TAP, tapSlopFor, classifyGesture): dokunmatik 12 px, fare 6 px, 400 ms
+const DOUBLE_TAP_MS = TAP.doubleMs;     // çift dokunuş penceresi (ikinci dokunuş = eylem)
+const DOUBLE_TAP_DIST = TAP.doubleDist; // iki dokunuş arası en fazla mesafe (px)
 
 // Arazi renkleri (r,g,b)
 // Taktiksel Karanlık: arazi sönük/soğuk, oyuncu renkleri öne çıksın (bkz. ui/Theme.js)
@@ -112,9 +111,6 @@ export function lodFor(zoom, prev = -1) {
   return 0;
 }
 
-const DRAG_TOUCH_OFFSET = 56;           // parmak binayı örtmesin: hayalet parmağın üstünde durur
-const DRAG_EDGE_PAN = 56;               // ekran kenarına bu kadar yaklaşınca harita kayar (px)
-const DRAG_PAN_SPEED = 360;             // ekran px / sn
 const DRAG_REASONS = Object.freeze({
   out_of_bounds: 'Bina harita dışına taşıyor.',
   water: 'Bina suya taşıyor.',
@@ -215,7 +211,13 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Esc: AYRIL onay penceresi (masaüstü kolaylığı)
-    this._onEsc = () => { if (this.hud) this.hud.openLeave(); };
+    this._onEsc = () => {
+      const h = this.hud;
+      if (!h) return;
+      if (h.leaveOpen) h.closeLeave();
+      else if (h.menuOpen) h.closeMenu();
+      else h.openMenu();
+    };
     if (this.input.keyboard && this.input.keyboard.on) this.input.keyboard.on('keydown-ESC', this._onEsc);
 
     // Bağlan ve lobiye gir (Ranked / Casual)
@@ -475,47 +477,74 @@ export class GameScene extends Phaser.Scene {
   }
 
   // -------------------------------------------------------------------
-  // SÜRÜKLE & BIRAK İNŞAAT
-  //   HUD'daki bina kartına basılı tut -> haritaya sürükle (hayalet kaplama
-  //   alanı yeşil/kırmızı) -> bırak = sunucuya action:build.
-  //   Dokunmatikte hayalet parmağın biraz üstünde durur; kenara yaklaşınca
-  //   harita kayar. Menü / üst-alt çubuk üzerinde bırakmak iptal eder.
+  // YER SEÇME İNŞAATI (Revizyon 39)
+  //   HUD'daki İNŞA menüsünden bina seçilir; haritaya dokunarak yer seçilir; İNŞA ET ile onaylanır.
   // -------------------------------------------------------------------
-  beginBuildDrag(id, pointer) {
-    if (!BUILDINGS[id] || this.world.phase !== 'playing') return false;
+  /**
+   * YER SEÇME modu (Revizyon 39): İNŞA menüsünden bir bina seçilince başlar. Parmak sürüklenmez; haritaya dokunulan karo
+   * hayaletin yeri olur (gerekirse harita kaydırılır, tekrar dokunulur) ve HUD'daki İNŞA ET düğmesiyle onaylanır.
+   * Hayalet başlangıçta görünür harita alanının ortasındaki karodadır.
+   */
+  beginBuildPlace(id) {
+    if (!BUILDINGS[id] || this.world.phase !== 'playing' || this.world.eliminated) return false;
     this.cancelBombTargeting();
     this._select(null);
-    this.buildDrag = { id, pointerId: pointer.id, tile: null, root: -1, valid: false, stacked: false, count: 0, reason: null, overUi: false, sx: pointer.x, sy: pointer.y, touch: !!pointer.wasTouch };
-    this._updateBuildDrag(pointer);
+    this.buildDrag = { mode: 'place', id, pointerId: -1, tile: null, root: -1, valid: false, stacked: false, count: 0, reason: null, overUi: false, sx: 0, sy: 0, touch: true };
+    if (this.hud) this.hud.beginPlace(id);
+    const cam = this.cameras.main;
+    const top = this.hud && this.hud.mapTop ? this.hud.mapTop() : 54;
+    const bottom = this.hud && this.hud.mapBottom ? this.hud.mapBottom() : cam.height - 72;
+    this._placeAt(cam.width / 2, (top + bottom) / 2);
+    this._updateLod();
     return true;
   }
 
-  _updateBuildDrag(pointer) {
+  /** Haritada dokunulan ekran noktasını yer seçme hayaletinin karosu yapar. */
+  _placeAt(sx, sy) {
     const d = this.buildDrag;
-    if (!d) return;
-    d.sx = pointer.x;
-    d.sy = pointer.y;
-    d.touch = !!pointer.wasTouch;
-    d.overUi = this.hud ? this.hud.blocksMap(pointer.x, pointer.y) : false;
-    const tile = d.overUi ? null : this._screenToTile(pointer.x, pointer.y - (d.touch ? DRAG_TOUCH_OFFSET : 0));
+    if (!d || d.mode !== 'place') return;
+    d.sx = sx;
+    d.sy = sy;
+    this._evalBuild(d, this._screenToTile(sx, sy));
+    this._drawGhost();
+    if (this.hud) this.hud.updateBuildDrag(d);
+  }
+
+  /** İNŞA ET düğmesi: hayalet geçerliyse inşa isteği gider ve yer seçme biter. */
+  confirmBuildPlace() {
+    const d = this.buildDrag;
+    if (!d || d.mode !== 'place') return false;
+    if (d.tile === null || !d.valid) {
+      if (d.reason) this.world.emit('toast', { text: this._dragReasonText(d.reason), kind: 'warn' });
+      return false;
+    }
+    const tile = d.tile;
+    const id = d.id;
+    this.buildDrag = null;
+    this.ghostGfx.clear();
+    const sent = this.world.requestBuild(tile, id);
+    if (this.hud) this.hud.endBuildDrag(sent);
+    this._updateLod();
+    return sent;
+  }
+
+  /** Bir karo için hayalet durumunu hesaplar (sürükle-bırak ve yer seçme ortak). */
+  _evalBuild(d, tile) {
     d.tile = tile;
     d.root = -1;
     d.valid = false;
     d.stacked = false;
     d.count = 0;
     d.reason = null;
-    if (tile !== null) {
-      const chk = this.world.canBuildAt(tile, d.id);
-      d.root = chk.ok ? chk.root : this.world.map.footprintRoot(tile, d.id);
-      // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
-      d.stacked = !!(chk.ok && chk.stacked);
-      d.count = d.stacked ? chk.count + 1 : 0;
-      if (!chk.ok) d.reason = chk.reason;
-      else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
-      else d.valid = true;
-    }
-    this._drawGhost();
-    if (this.hud) this.hud.updateBuildDrag(d);
+    if (tile === null) return;
+    const chk = this.world.canBuildAt(tile, d.id);
+    d.root = chk.ok ? chk.root : this.world.map.footprintRoot(tile, d.id);
+    // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
+    d.stacked = !!(chk.ok && chk.stacked);
+    d.count = d.stacked ? chk.count + 1 : 0;
+    if (!chk.ok) d.reason = chk.reason;
+    else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
+    else d.valid = true;
   }
 
   _drawGhost() {
@@ -560,48 +589,16 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  _endBuildDrag(pointer) {
-    const d = this.buildDrag;
-    if (!d) return;
-    if (pointer) this._updateBuildDrag(pointer);
-    this.buildDrag = null;
-    this.ghostGfx.clear();
-
-    let sent = false;
-    if (d.tile !== null && d.valid) {
-      sent = this.world.requestBuild(d.tile, d.id);
-    } else if (d.tile !== null && d.reason) {
-      this.world.emit('toast', { text: this._dragReasonText(d.reason), kind: 'warn' });
-    }
-    if (this.hud) this.hud.endBuildDrag(sent);
-  }
-
   cancelBuildDrag() {
     if (!this.buildDrag) return;
     this.buildDrag = null;
     this.ghostGfx.clear();
     if (this.hud) this.hud.endBuildDrag(false);
+    this._updateLod();
   }
 
   _dragReasonText(reason) {
     return DRAG_REASONS[reason] || 'Buraya inşa edilemez.';
-  }
-
-  /** Sürüklerken ekran kenarına yaklaşınca haritayı kaydır. */
-  _dragEdgePan(delta) {
-    const d = this.buildDrag;
-    if (!d) return;
-    const cam = this.cameras.main;
-    const step = (DRAG_PAN_SPEED * delta) / 1000 / this.zoom;
-    let moved = false;
-    if (d.sx < DRAG_EDGE_PAN) { this.camCx -= step; moved = true; }
-    else if (d.sx > cam.width - DRAG_EDGE_PAN) { this.camCx += step; moved = true; }
-    if (d.sy > 52 && d.sy < 52 + DRAG_EDGE_PAN) { this.camCy -= step; moved = true; }
-    else if (d.sy > cam.height - DRAG_EDGE_PAN - 70 && d.sy < cam.height - 70) { this.camCy += step; moved = true; }
-    if (moved) {
-      this._applyCamera();
-      this._updateBuildDrag({ id: d.pointerId, x: d.sx, y: d.sy, wasTouch: d.touch });
-    }
   }
 
   /** Seçili karo çerçevesi Effects içinde (nabız animasyonuyla) çizilir. */
@@ -1316,6 +1313,7 @@ export class GameScene extends Phaser.Scene {
       sy: pointer.y,
       t: this.time.now,
       moved: false,
+      touch: !!pointer.wasTouch,    // dokunmatik 12 px, fare 6 px kayma toleransı (Layout.tapSlopFor)
     });
     this._glide = null; // elle kamera: otomatik kaydırma iptal
     if (this.world.eliminated && this.followLeader) {
@@ -1331,10 +1329,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   _onPointerMove(pointer) {
-    if (this.buildDrag && pointer.id === this.buildDrag.pointerId) {
-      this._updateBuildDrag(pointer);
-      return;
-    }
     const p = this._pointers.get(pointer.id);
     if (!p) return;
 
@@ -1343,7 +1337,7 @@ export class GameScene extends Phaser.Scene {
     p.x = pointer.x;
     p.y = pointer.y;
 
-    if (!p.moved && Math.hypot(pointer.x - p.sx, pointer.y - p.sy) > TAP_MAX_MOVE) {
+    if (!p.moved && Math.hypot(pointer.x - p.sx, pointer.y - p.sy) > tapSlopFor(p.touch)) {
       p.moved = true;
       // Eşik aşılınca birikmiş hareketi uygula (kamera sıçramasın)
       dx = pointer.x - p.sx;
@@ -1362,19 +1356,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   _onPointerUp(pointer) {
-    if (this.buildDrag && pointer.id === this.buildDrag.pointerId) {
-      this._endBuildDrag(pointer);
-      return;
-    }
     const p = this._pointers.get(pointer.id);
     if (!p) return;
     this._pointers.delete(pointer.id);
 
+    // Dokunuş mu kaydırma mı: tek saf işlev (Layout.classifyGesture); çimdik / kaydırma / uzun basma seçim yapmaz
     const isTap =
-      !p.moved &&
       !this._tapCancelled &&
       this._pointers.size === 0 &&
-      this.time.now - p.t < TAP_MAX_MS;
+      classifyGesture({
+        dist: Math.hypot(pointer.x - p.sx, pointer.y - p.sy),
+        ms: this.time.now - p.t,
+        touch: p.touch,
+        moved: p.moved,
+      }) === 'tap';
 
     if (this._pointers.size < 2) this._pinch = null;
     // Pinch bittikten sonra kalan parmak yanlışlıkla karo seçmesin
@@ -1410,6 +1405,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   _tapAt(sx, sy) {
+    // Yer seçme: dokunulan nokta hayaletin yeri olur (başka hiçbir dokunuş eylemi çalışmaz)
+    if (this.buildDrag && this.buildDrag.mode === 'place') {
+      this._placeAt(sx, sy);
+      return;
+    }
     const tile = this._screenToTile(sx, sy);
     const map = this.world.map;
     if (this.bombTargeting) {
@@ -1922,7 +1922,6 @@ export class GameScene extends Phaser.Scene {
       if (this.world.map.pruneRuins(this.world.gameNow()) > 0) this._ruinsDirty = true;
     }
     if (this._ruinsDirty && this._shownLod >= 1) this._drawRuins();
-    if (this.buildDrag) this._dragEdgePan(delta);
     if (this._homePulse || (this.homeGfx && this._homeDrawn)) { this._drawHomePulse(delta); this._homeDrawn = !!this._homePulse; }
     if (this.mapRenderer) this.mapRenderer.update(time);
     if (this.settings) this.settings.frame(time, delta);

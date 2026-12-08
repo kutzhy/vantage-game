@@ -46,6 +46,7 @@ import {
   ensureSeason, syncSeason, seasonView, awardQuestSeasonXp, claimSeasonTier, claimSeasonAll, buySeasonPremium, buyTierSkip,
 } from './season.js';
 import { ensureCareer, careerView } from './career.js';
+import { isProductionEnv } from './envGuard.js';
 import { ensureOffers, offersView, purchaseOffer, claimSalary, buyArchive, mergeOffers } from './offers.js';
 import { isOfferProduct } from '../js/data/offers.js';
 
@@ -146,11 +147,15 @@ export class AccountStore {
     this.retryMs = opts.retryMs ?? RETRY_MS;
     // Bilerek sıfırdan başlamak (iki dosya da bozuksa): VANTAGE_ALLOW_EMPTY_DB=1. Varsayılan: sunucu AÇILMAZ.
     this.allowEmpty = opts.allowEmpty ?? process.env.VANTAGE_ALLOW_EMPTY_DB === '1';
-    // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI olmalı.
-    this.authBonusEnabled = opts.authBonusEnabled !== false;
-    // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI olmalı
+    // ÜRETİM KİLİDİ (Revizyon 40, fail-closed): üretimde test satın alma, doğrulanmamış hesap bağlama ve bağlama ödülü,
+    // dışarıdan (opts / ALLOW_* bayrakları) ne verilirse verilsin KAPALIDIR. Bu, server.js'teki kapıdan BAĞIMSIZ ikinci bir
+    // savunmadır: biri server.js'i ya da bayrakları yanlış yapılandırsa bile depo kendini korur.
+    this.production = (opts.production ?? isProductionEnv()) === true;
+    // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI.
+    this.authBonusEnabled = !this.production && opts.authBonusEnabled !== false;
+    // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI
     // (aksi halde kimliği bilen herkes hesabı devralır). Varsayılan: authBonusEnabled ile aynı anahtar.
-    this.linkEnabled = opts.linkEnabled ?? this.authBonusEnabled;
+    this.linkEnabled = !this.production && (opts.linkEnabled ?? this.authBonusEnabled);
     /** @type {Map<string, object>} */
     this.accounts = new Map();
     /** @type {Map<string, string>} sağlayıcı kimliği özeti -> hesap id (bir kimlik tek hesaba bağlanır) */
@@ -627,6 +632,7 @@ export class AccountStore {
       nameChangeCost: this.nameChangeCost(acc),
       link: acc.link ? { provider: acc.link.provider, label: acc.link.label || null } : null, // Google/Apple bağlı mı (kimlik özeti GİTMEZ)
       linkEnabled: this.linkEnabled === true,
+      serverProduction: this.production === true, // istemci: üretim sunucusunda sahte (test) ödeme / giriş / reklam pencereleri HİÇ açılmaz
       authBonusAvailable: !acc.authBonusClaimed && this.authBonusEnabled, // menüde "+10 JETON" vaadi buna bağlı
       loginDay: acc.login ? acc.login.day : 0,                              // toplanan günlük ödül sayısı
       loginClaimedToday: !!acc.login && acc.login.date === todayKey(),
@@ -821,7 +827,8 @@ export class AccountStore {
 
     if (req.kind === 'iap') {
       // Mağaza makbuzu doğrulanana kadar sadece test ortamında açıktır.
-      if (!env.allowTestPurchases) return { ok: false, reason: 'purchases_disabled' };
+      // Üretimde (this.production) env.allowTestPurchases ne olursa olsun KAPALI (Revizyon 40, fail-closed).
+      if (this.production || !env || !env.allowTestPurchases) return { ok: false, reason: 'purchases_disabled' };
       const txId = typeof req.txId === 'string' ? req.txId.slice(0, 120) : '';
       if (!txId) return { ok: false, reason: 'invalid_payload' };
       if (acc.processedTx.includes(txId)) return { ok: false, reason: 'duplicate' };

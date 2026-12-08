@@ -26,7 +26,7 @@ Windows PowerShell'de env değişkeni için: `$env:LOBBY_COUNTDOWN_SECONDS=5; np
 Çok oyunculu test: aynı adresi **birden fazla sekmede** aç (her sekme ayrı oyuncu; gizli pencere ayrı hesap verir).
 
 Hesap/cüzdan verisi `server/data/accounts.json` içinde tutulur (`VANTAGE_DATA_DIR` ile değişir).
-Test satın alması yalnızca `NODE_ENV!=production` iken veya `ALLOW_TEST_PURCHASES=1` ile çalışır.
+Test satın alması yalnızca geliştirmede (üretim DEĞİLKEN) çalışır. Revizyon 40'tan beri üretimde (`NODE_ENV=production` ya da Render) `ALLOW_TEST_PURCHASES=1` verilse bile KAPALIDIR (yok sayılır).
 
 ## 2) Test sırasında kontrol edilecek kritik noktalar
 
@@ -409,7 +409,7 @@ Testler: `t19` (sıralama verisi, kalan süre ve saat olayları, HUD kutusu + ba
 
 **Bilinen riskler (canlıya çıkmadan kapatılacak, backend sağlamlaştırma turu)**
 - Reklam ödülü (Jeton / XP x2) istemci beyanına dayanıyor: günlük sınırla sınırlı ama sunucu tarafı reklam doğrulaması (SSV) yok.
-- Satın alma makbuzu doğrulaması yok (üretimde test satın alması kapalı; `ALLOW_TEST_PURCHASES=1` ile açılır). İşlem kimliği listesi son 50 ile sınırlı.
+- Satın alma makbuzu doğrulaması yok (üretimde test satın alması her zaman kapalı; Revizyon 40: `ALLOW_TEST_PURCHASES` üretimde yok sayılır). İşlem kimliği listesi son 50 ile sınırlı.
 - Hesaplar tek JSON dosyasında; her değişiklikte tüm dosya yazılır. Çok oyuncuda gerçek veritabanı gerekir. Hesap/IP başına hız sınırı yok (sadece bağlantı başına).
 - Günlük sıfırlama UTC'ye göre (Türkiye'de 03:00).
 - `t3` testinde ~%10 oranında rastgele harita yüzünden "5x5 silo yeri bulunamadı" / hedef karo hatası çıkabilir; oyun hatası değil, testin rastgele harita bağımlılığı (tekrar çalıştırın).
@@ -1174,7 +1174,7 @@ Revizyon 27'de ertelenen 5 madde + bomba revizyonu + tam denetim (Mağaza, Envan
 4. **Eski test (`s1/t12`) eski fiyat merdivenini (55/77/108K) bekliyordu;** yeni eğriye göre güncellendi (oyun hatası değil, test eskimesiydi).
 
 **Denetimde SORUN ÇIKMAYANLAR (testle doğrulandı)**
-- Jeton yalnızca `AccountStore.addTokens` defter satırından artar (statik tarama); üretimde (`ALLOW_TEST_PURCHASES` kapalı) IAP talebi `purchases_disabled` ile reddedilir; istemcinin gönderdiği miktar / toplam yok sayılır; aynı `txId` bir kez öder.
+- Jeton yalnızca `AccountStore.addTokens` defter satırından artar (statik tarama); üretimde (Revizyon 40: bayrak ne olursa olsun kapalı) IAP talebi `purchases_disabled` ile reddedilir; istemcinin gönderdiği miktar / toplam yok sayılır; aynı `txId` bir kez öder.
 - Kuşanma: sahip olunmayan bayrak / kozmetik kuşanılamaz; kuşan / çıkar Jetonu değiştirmez; her türün tek yuvası vardır, yanlış yuvaya ürün girmez; kazanma-kilitli ve lig-kilitli ürünler Jetonla alınamaz; işaret iki kez alınamaz.
 - Sunucu, iç içe yığınları doğru ele alır: yığma, `world:delta` paketli sayı, oda yedeği (diske yazılır, dosyada paketli değer var, geri yüklemede aynı yığın, gelir ve asker kapasitesi aynı), yıkım.
 - 18 ağ olayı x 20 bozuk / dev / `__proto__` yükü: hiçbiri işleyici korumasından kaçmadı, hata günlüğüne düşmedi, bakiye artmadı. Hız sınırları çalışıyor (`tutorial:skip` 6/dk, `account:hello` 10/dk, bağlantı seli kesilir).
@@ -1194,7 +1194,7 @@ Revizyon 27'de ertelenen 5 madde + bomba revizyonu + tam denetim (Mağaza, Envan
 - **Gerçek cihaz ve Render'da görülmedi.** Sığdırma ölçümü, gerçek Rajdhani / stencil yerine yakın **yedek yazı tipi genişlikleriyle** (Liberation Sans Narrow x1,04, DejaVu Sans Bold x0,95) hesaplandı; gerçek cihazda birkaç piksellik fark olabilir (sığdırma payı bunu emer). Telefonda ilk bakışta 568 / 640 px genişlikte Menü, Mağaza ve Envanter'e bak.
 - **Hesap çoğaltmayla bedava Jeton açığı kapatıldı:** eğitim artık Jeton vermediği için yeni hesap açarak Jeton kasılamaz (kalan ücretsiz Jeton yolları günlük giriş / reklam gibi küçük ve sınırlıdır; hesap bağlama bonusu üretimde kapalıdır).
 - **Eğitim odası yedeklenmez:** sunucu eğitim sırasında yeniden başlarsa oyuncu eğitimi baştan (ya da atlayarak) yapar; sayaç yine 2 denemeyle sınırlı.
-- **IAP makbuz doğrulaması YOK** (TODO). `NODE_ENV=production` iken satın alma kapalıdır; geliştirmede (`NODE_ENV` ayarsız) test satın alması **açıktır**, yani Codespaces'te bedava Jeton alınabilir. Render'da `NODE_ENV=production` olmalı, `ALLOW_TEST_PURCHASES` **kapalı** kalmalı.
+- **IAP makbuz doğrulaması YOK** (TODO). `NODE_ENV=production` iken satın alma kapalıdır; geliştirmede (`NODE_ENV` ayarsız) test satın alması **açıktır**, yani Codespaces'te bedava Jeton alınabilir. Render'da `NODE_ENV=production` olmalı; Revizyon 40'tan beri `ALLOW_TEST_PURCHASES` üretimde yok sayılır (yine de Render'dan silin).
 - **Ödüllü reklam doğrulaması (SSV) yok** (TODO); sunucu yalnızca 30 sn aralık + günlük sınır uygular.
 - **LOD eşikleri (0,75 / 1,4) ve çerçeve parlaklığı** masa başında seçildi; gerçek parmak hareketiyle ayar gerekebilir (tek yer: `GameScene.js` -> `LOD`).
 - **Çok büyük toprakta ÜSSÜM** tüm toprağı sığdırmaya çalışır ama zoom tabanı (0,9) yüzünden en uzak uçlar kadraj dışında kalabilir.
@@ -1443,3 +1443,43 @@ Yazılımsal Dayanıklılık Raporu'ndaki kritik maddeler koda işlendi. Oyun ku
 ## Revizyon 38 (Render tek servis dağıtımı)
 - Yeni testler: sunucu **`t74`** (clientHost: yol çözümü, dist yoksa bağlanmaz, önbellek başlıkları, çift bağlama reddi, dosya sistemi hatası, `/health` önce, joker yol yok), istemci **`t75`** (`resolveServerUrl`: same-origin, Capacitor, sondaki `/`, boş / geçersiz değer). Mutasyonlar yakalandı.
 - Elle deneme: Render'da dağıtım sonrası Logs'ta "İstemci yayında", `/health` ve `/` adreslerini açın; telefondan oyuna girin, menüde "Sunucu: bağlı" yazsın; Ayarlar'dan HESABI BAĞLA ve Mağaza test ödemesi (test bayrakları açıkken) çalışsın.
+
+## Revizyon 39 (Mobil UI/UX: dokunma hedefleri, baş parmak bölgesi, güvenli alan, İNŞA menüsü)
+
+### Otomatik testler
+- Toplam: sunucu **41 paket 2.807 kontrol** (değişmedi), istemci **49 dosya 4.268 kontrol**, hepsi geçti. Lint: 0 hata (11 eski uyarı; bu revizyonda eklenen uyarı yok).
+- Yeni **`t76`**: `classifyGesture` sınırları (12 px dokunmatik / 6 px fare / 400 ms / çimdik), `dockRowLayout` (11 genişlik x 4 çentik düzeni: aralık >= 8, kenar payı, yüzde >= 48, GERİ ÇEK >= 16), `applySafeViewport` (çentik, yön değişimi, kamerasız sahne), `hitPadFor`, 10 sahnenin kaynak denetimi.
+- **`t56`** baştan yazıldı: 7 ekran boyutu x 3 çentik x 11 HUD durumu (oyun, seçim, saldırı var, bomba / işaret / MENÜ / İNŞA menüsü, yer seçme, ayrıl penceresi, ittifak teklifi, sıralama açık): boyut >= 48, ana eylem >= 56, kesişme yok, aralık >= 8, tehlikeli düğmeler >= 16, baş parmak bölgesi, güvenli alan, panel çakışmaları, tehlike bayrakları.
+- **`t57`**: tap / pan eşikleri (dokunmatik 11 px tap, 13 px pan; fare 5 / 7 px), yer seçerken kaydırma ve çimdik hayaleti oynatmaz. **`t4` / `t44`** yer seçme akışı (İNŞA → kart → dokun → İNŞA ET / İPTAL), yığına ekleme, yetersiz altın; **`t54`** eğitim aşamaları; **`t19`** sıralama kutusu kapalı / açık; **`t62`** HESABI SİL ayrı satır + 24 px; **`t41`** SES / AYARLAR dokunma alanı; **`t5`** SES paneli ölçüleri.
+- Mutasyonlar (22, hepsi yakalandı): dokunma / fare eşiği, uzun basma, çimdik, `TOUCH.min`, bomba düğmesi aralığı, İNŞA menüsü başlığı, sütun boşluğu, tehlike bayrakları, yer seçme modu, `classifyGesture`, HESABI SİL mesafesi, SES / AYARLAR aralığı, SES paneli ölçüleri, eğitim kutusu gizleme, sıralama varsayılanı.
+
+### Elle deneme listesi (gerçek cihazda sizin tarafınızda)
+- [ ] **Alt çubuk:** sol baş parmakla yüzde düğmelerine, sağ baş parmakla BOMBA AT / İNŞA'ya eli kaydırmadan basabiliyor musunuz? Yanlış düğmeye basma oluyor mu? (Oluyorsa hangi ikili: not edin.)
+- [ ] **GERİ ÇEK** ortada, iki yanından 16 px uzakta: yanlışlıkla basılıyor mu?
+- [ ] **Harita alanı:** alt çubuk tek satır olduğu için harita daha geniş görünüyor mu? Yazılar okunuyor mu?
+- [ ] **İNŞA:** İNŞA düğmesi → büyük menü → kart → haritaya dokun → yeşil / kırmızı hayalet → İNŞA ET. 4 dokunuş yavaş mı? Hayalet parmakla rahat yer değiştiriyor mu? İPTAL çalışıyor mu? Yer seçerken haritayı kaydırınca hayalet yerinde kalıyor mu?
+- [ ] **Kaydırma / dokunma:** haritayı parmakla sürüklerken yanlışlıkla karo seçiliyor veya saldırı başlıyor mu? (12 px eşik çok mu, az mı: bildirin.)
+- [ ] **MENÜ:** sağ üstte tek düğme; içinde SES AYARLARI, DEVAM ET, OYUNDAN AYRIL (en altta, boşluklu) ve ayrıca onay penceresi.
+- [ ] **SES paneli:** kaydırıcılar parmakla rahat; SESİ KAPAT / TİTREŞİM düğmeleri büyük.
+- [ ] **SIRALAMA:** varsayılan kapalı ("#sıra %pay"); başlığa dokununca liste açılıyor; tercih hatırlanıyor.
+- [ ] **Çentikli telefon (iPhone / delikli Android) yatay:** HUD ve tüm menü ekranlarında yazı / düğme çentiğe veya yuvarlak köşeye girmiyor mu? Kenar şeritleri koyu mavi mi?
+- [ ] **Ayarlar > HESAP:** HESABI SİL, ÇIKIŞ YAP'tan ayrı ve aşağıda; basınca onay penceresi çıkıyor.
+- [ ] **Eğitim:** ilk maçta İNŞA düğmesine ok, sonra karta ok, sonra haritada parlayan halka; İNŞA ET'e basınca görev tamamlanıyor.
+
+## Revizyon 40 (Mağazasız güvenlik ve stabilite sertleştirmesi)
+
+### Otomatik testler
+- Toplam: sunucu **42 paket 2.879 kontrol**, istemci **50 dosya 4.371 kontrol**, hepsi geçti. Lint: 0 hata (11 eski uyarı; yenisi yok). Sunucu paketleri `VANTAGE_TUTORIAL=0 VANTAGE_PROTECT=0 VANTAGE_BUILD_SCALE=0` ile koşar.
+- Yeni sunucu **`t78`** (72): A) `envGuard` matrisi (NODE_ENV büyük / küçük harf, her barındırma değişkeni tek başına, `VANTAGE_FORCE_PRODUCTION`, `ALLOW_*` her yazılışta kilitli, uyarı metinleri); B) `AccountStore` üretim kilidi (opts ne olursa olsun bağlama / bağlama ödülü / `claim('iap')` kapalı, hiçbir ürün Jeton vermez, `serverProduction` cüzdanda, `process.env`'den otomatik algılama); C) sunucu entegrasyonu: üretim + iki bayrak açık, Render (NODE_ENV'siz) ve geliştirme sunucuları ayrı ayrı açılır (satın alma / bağlama / ödül sonuçları, açılış uyarıları, geliştirmede eski davranış korunur); D) `net:ping` (ack biçimleri, hız sınırı aşılsa da HER çağrıya ack, bozuk argümanlar); E) gerçek iki oyunculu maçta `world:snapshot`: maç başı yayında `diplomacy` yok, yeniden bağlanmada güncel ittifak + hain + gelen teklif, kopukken bozulan ittifak ve süresi dolan teklif "hayalet" olarak kalmaz, üçüncü kişi başkasının ittifakını görmez, süresi dolanlar listelenmez.
+- Yeni istemci **`t77`** (103): A) ayrı süreçlerde ÜRETİM koşulları (define=false + sahte DOM bombası; tarayıcıda tanım YOK; geliştirme sunucusu): IAP / Auth / Ads sağlayıcısız, `enabled=false`, varsayılan mod 'live', satın alma / giriş / reklam `not_configured`, TestUI işlevleri etkisiz ve DOM'a hiç dokunmaz; B) sunucu üretimdeyse (`wallet.serverProduction`) geliştirme istemcisinde de servisler kapanır ve hiçbir istek gitmez; C) `Network.probe()`: ack → canlı, 2 sn sessizlik → zombi (gerçekten ~2 sn bekler) → zorla yenileme, oturum / hesap alanları korunur, durum IDLE'a düşmez, yeni bağlantıda hello + `session:resume`, başka paket gelirse canlı, `rate_limited` ack'i de canlı, eşzamanlı çağrılar tek ping, kopuk soket yeniden bağlanır, kasıtlı çıkış zorla yenileme tetiklemez, yaşam döngüsü bağları (visibilitychange / online / pageshow, arka plana geçince ping YOK); D) `ClientWorld._applyDiplomacy` (hayalet ittifak / hain / teklif silinir, boş liste hepsini temizler, süresi dolan müttefik sayılmaz, bozuk girişler süzülür, alan yoksa dokunulmaz); E) Vite eklentisi (üretimde TestProviders → stub; geliştirmede dokunmaz; `--mode` karışımları kapalı), **gerçek esbuild paketlemesi** (üretim paketinde `vantage-testui-style`, `vantage-test-banner`, `vantage_test_identity_v1`, `vt-overlay` ve "TEST ÖDEMESİ / GİRİŞİ / REKLAMI / BANNER" metinleri YOK; geliştirme paketinde VAR), `verifyBuild` (temiz / kirli / boş / eksik dist, her işaret tek başına, CLI çıkış kodu, atlama değişkeni), `package.json` `build` komutu, dosya kuralları (`TestUI.js`'i yalnızca `TestProviders.js` içe aktarır).
+- Mutasyonlar (48 bozma: istemci 25, sunucu 23): hepsi yakalandı; 2 tanesi ilk turda kaçtı (verifyBuild işaret listesi, süresi dolmuş hain damgası) ve test eklendi; 3 bozma (`server.js` kapıları) `AccountStore`'un bağımsız ikinci kilidi yüzünden düşmüyor: bu bilinçli yedek katman.
+
+### Elle deneme listesi (sizin tarafınızda; Render ve telefon)
+- [ ] **Render Logs (açılış):** `[ortam] ÜRETİM: test satın alma KAPALI ...` satırı var mı? `[ortam] GELİŞTİRME` görüyorsanız `NODE_ENV=production` eksik. `ALLOW_...` değişkenlerini sildiniz: `[GÜVENLİK] ... YOK SAYILDI` satırı OLMAMALI (varsa değişken hâlâ tanımlı).
+- [ ] **Render Logs (derleme):** `[verifyBuild] TAMAM: N dosya tarandı, test arayüzü kalıntısı yok.` Yerine `BAŞARISIZ` görürseniz dağıtım durur; satırları bana gönderin.
+- [ ] **Canlı sitede sahte pencere yok:** Mağaza'da herhangi bir paket / teklif / Destekçi Paketi'ne dokunun: "Satın Al / İptal" penceresi ÇIKMAMALI, "Satın alma bu sürümde etkin değil." uyarısı çıkmalı. Ayarlar > HESABI BAĞLA ve Reklam İzle için aynı: sahte pencere yok, "etkin değil" uyarısı. Ana menüde sahte "TEST BANNER REKLAM" şeridi YOK.
+- [ ] **Bedava Jeton denemesi:** tarayıcı konsolundan ya da başka bir istemciyle `account:claim` (`kind:'iap'`) gönderen biri `purchases_disabled` almalı (Jeton artmaz). `account:link` isteği `auth_disabled` almalı.
+- [ ] **Geliştirme (Codespaces, `npm run dev:all`):** sahte ödeme / giriş / reklam pencereleri ESKİSİ GİBİ çıkıyor mu, Jeton yükleniyor mu? (Çıkmıyorsa sunucuyu `NODE_ENV` ve `RENDER` tanımsız başlattığınızdan emin olun.)
+- [ ] **Zombi soket (telefon, en önemli):** oyundayken uygulamayı 30-60 sn arka plana atın (ya da bir arama gelsin, ya da uçak modunu açıp kapatın), geri dönün: harita donmuş KALMAMALI; en geç ~2-3 sn içinde "yeniden bağlanıyor" görünüp maça dönmeli ve harita güncellenmeli. Menüde / lobide aynısını deneyin. Wi-Fi'dan mobil veriye geçerken de deneyin.
+- [ ] **İttifak desync:** iki cihazla maç: A ve B ittifak kurar; B'nin interneti kapatılır (uçak modu, 10 sn); bu sırada A ittifakı BOZAR (ya da B kapalıyken süre dolar); B interneti açar. B'de HAİN damgası / müttefik rozeti doğru mu, eski "İTTİFAK" etiketi KALMADI mı? Tersini de deneyin (B kopukken A teklif etsin, B dönünce teklif penceresi çıksın mı?).
+

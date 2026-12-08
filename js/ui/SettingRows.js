@@ -21,8 +21,9 @@ import { estimateLines } from './Modal.js';
 const LABEL = 13;
 const DESC = 11;
 const LINE = 14;
-const BTN_H = 36;
-const PAD_Y = 8;
+// Revizyon 39: düğme 44 px yüksek (dokunma alanı 48'e tamamlanır), satır içi dikey boşluk 10 px: komşu satırların dokunma alanları >= 8 px aralıklı
+export const BTN_H = 44;
+export const PAD_Y = 10;
 
 /** Açıklama metninin tahmini yüksekliği (kelime sarmalı ile). */
 const descHeight = (str, w) => (str ? estimateLines(str, DESC, w) * LINE : 0);
@@ -236,12 +237,14 @@ export class SliderRow extends Row {
 // ---------------------------------------------------------------------
 export class ButtonRow extends Row {
   /**
-   * @param {{buttons:Array<{key:string,label:string,fill?:number,icon?:string,onTap:()=>void}>, desc?:string, audio?:object}} o
+   * @param {{buttons:Array<{key:string,label:string,fill?:number,icon?:string,onTap:()=>void}>, desc?:string, audio?:object, padTop?:number}} o
+   *   padTop: satırın üstüne eklenen boşluk (tehlikeli eylem satırı diğer düğmelerden uzak dursun diye)
    */
   constructor(scene, o) {
     super(scene, o);
     this.kind = 'buttons';
     this.descSrc = o.desc || '';
+    this.padTop = o.padTop || 0;
     this.desc = this._add(text(scene, 0, 0, '', DESC, THEME_CSS.textDim, false, this.depth));
     this.btns = {};
     this.list = o.buttons.map((b) => {
@@ -255,13 +258,13 @@ export class ButtonRow extends Row {
 
   measure(w) {
     if (this.hidden) return 0;
-    return PAD_Y + descHeight(this.descSrc, w) + (this.descSrc ? 4 : 0) + BTN_H + PAD_Y;
+    return this.padTop + PAD_Y + descHeight(this.descSrc, w) + (this.descSrc ? 4 : 0) + BTN_H + PAD_Y;
   }
 
   place(x, y, w) {
     const h = this.measure(w);
     this.x = x; this.y = y; this.w = w;
-    let by = y + PAD_Y;
+    let by = y + this.padTop + PAD_Y;
     if (this.descSrc) {
       this.desc.setText(this.descSrc).setWordWrapWidth(w).setPosition(x, by);
       by += descHeight(this.descSrc, w) + 4;

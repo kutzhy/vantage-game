@@ -80,6 +80,7 @@ import { Leaderboard } from './leaderboard.js';
 import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
 import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
+import { resolveEnvFlags, describeEnv } from './envGuard.js';
 import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
 
 // ---------------------------------------------------------------------
@@ -123,15 +124,18 @@ const PORT = Number(process.env.PORT) || SERVER_CONFIG.defaultPort;
 // Lobi geri sayımı: varsayılan 20 sn. Yerel test için LOBBY_COUNTDOWN_SECONDS=5 verilebilir.
 const LOBBY_COUNTDOWN = Math.max(1, Number(process.env.LOBBY_COUNTDOWN_SECONDS) || LOBBY.countdownSeconds);
 
-// Sunucu cüzdanı. Mağaza makbuz doğrulaması eklenene kadar test satın alımı
-// sadece geliştirme ortamında açıktır (üretimde ALLOW_TEST_PURCHASES=1 gerekir).
-// Hesap bağlama ödülü (+10 Jeton): Google/Apple kimliği sunucuda doğrulanmadığı için üretimde kapalıdır.
-const ALLOW_AUTH_BONUS =
-  process.env.NODE_ENV !== 'production' || process.env.ALLOW_UNVERIFIED_AUTH_BONUS === '1';
+// ORTAM KAPISI (Revizyon 40, fail-closed; bkz. server/envGuard.js):
+// Mağaza makbuz doğrulaması ve Google/Apple kimlik doğrulaması eklenene kadar test satın alma ve doğrulanmamış
+// hesap bağlama (+ bağlama ödülü) YALNIZCA geliştirmede açıktır. Üretimde ALLOW_TEST_PURCHASES=1 /
+// ALLOW_UNVERIFIED_AUTH_BONUS=1 verilse BİLE kapalı kalır (bayraklar yok sayılır ve açılışta uyarı yazılır).
+const ENV_FLAGS = resolveEnvFlags(process.env);
+for (const w of ENV_FLAGS.warnings) console.warn(w);
+console.log(describeEnv(ENV_FLAGS));
+const ALLOW_AUTH_BONUS = ENV_FLAGS.allowUnverifiedAuth;
 /** Hesap deposunu açar. Dosya bozuk ve yedek yoksa sessizce sıfırlamak yerine NET bir mesajla kapanır (veri kaybı olmasın). */
 function openAccountStore() {
   try {
-    return new AccountStore({ authBonusEnabled: ALLOW_AUTH_BONUS, linkEnabled: ALLOW_AUTH_BONUS });
+    return new AccountStore({ authBonusEnabled: ALLOW_AUTH_BONUS, linkEnabled: ALLOW_AUTH_BONUS, production: ENV_FLAGS.production });
   } catch (err) {
     console.error(err && err.message ? err.message : err);
     process.exit(1);
@@ -140,8 +144,7 @@ function openAccountStore() {
 }
 const store = openAccountStore();
 const leaderboard = new Leaderboard(store); // Global En İyi 100 (30 sn önbellek; server/leaderboard.js)
-const ALLOW_TEST_PURCHASES =
-  process.env.NODE_ENV !== 'production' || process.env.ALLOW_TEST_PURCHASES === '1';
+const ALLOW_TEST_PURCHASES = ENV_FLAGS.allowTestPurchases;
 
 // ---------------------------------------------------------------------
 // GÜVENLİK (Revizyon 22): IP başına hesap sınırı, hız sınırları, bağlantı seli koruması
@@ -190,6 +193,7 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.LEADERBOARD_GET]: { scope: 'account', max: 20, windowMs: 60_000 },
   [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.NET_PING]: { scope: 'socket', max: 30, windowMs: 60_000 }, // ön plana dönüş canlılık sorgusu (zombi soket)
 });
 
 /** accountId -> roomId (aynı hesap aynı anda tek maçta/lobide olabilir) */
@@ -507,11 +511,17 @@ function createGame(room) {
   return wrapGame(sys);
 }
 
-/** Tam başlangıç haritasını gönderir (hedef: socket veya oda yayını). */
-function sendSnapshot(target, room) {
+/**
+ * Tam başlangıç haritasını gönderir (hedef: socket veya oda yayını).
+ * ownerId verilirse (yeniden bağlanma) o oyuncunun GÜNCEL diplomasi durumu da eklenir: müttefikler, aktif hainler, gelen
+ * teklifler. İttifak olayları özeldir (yalnızca taraflara gider), bu yüzden oda yayınına (ownerId yok) eklenmez.
+ * Kopma sırasında kurulan / bozulan / süresi dolan ittifaklar istemcide eski haliyle "hayalet" kalmasın diye (Revizyon 40).
+ */
+function sendSnapshot(target, room, ownerId = null) {
   const g = room.game;
   if (!g) return;
   target.emit(NET_EVENTS.WORLD_SNAPSHOT, {
+    ...(Number.isInteger(ownerId) ? { diplomacy: g.combat.diplomacy.snapshotFor(ownerId) } : {}),
     owner: Buffer.from(g.map.owner),       // kopya: sonraki tick'lerden etkilenmez
     buildings: g.map.exportBuildings(),    // [kök karo, kod, ...] (çok karolu binalar)
     ruins: g.map.exportRuins(g.combat.time), // [karo, bitiş ms, ...] aktif bomba kraterleri
@@ -1412,7 +1422,7 @@ function resumeSession(socket, payload = {}) {
     startedAt: room.startedAt,
     suddenDeath: g.suddenDeath,
   });
-  sendSnapshot(socket, room);                  // tam harita: kaçırılanlar telafi edilir
+  sendSnapshot(socket, room, player.ownerId);  // tam harita + güncel ittifak durumu: kaçırılanlar telafi edilir
   g.router.addViewer(socket.id, player.ownerId);
   if (g.suddenDeath) {
     socket.emit(NET_EVENTS.MATCH_SUDDEN_DEATH, {
@@ -1483,7 +1493,7 @@ function accountBusy(accountId) {
 /**
  * account:link { provider, subject, label? } (ack)
  * Misafir hesabı Google/Apple kimliğine bağlar (veri aynen kalır) ya da kimlik zaten bir hesaptaysa o hesaba geçer / birleştirir.
- * NOT: sağlayıcı kimliği henüz sunucuda DOĞRULANMIYOR (test sağlayıcısı); bu yüzden üretimde ALLOW_UNVERIFIED_AUTH_BONUS=1 olmadan kapalı.
+ * NOT: sağlayıcı kimliği henüz sunucuda DOĞRULANMIYOR (test sağlayıcısı); bu yüzden ÜRETİMDE HER ZAMAN kapalı (ALLOW_UNVERIFIED_AUTH_BONUS üretimde yok sayılır; Revizyon 40).
  */
 function handleAccountLink(socket, p, ack) {
   const done = typeof ack === 'function' ? ack : noop;
@@ -1883,6 +1893,11 @@ function handleBomb(socket, p) {
 // SOCKET BAĞLANTILARI
 // ---------------------------------------------------------------------
 /** Hız sınırına takılan isteğe, olay türüne uygun bir ret yanıtı döner. */
+/** net:ping (ack): canlılık sorgusu. İstemci uygulama ön plana dönünce yollar; 2 sn içinde cevap yoksa soketi yeniler. */
+function handlePing(ack) {
+  if (typeof ack === 'function') ack({ ok: true, t: Date.now() });
+}
+
 function rejectLimited(socket, event, args) {
   const ack = args.find((a) => typeof a === 'function');
   if (ack) return ack({ ok: false, reason: 'rate_limited' });
@@ -1963,6 +1978,7 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.ACCOUNT_BUY_ARCHIVE, (p, ack) => handleBuyArchive(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.TUTORIAL_SKIP, (_p, ack) => handleTutorialSkip(socket, typeof _p === 'function' ? _p : ack));
   on(NET_EVENTS.SESSION_RESUME, (p) => resumeSession(socket, p));
+  on(NET_EVENTS.NET_PING, (p, ack) => handlePing(typeof p === 'function' ? p : ack));
 
   on(NET_EVENTS.ACTION_ATTACK, (p) => handleAttack(socket, p));
   on(NET_EVENTS.ACTION_NAVAL, (p) => handleNaval(socket, p));

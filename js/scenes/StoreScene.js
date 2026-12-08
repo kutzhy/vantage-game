@@ -35,7 +35,7 @@
 //   altlarından kayar. Dokunuş eşleştirmesi elle yapılır.
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED } from '../config.js';
 import { getFlagsByType, drawFlag, getFlag, RARITY } from '../data/flags.js';
 import {
@@ -143,8 +143,7 @@ export class StoreScene extends Phaser.Scene {
     this.ads = this.registry.get('ads');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     // Mağazaya girince önce vitrin (Günün Teklifi); menüdeki Jeton düğmesi / isim değişikliği 'tokens' sekmesini ister
     this.tab = this._initTab || 'featured';
     this._lastSub = {};
@@ -2284,9 +2283,15 @@ export class StoreScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // YENİDEN BOYUTLANDIRMA / KARE GÜNCELLEMESİ
   // -------------------------------------------------------------------
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._hideBusy();
     this._layoutAll();
   }

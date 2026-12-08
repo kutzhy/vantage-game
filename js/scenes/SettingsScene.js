@@ -29,6 +29,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { SegmentedRow, ToggleRow, SliderRow, ButtonRow, InfoRow } from '../ui/SettingRows.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const MARGIN = 14;
 const MAX_W = 640;
@@ -58,8 +59,7 @@ export class SettingsScene extends Phaser.Scene {
     this.auth = this.registry.get('auth');
     this.audio = this.registry.get('audio');
     this.settings = this.registry.get('settings') || new GameSettings();
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this._unsubs = [];
     this._busy = false;
     this.tab = data && SETTINGS_TABS.some((t) => t.id === data.tab) ? data.tab : 'audio';
@@ -229,14 +229,15 @@ export class SettingsScene extends Phaser.Scene {
       audio: a, buttons: [{ key: 'link', label: 'HESABI BAĞLA', fill: COLORS.btnActive, icon: 'globe', onTap: () => this._link() }],
     });
     this.outRow = new ButtonRow(this, {
-      audio: a, buttons: [
-        { key: 'out', label: 'ÇIKIŞ YAP', fill: COLORS.btn, onTap: () => this._askLogout() },
-        { key: 'del', label: 'HESABI SİL', fill: COLORS.btnDanger, onTap: () => this._askDelete() },
-      ],
+      audio: a, buttons: [{ key: 'out', label: 'ÇIKIŞ YAP', fill: COLORS.btn, onTap: () => this._askLogout() }],
+    });
+    // HESABI SİL ayrı satırda ve ÇIKIŞ YAP'tan 24 px uzakta (kazara dokunuş olmasın); ayrıca onay penceresi ister
+    this.delRow = new ButtonRow(this, {
+      audio: a, padTop: 24, divider: false, buttons: [{ key: 'del', label: 'HESABI SİL', fill: COLORS.btnDanger, onTap: () => this._askDelete() }],
     });
     this.linkBtn = this.linkRow.btns.link;
     this.outBtn = this.outRow.btns.out;
-    this.delBtn = this.outRow.btns.del;
+    this.delBtn = this.delRow.btns.del;
     this.legalRow = new ButtonRow(this, {
       audio: a, desc: 'YASAL', buttons: [
         { key: 'privacy', label: 'GİZLİLİK POLİTİKASI', fill: COLORS.btn, onTap: () => this._legal('privacy') },
@@ -245,7 +246,7 @@ export class SettingsScene extends Phaser.Scene {
     });
     this.privacyBtn = this.legalRow.btns.privacy;
     this.termsBtn = this.legalRow.btns.terms;
-    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.linkRow, this.outRow, this.legalRow);
+    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.linkRow, this.outRow, this.delRow, this.legalRow);
 
     this.version = text(this, 0, 0, `v${APP_VERSION}`, 11, THEME_CSS.textMute, false, 25).setOrigin(1, 1);
     this.connText = text(this, 0, 0, '', 10, THEME_CSS.textDim, true, 25).setOrigin(1, 1);
@@ -360,9 +361,15 @@ export class SettingsScene extends Phaser.Scene {
     this._refresh();
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     if (this.modal) this.modal.close();
     this._layout();
     this._refresh();

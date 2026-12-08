@@ -21,34 +21,20 @@ import { IAP, STORE_CONFIG, calcIapTokens, iapValuePercent } from '../config.js'
 import { SEASON_PREMIUM } from '../data/season.js';
 import { isOfferProduct, offerProduct } from '../data/offers.js';
 import { Emitter } from './Emitter.js';
-import { testDialog } from '../utils/TestUI.js';
+import { DEV_TOOLS } from '../utils/DevTools.js';
+import { createTestIapProvider } from '../utils/TestProviders.js';
 
+/**
+ * Servis modu. ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_IAP_MODE=test bile olsa 'test' SEÇİLMEZ: 'live' döner
+ * (gerçek sağlayıcı henüz bağlı değil => servis "beklemede", satın alma düğmeleri "bu sürümde etkin değil" der).
+ */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_IAP_MODE) return env.VITE_IAP_MODE;
   } catch (_) { /* Vite dışı ortam */ }
   return 'test';
-}
-
-class TestIAPProvider {
-  constructor(world) { this.world = world; }
-
-  async purchase({ productId, priceUSD, title }) {
-    const choice = await testDialog({
-      title: 'TEST ÖDEMESİ',
-      body: `${title}\n$${priceUSD.toFixed(2)}\n(Gerçek ücret alınmaz)`,
-      buttons: [{ label: 'Satın Al', primary: true }, { label: 'İptal' }],
-    });
-    if (choice !== 0) return { ok: false, reason: 'cancelled' };
-    await new Promise((r) => setTimeout(r, 700)); // ödeme işleniyor simülasyonu
-    const rand = Math.random().toString(36).slice(2, 10);
-    return { ok: true, transactionId: `test_${productId}_${Date.now()}_${rand}` };
-  }
-
-  async restore() {
-    return { ok: true, productIds: this.world.profile.adsRemoved ? [STORE_CONFIG.removeAds.id] : [] };
-  }
 }
 
 export const IAP_REASON_TEXT = Object.freeze({
@@ -88,11 +74,19 @@ export class IAPService extends Emitter {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestIAPProvider(world) : null; // gerçek sağlayıcı Faz 5
+    // Gerçek sağlayıcı (Google Play / App Store) mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestIapProvider(world) : null;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /**
+   * Satın alma kullanılabilir mi? Test sağlayıcısı, SUNUCU üretim modundaysa (cüzdan: serverProduction) kullanılmaz:
+   * geliştirme istemcisi üretim sunucusuna bağlansa bile sahte ödeme penceresi açılmaz.
+   */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   hasRemoveAds() { return !!this.world.profile.adsRemoved; }
 

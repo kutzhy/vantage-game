@@ -15,9 +15,12 @@
 // =====================================================================
 import { ADS, dayKey } from '../config.js';
 import { Emitter } from '../systems/Emitter.js';
-import { setTestBanner, testRewardedAd } from './TestUI.js';
+import { DEV_TOOLS } from './DevTools.js';
+import { createTestAdProvider } from './TestProviders.js';
 
+/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek reklam ağı bağlanana kadar "beklemede"). */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_ADS_MODE) return env.VITE_ADS_MODE;
@@ -30,24 +33,23 @@ export function todayKey() {
   return dayKey(); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
 }
 
-class TestAdProvider {
-  showBanner() { setTestBanner(true); }
-  hideBanner() { setTestBanner(false); }
-  showRewarded({ reward, rewardText }) { return testRewardedAd({ seconds: 3, reward, rewardText }); }
-}
-
 export class AdsService extends Emitter {
   /** @param {import('../systems/ClientWorld.js').ClientWorld} world */
   constructor(world, options = {}) {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestAdProvider() : null; // gerçek sağlayıcı Faz 5
+    // Gerçek reklam ağı (AdMob vb.) hesaplar açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestAdProvider() : null;
     this.bannerVisible = false;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /** Reklamlar kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   /** Bugün kalan Jeton reklamı hakkı. */
   remainingToday() {

@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (100 dosya)"
+echo "VANTAGE kurulumu başlıyor... (105 dosya)"
 
 cat > ".env.example" << '__VANTAGE_EOF__'
 # Bu dosyayı .env.development ve .env.production olarak kopyalayın.
@@ -16,8 +16,10 @@ cat > ".env.example" << '__VANTAGE_EOF__'
 # Sunucu adresi (Render'a yükledikten sonra buraya yazın; sonunda "/" olmasın)
 VITE_SERVER_URL=http://localhost:3000
 
-# Servis modları: 'test' = sahte ödeme / giriş / reklam (gerçek ücret yok)
-# Gerçek sağlayıcılar bağlanana kadar yayın derlemesinde de 'test' kalır.
+# Servis modları (YALNIZCA geliştirme sunucusunda, `npm run dev`, okunur):
+# 'test' = sahte ödeme / giriş / reklam penceresi (gerçek ücret yok).
+# ÜRETİM derlemesinde (`npm run build`, Render, Capacitor) bu değerler YOK SAYILIR: sahte pencereler pakete girmez,
+# gerçek sağlayıcılar bağlanana kadar satın alma / giriş / ödüllü reklam "beklemede" kalır.
 VITE_IAP_MODE=test
 VITE_ADS_MODE=test
 VITE_AUTH_MODE=test
@@ -27,7 +29,7 @@ cat > "DEPLOYMENT.md" << '__VANTAGE_EOF__'
 # VANTAGE: World PvP - Yayınlama Kontrol Listesi
 
 ## 0. Yayından ÖNCE tamamlanması gerekenler (engelleyici)
-- [ ] IAP, Reklam ve Giriş servisleri TEST modunda (sahte). Mağazada gerçek sağlayıcıya (makbuz / SSV doğrulaması) bağlanmalı.
+- [ ] IAP, Reklam ve Giriş servisleri üretim derlemesinde **"BEKLEMEDE"** (Revizyon 40): sahte test pencereleri pakete girmez, satın alma / Google-Apple girişi / ödüllü reklam düğmeleri "bu sürümde etkin değil" der. Mağaza hesapları açılınca gerçek sağlayıcılar (makbuz / SSV doğrulaması) bağlanmalı.
 - [ ] Sunucu hesapları `server/data/accounts.json` dosyasında. Render gibi geçici disklerde **kalıcı disk** bağlayın
       (`VANTAGE_DATA_DIR`) veya `AccountStore`'u gerçek bir veritabanıyla değiştirin; aksi hâlde jeton / bayrak / LP sıfırlanır.
 - [ ] Google / Apple girişi sunucuda doğrulanmıyor (şimdilik cihaz bazlı hesap).
@@ -70,9 +72,9 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
    | `NODE_ENV` | `production` | Zorunlu: Render proxy'sinin arkasında doğru IP (hesap sınırı) ve güvenli mağaza kuralları |
    | `VITE_SERVER_URL` | `same-origin` | Zorunlu (derleme sırasında okunur): istemci sunucuyu kendi adresinde arar |
    | `NODE_VERSION` | `20` | Önerilir (Node >= 18 gerekir) |
-   | `ALLOW_TEST_PURCHASES` | `1` | YALNIZCA test: sahte ödemeyle Jeton alınabilsin. Herkese açık yayında SİLİN |
-   | `ALLOW_UNVERIFIED_AUTH_BONUS` | `1` | YALNIZCA test: HESABI BAĞLA ve +10 Jeton çalışsın. Herkese açık yayında SİLİN |
-   `PORT` Render tarafından verilir (yazmayın). `CORS_ORIGIN` gerekmez: sunucu zaten tüm kaynaklara açıktır ve oyun aynı adreste çalışır. İsteğe bağlı: `VITE_IAP_MODE=test`, `VITE_ADS_MODE=test`, `VITE_AUTH_MODE=test` (zaten varsayılan).
+   | `ALLOW_TEST_PURCHASES` | (EKLEMEYİN) | Revizyon 40'tan beri üretimde **ETKİSİZ**: `1` verilse bile sunucu yok sayar ve Logs'a `[GÜVENLİK] ... YOK SAYILDI` yazar. Render'da varsa SİLİN |
+   | `ALLOW_UNVERIFIED_AUTH_BONUS` | (EKLEMEYİN) | Aynı: üretimde etkisiz (yok sayılır). Render'da varsa SİLİN |
+   `PORT` Render tarafından verilir (yazmayın). `CORS_ORIGIN` gerekmez: sunucu zaten tüm kaynaklara açıktır ve oyun aynı adreste çalışır. `VITE_IAP_MODE` / `VITE_ADS_MODE` / `VITE_AUTH_MODE` yalnızca geliştirme sunucusunda (`npm run dev`) okunur; üretim derlemesinde (`npm run build`) değerleri ne olursa olsun "test" seçilmez. Sunucu açılışında Logs'ta `[ortam] ÜRETİM: test satın alma KAPALI ...` satırını görmelisiniz; `[ortam] GELİŞTİRME` görürseniz Render'da `NODE_ENV=production` eksiktir (sunucu `RENDER` değişkenini görünce yine de kilitli kalır, ama ayarlayın).
 4. Deploy bitince Logs'ta şu iki satırı görün: `VANTAGE sunucusu <port> portunda çalışıyor.` ve `İstemci yayında: /opt/render/project/src/dist`. İkincisi yerine "İstemci yayınlanmıyor (dist/index.html yok)" yazıyorsa derleme çalışmamıştır (Build Command'ı kontrol edin).
 5. `https://<servis>.onrender.com/health` -> `{"ok":true,...}`; `https://<servis>.onrender.com/` -> oyun açılır. Telefonda aynı adresi tarayıcıdan açın (yatay tutun).
 6. Capacitor uygulaması için (isteğe bağlı): `.env.production` içine `VITE_SERVER_URL=https://<servis>.onrender.com` yazıp `npm run build && npx cap sync`. (`same-origin` yalnızca tarayıcıda çalışır; uygulama içinde `capacitor://` adresi olduğundan tam adres gerekir.)
@@ -118,9 +120,7 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
   (`VANTAGE_DATA_DIR` ile değiştirilebilir). **Render'ın varsayılan diski geçicidir**:
   kalıcı disk (Persistent Disk) bağlayıp `VANTAGE_DATA_DIR` değerini o yola verin
   veya `server/database.js` içindeki `AccountStore`'u gerçek bir veritabanıyla değiştirin.
-- Üretimde (`NODE_ENV=production`) test satın alımları KAPALIDIR. Gerçek IAP makbuz
-  doğrulaması eklenene kadar açmak için `ALLOW_TEST_PURCHASES=1` (yalnızca test).
-- Hesap bağlama ödülü (+10 Jeton) üretimde KAPALIDIR (kimlik sunucuda doğrulanmıyor). Yalnızca test için `ALLOW_UNVERIFIED_AUTH_BONUS=1`.
+- Üretimde (`NODE_ENV=production`, ya da Render'ın kendi `RENDER` değişkeni) test satın alımları, doğrulanmamış hesap bağlama ve +10 Jeton bağlama ödülü **HER ZAMAN KAPALIDIR** (Revizyon 40, fail-closed). `ALLOW_TEST_PURCHASES=1` / `ALLOW_UNVERIFIED_AUTH_BONUS=1` üretimde YOK SAYILIR (bunlar yalnızca geliştirmede anlamlıdır ve orada zaten varsayılan açıktır). Gerçek IAP makbuz doğrulaması ve Google / Apple kimlik doğrulaması yazılana kadar üretimde satın alma ve hesap bağlama çalışmaz; bu bilinçli bir "beklemede" durumudur.
 - Günlük sıfırlamalar (giriş ödülü, reklam sayaçları, Günün Teklifi) Türkiye saatine (UTC+3, gece 00:00) göredir.
 - Reklam ödülü ve Google/Apple giriş bonusu henüz sunucuda doğrulanmıyor
   (AdMob SSV ve kimlik jetonu doğrulaması gerekir).
@@ -167,7 +167,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 - Yeni ağ olayları: `tutorial:progress`, `tutorial:complete`, `tutorial:skip` (hesap başına dakikada 6). Hesapta yeni alanlar: `hasCompletedTutorial`, `tutorialAttempts` (eski kayıtlar ilk girişte kendiliğinden tamamlanır; elle göç yok). Yeni dosya: `server/tutorial.js`. İstemcide yeni sahne: `InventoryScene` (ek ağ olayı yok; mevcut `account:equip*` kullanılır).
 - `VANTAGE_TUTORIAL=0` eğitimi kapatır (yalnızca test / acil durum). Eğitim odası `rooms.json` yedeğine yazılmaz.
 - **Jeton güvenliği (yayın öncesi zorunlu):**
-  - [ ] Render'da `NODE_ENV=production` AYARLI olsun. Aksi hâlde `ALLOW_TEST_PURCHASES` varsayılan açıktır ve istemci sahte `txId` ile bedava Jeton alabilir. Üretimde `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` ayarlanmamalı.
+  - [x] (Revizyon 40) Kapı artık fail-closed: Render'da `NODE_ENV=production` unutulsa bile (`RENDER` değişkeni algılanır) ve `ALLOW_*` bayrakları açık kalsa bile test satın alma / doğrulanmamış bağlama KAPALIDIR. Yine de `NODE_ENV=production` ayarlayın, `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` değişkenlerini SİLİN ve açılışta Logs'ta `[ortam] ÜRETİM` satırını görün.
   - [ ] Gerçek IAP için sunucu tarafı makbuz doğrulaması (Google Play Developer API / App Store Server API) yazılmadan satın alma açma; `server/database.js` -> `claim` -> `iap` dalındaki TODO.
   - [ ] Ödüllü reklam için AdMob SSV (sunucu tarafı doğrulama) bağlanana kadar ödül küçük ve sınırlıdır (günlük sınır + 30 sn aralık).
   - Eğitim hiçbir ödül vermez (Jeton yok), bu yüzden yeni hesap açarak Jeton kasma yolu yoktur. IP başına yeni hesap sınırı (`VANTAGE_ACCOUNTS_PER_IP`) yine de açık kalsın.
@@ -209,7 +209,7 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - [ ] Gerçek IAP makbuz doğrulaması hâlâ yazılmadı (yukarıdaki uyarılar geçerli); yeni iki paket için ek iş gerekmez.
 
 ## Revizyon 34 (Giriş, Ayarlar, hesap bağlama / silme)
-- **Ortam değişkeni:** `ALLOW_UNVERIFIED_AUTH_BONUS=1` artık hem "+10 Jeton bağlama ödülünü" hem **hesap bağlamayı** (`account:link`) açar. Üretimde (`NODE_ENV=production`) VARSAYILAN KAPALI: bağlama `auth_disabled` döner ve oyuncular misafir kalır. Google ID token / Apple identity token sunucuda doğrulanmadan bunu AÇMAYIN (kimliği bilen hesabı devralır).
+- **Ortam değişkeni:** `ALLOW_UNVERIFIED_AUTH_BONUS=1` hem "+10 Jeton bağlama ödülünü" hem **hesap bağlamayı** (`account:link`) açardı. Revizyon 40'tan beri üretimde (`NODE_ENV=production` / Render) **bayrak yok sayılır, her zaman KAPALI**: bağlama `auth_disabled` döner ve oyuncular misafir kalır. Google ID token / Apple identity token sunucuda doğrulanmadan bunu AÇMAYIN (kimliği bilen hesabı devralır).
 - **Veri biçimi:** `accounts.json` kayıtlarına iki alan eklendi: `link` ({provider, hash, label, at}; ham kimlik saklanmaz) ve `extraSecretHashes` (ek cihaz anahtarları). Eski kayıtlar yüklenirken tamamlanır; geriye dönük sorun yok. Geri dönüş (eski sürüme) güvenlidir: eski kod bu alanları yok sayar, ama çok cihazlı girişte eklenen anahtarlar eski sürümde geçersiz olur.
 - **Yeni socket olayları:** `account:link`, `account:logout`, `account:delete` (config.js `NET_EVENTS`). Sunucu ve istemci birlikte yayınlanmalı; eski istemci yeni sunucuda çalışır (yeni olayları kullanmaz) ama menüdeki Ayarlar / Giriş ekranı olmaz ve eski istemcinin menüdeki "Google / Apple ile Giriş" düğmesi bonus isterken `not_linked` yanıtı alır (bonus verilmez).
 - **Hesap silme ve yedekler:** silme `accounts.json` ve `accounts.json.bak` dosyalarını yeniden yazar. Barındırma sağlayıcınızın disk anlık görüntüleri / dış yedekleri bunu KAPSAMAZ: saklama süresini gizlilik metninde belirtin.
@@ -253,6 +253,21 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **Yeni dosyalar:** `server/clientHost.js` (dist yayınlama), `.gitignore`. **Değişen:** `server/server.js` (yalnızca `mountClient` çağrısı + açılış günlüğü), `js/systems/Network.js` (`VITE_SERVER_URL=same-origin`), `vite.config.js` (hata mesajı).
 - Yeni ortam değişkeni: `VITE_SERVER_URL=same-origin` (derleme), isteğe bağlı `VANTAGE_CLIENT_DIR` (dist yolu). `dist` yoksa sunucu eskisi gibi yalnızca API / socket sunucusu olarak çalışır.
 - Önbellek: `index.html` her seferinde doğrulanır, `assets/` içindeki karma adlı dosyalar 1 yıl önbelleğe alınır; yeni sürüm yayınlanınca oyuncular yenilemeyle günceli alır.
+
+## Revizyon 39 (Mobil UI/UX: dokunma hedefleri, baş parmak bölgesi, güvenli alan, İNŞA menüsü)
+- **Yalnızca istemci değişti** (`js/`); sunucu, ortam değişkeni, veri alanı veya socket olayı YOK. Render'da yeniden dağıtım yeterli (`js/` klasörünün TAMAMINI yükleyin; yeni dosya yok, `Layout.js`, `HUD.js`, `GameScene.js`, `Tutorial.js`, `VolumePanel.js`, `SettingRows.js` ve 10 sahne değişti).
+- Capacitor: `npm run build` sonrası `npx cap sync`. `index.html` içindeki `viewport-fit=cover` KALMALI; çentik payları buna bağlı.
+- Geri dönüş güvenli: eski sürümün js klasörüne dönmek yeterli.
+
+## Revizyon 40 (güvenlik sertleştirmesi: fail-closed ortam kapısı, test arayüzü üretimden çıkarıldı, zombi soket, ittifak snapshot)
+- **Yeni dosyalar:** `server/envGuard.js`, `js/utils/DevTools.js`, `js/utils/TestProviders.js`, `js/utils/TestProvidersStub.js`, `scripts/verifyBuild.mjs`. **Değişen:** `server/server.js`, `server/database.js`, `js/systems/{Combat,ClientWorld,Network,IAP,Auth}.js`, `js/utils/{Ads,TestUI}.js`, `js/scenes/MenuScene.js`, `js/config.js`, `vite.config.js`, `package.json` (`build` komutu). **Yeni socket olayı:** `net:ping` (ack). Sunucu ve istemci BİRLİKTE yayınlanmalı (`js/`, `server/`, `scripts/`, `vite.config.js`, `package.json` TAMAMI).
+- **Render'da yapılacak (bir kez):** (1) Environment'tan `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` silinmiş olsun (siz sildiniz); (2) `NODE_ENV=production` ve `VITE_SERVER_URL=same-origin` kalsın; (3) Build Command `npm install && npm run build` kalsın: `build` artık `vite build` sonrası `scripts/verifyBuild.mjs` çalıştırır ve paketin içinde sahte test penceresi kalıntısı bulursa derleme BAŞARISIZ olur (Render'da dağıtım durur; bu bilinçlidir). Yalnızca yerel deneme için `VANTAGE_SKIP_BUILD_VERIFY=1`; Render'da KULLANMAYIN.
+- **Üretim algılama:** `NODE_ENV=production` (büyük / küçük harf fark etmez) **veya** barındırma değişkenlerinden biri (`RENDER`, `RENDER_SERVICE_ID`, `RENDER_EXTERNAL_URL`, `RAILWAY_ENVIRONMENT`, `FLY_APP_NAME`, `DYNO`, `K_SERVICE`) **veya** `VANTAGE_FORCE_PRODUCTION=1`. Bunlardan biri varsa test satın alma, doğrulanmamış hesap bağlama ve bağlama ödülü kapalıdır. Logs'ta açılışta `[ortam] ÜRETİM ...` görünür; bayrak unutulmuşsa ayrıca `[GÜVENLİK] ALLOW_... üretimde YOK SAYILDI` uyarısı çıkar.
+- **Cüzdan alanı:** `account:state` / cüzdana `serverProduction` (bool) eklendi. İstemci bunu görünce (geliştirme istemcisi üretim sunucusuna bağlansa bile) sahte sağlayıcıları kullanmaz. Eski istemci alanı yok sayar.
+- **Ağ:** `net:ping` (olay başına 30 / dk, her zaman ack döner; sınır aşılsa bile `rate_limited` ack'i gelir, istemci bunu "canlı" sayar). Ön plana dönüşte istemci ping atar, 2 sn içinde ack ya da başka hiçbir sunucu paketi gelmezse soketi yeniler ve `session:resume` ile maça döner. Eski sunucuya (ping bilmeyen) karşı yeni istemci lobide / menüde her ön plana dönüşte bir kez yeniden bağlanabilir; maçta `world:stats` paketleri geldiği için bağlantı korunur. Sunucu ve istemciyi birlikte yayınlayın.
+- **`world:snapshot`:** yeniden bağlanma snapshot'ına `diplomacy` ({ allies, traitors, proposalsIn }) eklendi; yalnızca o oyuncuya gider (ittifaklar özel). Maç başı oda yayınında bu alan yoktur.
+- **Geri dönüş:** önceki sürüme dönmek güvenlidir (veri biçimi değişmedi); yalnızca `ALLOW_*` bayrakları geri dönülen eski sürümde yeniden etkili olur, o yüzden Render'da silinmiş kalmaları gerekir.
+
 __VANTAGE_EOF__
 
 cat > "TEST_REHBERI.md" << '__VANTAGE_EOF__'
@@ -284,7 +299,7 @@ Windows PowerShell'de env değişkeni için: `$env:LOBBY_COUNTDOWN_SECONDS=5; np
 Çok oyunculu test: aynı adresi **birden fazla sekmede** aç (her sekme ayrı oyuncu; gizli pencere ayrı hesap verir).
 
 Hesap/cüzdan verisi `server/data/accounts.json` içinde tutulur (`VANTAGE_DATA_DIR` ile değişir).
-Test satın alması yalnızca `NODE_ENV!=production` iken veya `ALLOW_TEST_PURCHASES=1` ile çalışır.
+Test satın alması yalnızca geliştirmede (üretim DEĞİLKEN) çalışır. Revizyon 40'tan beri üretimde (`NODE_ENV=production` ya da Render) `ALLOW_TEST_PURCHASES=1` verilse bile KAPALIDIR (yok sayılır).
 
 ## 2) Test sırasında kontrol edilecek kritik noktalar
 
@@ -667,7 +682,7 @@ Testler: `t19` (sıralama verisi, kalan süre ve saat olayları, HUD kutusu + ba
 
 **Bilinen riskler (canlıya çıkmadan kapatılacak, backend sağlamlaştırma turu)**
 - Reklam ödülü (Jeton / XP x2) istemci beyanına dayanıyor: günlük sınırla sınırlı ama sunucu tarafı reklam doğrulaması (SSV) yok.
-- Satın alma makbuzu doğrulaması yok (üretimde test satın alması kapalı; `ALLOW_TEST_PURCHASES=1` ile açılır). İşlem kimliği listesi son 50 ile sınırlı.
+- Satın alma makbuzu doğrulaması yok (üretimde test satın alması her zaman kapalı; Revizyon 40: `ALLOW_TEST_PURCHASES` üretimde yok sayılır). İşlem kimliği listesi son 50 ile sınırlı.
 - Hesaplar tek JSON dosyasında; her değişiklikte tüm dosya yazılır. Çok oyuncuda gerçek veritabanı gerekir. Hesap/IP başına hız sınırı yok (sadece bağlantı başına).
 - Günlük sıfırlama UTC'ye göre (Türkiye'de 03:00).
 - `t3` testinde ~%10 oranında rastgele harita yüzünden "5x5 silo yeri bulunamadı" / hedef karo hatası çıkabilir; oyun hatası değil, testin rastgele harita bağımlılığı (tekrar çalıştırın).
@@ -1432,7 +1447,7 @@ Revizyon 27'de ertelenen 5 madde + bomba revizyonu + tam denetim (Mağaza, Envan
 4. **Eski test (`s1/t12`) eski fiyat merdivenini (55/77/108K) bekliyordu;** yeni eğriye göre güncellendi (oyun hatası değil, test eskimesiydi).
 
 **Denetimde SORUN ÇIKMAYANLAR (testle doğrulandı)**
-- Jeton yalnızca `AccountStore.addTokens` defter satırından artar (statik tarama); üretimde (`ALLOW_TEST_PURCHASES` kapalı) IAP talebi `purchases_disabled` ile reddedilir; istemcinin gönderdiği miktar / toplam yok sayılır; aynı `txId` bir kez öder.
+- Jeton yalnızca `AccountStore.addTokens` defter satırından artar (statik tarama); üretimde (Revizyon 40: bayrak ne olursa olsun kapalı) IAP talebi `purchases_disabled` ile reddedilir; istemcinin gönderdiği miktar / toplam yok sayılır; aynı `txId` bir kez öder.
 - Kuşanma: sahip olunmayan bayrak / kozmetik kuşanılamaz; kuşan / çıkar Jetonu değiştirmez; her türün tek yuvası vardır, yanlış yuvaya ürün girmez; kazanma-kilitli ve lig-kilitli ürünler Jetonla alınamaz; işaret iki kez alınamaz.
 - Sunucu, iç içe yığınları doğru ele alır: yığma, `world:delta` paketli sayı, oda yedeği (diske yazılır, dosyada paketli değer var, geri yüklemede aynı yığın, gelir ve asker kapasitesi aynı), yıkım.
 - 18 ağ olayı x 20 bozuk / dev / `__proto__` yükü: hiçbiri işleyici korumasından kaçmadı, hata günlüğüne düşmedi, bakiye artmadı. Hız sınırları çalışıyor (`tutorial:skip` 6/dk, `account:hello` 10/dk, bağlantı seli kesilir).
@@ -1452,7 +1467,7 @@ Revizyon 27'de ertelenen 5 madde + bomba revizyonu + tam denetim (Mağaza, Envan
 - **Gerçek cihaz ve Render'da görülmedi.** Sığdırma ölçümü, gerçek Rajdhani / stencil yerine yakın **yedek yazı tipi genişlikleriyle** (Liberation Sans Narrow x1,04, DejaVu Sans Bold x0,95) hesaplandı; gerçek cihazda birkaç piksellik fark olabilir (sığdırma payı bunu emer). Telefonda ilk bakışta 568 / 640 px genişlikte Menü, Mağaza ve Envanter'e bak.
 - **Hesap çoğaltmayla bedava Jeton açığı kapatıldı:** eğitim artık Jeton vermediği için yeni hesap açarak Jeton kasılamaz (kalan ücretsiz Jeton yolları günlük giriş / reklam gibi küçük ve sınırlıdır; hesap bağlama bonusu üretimde kapalıdır).
 - **Eğitim odası yedeklenmez:** sunucu eğitim sırasında yeniden başlarsa oyuncu eğitimi baştan (ya da atlayarak) yapar; sayaç yine 2 denemeyle sınırlı.
-- **IAP makbuz doğrulaması YOK** (TODO). `NODE_ENV=production` iken satın alma kapalıdır; geliştirmede (`NODE_ENV` ayarsız) test satın alması **açıktır**, yani Codespaces'te bedava Jeton alınabilir. Render'da `NODE_ENV=production` olmalı, `ALLOW_TEST_PURCHASES` **kapalı** kalmalı.
+- **IAP makbuz doğrulaması YOK** (TODO). `NODE_ENV=production` iken satın alma kapalıdır; geliştirmede (`NODE_ENV` ayarsız) test satın alması **açıktır**, yani Codespaces'te bedava Jeton alınabilir. Render'da `NODE_ENV=production` olmalı; Revizyon 40'tan beri `ALLOW_TEST_PURCHASES` üretimde yok sayılır (yine de Render'dan silin).
 - **Ödüllü reklam doğrulaması (SSV) yok** (TODO); sunucu yalnızca 30 sn aralık + günlük sınır uygular.
 - **LOD eşikleri (0,75 / 1,4) ve çerçeve parlaklığı** masa başında seçildi; gerçek parmak hareketiyle ayar gerekebilir (tek yer: `GameScene.js` -> `LOD`).
 - **Çok büyük toprakta ÜSSÜM** tüm toprağı sığdırmaya çalışır ama zoom tabanı (0,9) yüzünden en uzak uçlar kadraj dışında kalabilir.
@@ -1701,6 +1716,46 @@ Yazılımsal Dayanıklılık Raporu'ndaki kritik maddeler koda işlendi. Oyun ku
 ## Revizyon 38 (Render tek servis dağıtımı)
 - Yeni testler: sunucu **`t74`** (clientHost: yol çözümü, dist yoksa bağlanmaz, önbellek başlıkları, çift bağlama reddi, dosya sistemi hatası, `/health` önce, joker yol yok), istemci **`t75`** (`resolveServerUrl`: same-origin, Capacitor, sondaki `/`, boş / geçersiz değer). Mutasyonlar yakalandı.
 - Elle deneme: Render'da dağıtım sonrası Logs'ta "İstemci yayında", `/health` ve `/` adreslerini açın; telefondan oyuna girin, menüde "Sunucu: bağlı" yazsın; Ayarlar'dan HESABI BAĞLA ve Mağaza test ödemesi (test bayrakları açıkken) çalışsın.
+
+## Revizyon 39 (Mobil UI/UX: dokunma hedefleri, baş parmak bölgesi, güvenli alan, İNŞA menüsü)
+
+### Otomatik testler
+- Toplam: sunucu **41 paket 2.807 kontrol** (değişmedi), istemci **49 dosya 4.268 kontrol**, hepsi geçti. Lint: 0 hata (11 eski uyarı; bu revizyonda eklenen uyarı yok).
+- Yeni **`t76`**: `classifyGesture` sınırları (12 px dokunmatik / 6 px fare / 400 ms / çimdik), `dockRowLayout` (11 genişlik x 4 çentik düzeni: aralık >= 8, kenar payı, yüzde >= 48, GERİ ÇEK >= 16), `applySafeViewport` (çentik, yön değişimi, kamerasız sahne), `hitPadFor`, 10 sahnenin kaynak denetimi.
+- **`t56`** baştan yazıldı: 7 ekran boyutu x 3 çentik x 11 HUD durumu (oyun, seçim, saldırı var, bomba / işaret / MENÜ / İNŞA menüsü, yer seçme, ayrıl penceresi, ittifak teklifi, sıralama açık): boyut >= 48, ana eylem >= 56, kesişme yok, aralık >= 8, tehlikeli düğmeler >= 16, baş parmak bölgesi, güvenli alan, panel çakışmaları, tehlike bayrakları.
+- **`t57`**: tap / pan eşikleri (dokunmatik 11 px tap, 13 px pan; fare 5 / 7 px), yer seçerken kaydırma ve çimdik hayaleti oynatmaz. **`t4` / `t44`** yer seçme akışı (İNŞA → kart → dokun → İNŞA ET / İPTAL), yığına ekleme, yetersiz altın; **`t54`** eğitim aşamaları; **`t19`** sıralama kutusu kapalı / açık; **`t62`** HESABI SİL ayrı satır + 24 px; **`t41`** SES / AYARLAR dokunma alanı; **`t5`** SES paneli ölçüleri.
+- Mutasyonlar (22, hepsi yakalandı): dokunma / fare eşiği, uzun basma, çimdik, `TOUCH.min`, bomba düğmesi aralığı, İNŞA menüsü başlığı, sütun boşluğu, tehlike bayrakları, yer seçme modu, `classifyGesture`, HESABI SİL mesafesi, SES / AYARLAR aralığı, SES paneli ölçüleri, eğitim kutusu gizleme, sıralama varsayılanı.
+
+### Elle deneme listesi (gerçek cihazda sizin tarafınızda)
+- [ ] **Alt çubuk:** sol baş parmakla yüzde düğmelerine, sağ baş parmakla BOMBA AT / İNŞA'ya eli kaydırmadan basabiliyor musunuz? Yanlış düğmeye basma oluyor mu? (Oluyorsa hangi ikili: not edin.)
+- [ ] **GERİ ÇEK** ortada, iki yanından 16 px uzakta: yanlışlıkla basılıyor mu?
+- [ ] **Harita alanı:** alt çubuk tek satır olduğu için harita daha geniş görünüyor mu? Yazılar okunuyor mu?
+- [ ] **İNŞA:** İNŞA düğmesi → büyük menü → kart → haritaya dokun → yeşil / kırmızı hayalet → İNŞA ET. 4 dokunuş yavaş mı? Hayalet parmakla rahat yer değiştiriyor mu? İPTAL çalışıyor mu? Yer seçerken haritayı kaydırınca hayalet yerinde kalıyor mu?
+- [ ] **Kaydırma / dokunma:** haritayı parmakla sürüklerken yanlışlıkla karo seçiliyor veya saldırı başlıyor mu? (12 px eşik çok mu, az mı: bildirin.)
+- [ ] **MENÜ:** sağ üstte tek düğme; içinde SES AYARLARI, DEVAM ET, OYUNDAN AYRIL (en altta, boşluklu) ve ayrıca onay penceresi.
+- [ ] **SES paneli:** kaydırıcılar parmakla rahat; SESİ KAPAT / TİTREŞİM düğmeleri büyük.
+- [ ] **SIRALAMA:** varsayılan kapalı ("#sıra %pay"); başlığa dokununca liste açılıyor; tercih hatırlanıyor.
+- [ ] **Çentikli telefon (iPhone / delikli Android) yatay:** HUD ve tüm menü ekranlarında yazı / düğme çentiğe veya yuvarlak köşeye girmiyor mu? Kenar şeritleri koyu mavi mi?
+- [ ] **Ayarlar > HESAP:** HESABI SİL, ÇIKIŞ YAP'tan ayrı ve aşağıda; basınca onay penceresi çıkıyor.
+- [ ] **Eğitim:** ilk maçta İNŞA düğmesine ok, sonra karta ok, sonra haritada parlayan halka; İNŞA ET'e basınca görev tamamlanıyor.
+
+## Revizyon 40 (Mağazasız güvenlik ve stabilite sertleştirmesi)
+
+### Otomatik testler
+- Toplam: sunucu **42 paket 2.879 kontrol**, istemci **50 dosya 4.371 kontrol**, hepsi geçti. Lint: 0 hata (11 eski uyarı; yenisi yok). Sunucu paketleri `VANTAGE_TUTORIAL=0 VANTAGE_PROTECT=0 VANTAGE_BUILD_SCALE=0` ile koşar.
+- Yeni sunucu **`t78`** (72): A) `envGuard` matrisi (NODE_ENV büyük / küçük harf, her barındırma değişkeni tek başına, `VANTAGE_FORCE_PRODUCTION`, `ALLOW_*` her yazılışta kilitli, uyarı metinleri); B) `AccountStore` üretim kilidi (opts ne olursa olsun bağlama / bağlama ödülü / `claim('iap')` kapalı, hiçbir ürün Jeton vermez, `serverProduction` cüzdanda, `process.env`'den otomatik algılama); C) sunucu entegrasyonu: üretim + iki bayrak açık, Render (NODE_ENV'siz) ve geliştirme sunucuları ayrı ayrı açılır (satın alma / bağlama / ödül sonuçları, açılış uyarıları, geliştirmede eski davranış korunur); D) `net:ping` (ack biçimleri, hız sınırı aşılsa da HER çağrıya ack, bozuk argümanlar); E) gerçek iki oyunculu maçta `world:snapshot`: maç başı yayında `diplomacy` yok, yeniden bağlanmada güncel ittifak + hain + gelen teklif, kopukken bozulan ittifak ve süresi dolan teklif "hayalet" olarak kalmaz, üçüncü kişi başkasının ittifakını görmez, süresi dolanlar listelenmez.
+- Yeni istemci **`t77`** (103): A) ayrı süreçlerde ÜRETİM koşulları (define=false + sahte DOM bombası; tarayıcıda tanım YOK; geliştirme sunucusu): IAP / Auth / Ads sağlayıcısız, `enabled=false`, varsayılan mod 'live', satın alma / giriş / reklam `not_configured`, TestUI işlevleri etkisiz ve DOM'a hiç dokunmaz; B) sunucu üretimdeyse (`wallet.serverProduction`) geliştirme istemcisinde de servisler kapanır ve hiçbir istek gitmez; C) `Network.probe()`: ack → canlı, 2 sn sessizlik → zombi (gerçekten ~2 sn bekler) → zorla yenileme, oturum / hesap alanları korunur, durum IDLE'a düşmez, yeni bağlantıda hello + `session:resume`, başka paket gelirse canlı, `rate_limited` ack'i de canlı, eşzamanlı çağrılar tek ping, kopuk soket yeniden bağlanır, kasıtlı çıkış zorla yenileme tetiklemez, yaşam döngüsü bağları (visibilitychange / online / pageshow, arka plana geçince ping YOK); D) `ClientWorld._applyDiplomacy` (hayalet ittifak / hain / teklif silinir, boş liste hepsini temizler, süresi dolan müttefik sayılmaz, bozuk girişler süzülür, alan yoksa dokunulmaz); E) Vite eklentisi (üretimde TestProviders → stub; geliştirmede dokunmaz; `--mode` karışımları kapalı), **gerçek esbuild paketlemesi** (üretim paketinde `vantage-testui-style`, `vantage-test-banner`, `vantage_test_identity_v1`, `vt-overlay` ve "TEST ÖDEMESİ / GİRİŞİ / REKLAMI / BANNER" metinleri YOK; geliştirme paketinde VAR), `verifyBuild` (temiz / kirli / boş / eksik dist, her işaret tek başına, CLI çıkış kodu, atlama değişkeni), `package.json` `build` komutu, dosya kuralları (`TestUI.js`'i yalnızca `TestProviders.js` içe aktarır).
+- Mutasyonlar (48 bozma: istemci 25, sunucu 23): hepsi yakalandı; 2 tanesi ilk turda kaçtı (verifyBuild işaret listesi, süresi dolmuş hain damgası) ve test eklendi; 3 bozma (`server.js` kapıları) `AccountStore`'un bağımsız ikinci kilidi yüzünden düşmüyor: bu bilinçli yedek katman.
+
+### Elle deneme listesi (sizin tarafınızda; Render ve telefon)
+- [ ] **Render Logs (açılış):** `[ortam] ÜRETİM: test satın alma KAPALI ...` satırı var mı? `[ortam] GELİŞTİRME` görüyorsanız `NODE_ENV=production` eksik. `ALLOW_...` değişkenlerini sildiniz: `[GÜVENLİK] ... YOK SAYILDI` satırı OLMAMALI (varsa değişken hâlâ tanımlı).
+- [ ] **Render Logs (derleme):** `[verifyBuild] TAMAM: N dosya tarandı, test arayüzü kalıntısı yok.` Yerine `BAŞARISIZ` görürseniz dağıtım durur; satırları bana gönderin.
+- [ ] **Canlı sitede sahte pencere yok:** Mağaza'da herhangi bir paket / teklif / Destekçi Paketi'ne dokunun: "Satın Al / İptal" penceresi ÇIKMAMALI, "Satın alma bu sürümde etkin değil." uyarısı çıkmalı. Ayarlar > HESABI BAĞLA ve Reklam İzle için aynı: sahte pencere yok, "etkin değil" uyarısı. Ana menüde sahte "TEST BANNER REKLAM" şeridi YOK.
+- [ ] **Bedava Jeton denemesi:** tarayıcı konsolundan ya da başka bir istemciyle `account:claim` (`kind:'iap'`) gönderen biri `purchases_disabled` almalı (Jeton artmaz). `account:link` isteği `auth_disabled` almalı.
+- [ ] **Geliştirme (Codespaces, `npm run dev:all`):** sahte ödeme / giriş / reklam pencereleri ESKİSİ GİBİ çıkıyor mu, Jeton yükleniyor mu? (Çıkmıyorsa sunucuyu `NODE_ENV` ve `RENDER` tanımsız başlattığınızdan emin olun.)
+- [ ] **Zombi soket (telefon, en önemli):** oyundayken uygulamayı 30-60 sn arka plana atın (ya da bir arama gelsin, ya da uçak modunu açıp kapatın), geri dönün: harita donmuş KALMAMALI; en geç ~2-3 sn içinde "yeniden bağlanıyor" görünüp maça dönmeli ve harita güncellenmeli. Menüde / lobide aynısını deneyin. Wi-Fi'dan mobil veriye geçerken de deneyin.
+- [ ] **İttifak desync:** iki cihazla maç: A ve B ittifak kurar; B'nin interneti kapatılır (uçak modu, 10 sn); bu sırada A ittifakı BOZAR (ya da B kapalıyken süre dolar); B interneti açar. B'de HAİN damgası / müttefik rozeti doğru mu, eski "İTTİFAK" etiketi KALMADI mı? Tersini de deneyin (B kopukken A teklif etsin, B dönünce teklif penceresi çıksın mı?).
+
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2171,6 +2226,8 @@ export const ADS = Object.freeze({
   xpBoostPerDay: 3,       // Günlük XP x2 reklamı sınırı
   xpBoostMultiplier: 2,   // Maç XP'si çarpanı
 });
+/** Ana menü banner reklamının yüksekliği (px); yerleşim bu kadar yer ayırır. Test banner'ı da gerçek ağ da aynı ölçüyü kullanır. */
+export const BANNER_HEIGHT = 50;
 
 // ---------------------------------------------------------------------
 // 5-b0) GÜN SINIRI: günlük giriş ödülü, reklam / XP x2 hakları, maç Jetonu ve Günün Teklifi
@@ -2723,6 +2780,7 @@ export const NET_EVENTS = Object.freeze({
   ACTION_RETREAT: 'action:retreat',    // { attackId }
   ACTION_BOMB: 'action:bomb',          // { bomb:'NAPALM'|..., tile, payWith:'gold'|'tokens' }
   SESSION_RESUME: 'session:resume',    // { roomId, resumeToken }  (resumeToken = sessionId)
+  NET_PING: 'net:ping',                // {} (ack -> { ok, t })  canlılık sorgusu: ön plana dönünce zombi soket tespiti (Revizyon 40)
 
   // --- Faz 6: Sunucu hesabı / cüzdan ---
   ACCOUNT_HELLO: 'account:hello',        // { accountId?, secret? }  -> account:state
@@ -4684,7 +4742,7 @@ cat > "js/scenes/GameScene.js" << '__VANTAGE_EOF__'
 //   - Fare: sürükle + tekerlek ile zoom (masaüstü test)
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TAP, tapSlopFor, classifyGesture } from '../ui/Layout.js';
 import {
   MAP_WIDTH,
   MAP_HEIGHT,
@@ -4728,10 +4786,9 @@ const WORLD_W = MAP_WIDTH * TILE;
 const WORLD_H = MAP_HEIGHT * TILE;
 const MAX_ZOOM = 6;
 const CAMERA_MARGIN = 80;               // harita kenarından taşabilecek pay (dünya px)
-const TAP_MAX_MS = 400;
-const TAP_MAX_MOVE = TOUCH.tapSlop;     // piksel: 10 px'den fazla kayan parmak KAYDIRMA sayılır, karo seçilmez
-const DOUBLE_TAP_MS = 450;              // çift dokunuş penceresi (ikinci dokunuş = eylem)
-const DOUBLE_TAP_DIST = 34;             // iki dokunuş arası en fazla mesafe (px)
+// Dokunuş / kaydırma ayrımı Layout.js'te (TAP, tapSlopFor, classifyGesture): dokunmatik 12 px, fare 6 px, 400 ms
+const DOUBLE_TAP_MS = TAP.doubleMs;     // çift dokunuş penceresi (ikinci dokunuş = eylem)
+const DOUBLE_TAP_DIST = TAP.doubleDist; // iki dokunuş arası en fazla mesafe (px)
 
 // Arazi renkleri (r,g,b)
 // Taktiksel Karanlık: arazi sönük/soğuk, oyuncu renkleri öne çıksın (bkz. ui/Theme.js)
@@ -4779,9 +4836,6 @@ export function lodFor(zoom, prev = -1) {
   return 0;
 }
 
-const DRAG_TOUCH_OFFSET = 56;           // parmak binayı örtmesin: hayalet parmağın üstünde durur
-const DRAG_EDGE_PAN = 56;               // ekran kenarına bu kadar yaklaşınca harita kayar (px)
-const DRAG_PAN_SPEED = 360;             // ekran px / sn
 const DRAG_REASONS = Object.freeze({
   out_of_bounds: 'Bina harita dışına taşıyor.',
   water: 'Bina suya taşıyor.',
@@ -4882,7 +4936,13 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Esc: AYRIL onay penceresi (masaüstü kolaylığı)
-    this._onEsc = () => { if (this.hud) this.hud.openLeave(); };
+    this._onEsc = () => {
+      const h = this.hud;
+      if (!h) return;
+      if (h.leaveOpen) h.closeLeave();
+      else if (h.menuOpen) h.closeMenu();
+      else h.openMenu();
+    };
     if (this.input.keyboard && this.input.keyboard.on) this.input.keyboard.on('keydown-ESC', this._onEsc);
 
     // Bağlan ve lobiye gir (Ranked / Casual)
@@ -5142,47 +5202,74 @@ export class GameScene extends Phaser.Scene {
   }
 
   // -------------------------------------------------------------------
-  // SÜRÜKLE & BIRAK İNŞAAT
-  //   HUD'daki bina kartına basılı tut -> haritaya sürükle (hayalet kaplama
-  //   alanı yeşil/kırmızı) -> bırak = sunucuya action:build.
-  //   Dokunmatikte hayalet parmağın biraz üstünde durur; kenara yaklaşınca
-  //   harita kayar. Menü / üst-alt çubuk üzerinde bırakmak iptal eder.
+  // YER SEÇME İNŞAATI (Revizyon 39)
+  //   HUD'daki İNŞA menüsünden bina seçilir; haritaya dokunarak yer seçilir; İNŞA ET ile onaylanır.
   // -------------------------------------------------------------------
-  beginBuildDrag(id, pointer) {
-    if (!BUILDINGS[id] || this.world.phase !== 'playing') return false;
+  /**
+   * YER SEÇME modu (Revizyon 39): İNŞA menüsünden bir bina seçilince başlar. Parmak sürüklenmez; haritaya dokunulan karo
+   * hayaletin yeri olur (gerekirse harita kaydırılır, tekrar dokunulur) ve HUD'daki İNŞA ET düğmesiyle onaylanır.
+   * Hayalet başlangıçta görünür harita alanının ortasındaki karodadır.
+   */
+  beginBuildPlace(id) {
+    if (!BUILDINGS[id] || this.world.phase !== 'playing' || this.world.eliminated) return false;
     this.cancelBombTargeting();
     this._select(null);
-    this.buildDrag = { id, pointerId: pointer.id, tile: null, root: -1, valid: false, stacked: false, count: 0, reason: null, overUi: false, sx: pointer.x, sy: pointer.y, touch: !!pointer.wasTouch };
-    this._updateBuildDrag(pointer);
+    this.buildDrag = { mode: 'place', id, pointerId: -1, tile: null, root: -1, valid: false, stacked: false, count: 0, reason: null, overUi: false, sx: 0, sy: 0, touch: true };
+    if (this.hud) this.hud.beginPlace(id);
+    const cam = this.cameras.main;
+    const top = this.hud && this.hud.mapTop ? this.hud.mapTop() : 54;
+    const bottom = this.hud && this.hud.mapBottom ? this.hud.mapBottom() : cam.height - 72;
+    this._placeAt(cam.width / 2, (top + bottom) / 2);
+    this._updateLod();
     return true;
   }
 
-  _updateBuildDrag(pointer) {
+  /** Haritada dokunulan ekran noktasını yer seçme hayaletinin karosu yapar. */
+  _placeAt(sx, sy) {
     const d = this.buildDrag;
-    if (!d) return;
-    d.sx = pointer.x;
-    d.sy = pointer.y;
-    d.touch = !!pointer.wasTouch;
-    d.overUi = this.hud ? this.hud.blocksMap(pointer.x, pointer.y) : false;
-    const tile = d.overUi ? null : this._screenToTile(pointer.x, pointer.y - (d.touch ? DRAG_TOUCH_OFFSET : 0));
+    if (!d || d.mode !== 'place') return;
+    d.sx = sx;
+    d.sy = sy;
+    this._evalBuild(d, this._screenToTile(sx, sy));
+    this._drawGhost();
+    if (this.hud) this.hud.updateBuildDrag(d);
+  }
+
+  /** İNŞA ET düğmesi: hayalet geçerliyse inşa isteği gider ve yer seçme biter. */
+  confirmBuildPlace() {
+    const d = this.buildDrag;
+    if (!d || d.mode !== 'place') return false;
+    if (d.tile === null || !d.valid) {
+      if (d.reason) this.world.emit('toast', { text: this._dragReasonText(d.reason), kind: 'warn' });
+      return false;
+    }
+    const tile = d.tile;
+    const id = d.id;
+    this.buildDrag = null;
+    this.ghostGfx.clear();
+    const sent = this.world.requestBuild(tile, id);
+    if (this.hud) this.hud.endBuildDrag(sent);
+    this._updateLod();
+    return sent;
+  }
+
+  /** Bir karo için hayalet durumunu hesaplar (sürükle-bırak ve yer seçme ortak). */
+  _evalBuild(d, tile) {
     d.tile = tile;
     d.root = -1;
     d.valid = false;
     d.stacked = false;
     d.count = 0;
     d.reason = null;
-    if (tile !== null) {
-      const chk = this.world.canBuildAt(tile, d.id);
-      d.root = chk.ok ? chk.root : this.world.map.footprintRoot(tile, d.id);
-      // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
-      d.stacked = !!(chk.ok && chk.stacked);
-      d.count = d.stacked ? chk.count + 1 : 0;
-      if (!chk.ok) d.reason = chk.reason;
-      else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
-      else d.valid = true;
-    }
-    this._drawGhost();
-    if (this.hud) this.hud.updateBuildDrag(d);
+    if (tile === null) return;
+    const chk = this.world.canBuildAt(tile, d.id);
+    d.root = chk.ok ? chk.root : this.world.map.footprintRoot(tile, d.id);
+    // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
+    d.stacked = !!(chk.ok && chk.stacked);
+    d.count = d.stacked ? chk.count + 1 : 0;
+    if (!chk.ok) d.reason = chk.reason;
+    else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
+    else d.valid = true;
   }
 
   _drawGhost() {
@@ -5227,48 +5314,16 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  _endBuildDrag(pointer) {
-    const d = this.buildDrag;
-    if (!d) return;
-    if (pointer) this._updateBuildDrag(pointer);
-    this.buildDrag = null;
-    this.ghostGfx.clear();
-
-    let sent = false;
-    if (d.tile !== null && d.valid) {
-      sent = this.world.requestBuild(d.tile, d.id);
-    } else if (d.tile !== null && d.reason) {
-      this.world.emit('toast', { text: this._dragReasonText(d.reason), kind: 'warn' });
-    }
-    if (this.hud) this.hud.endBuildDrag(sent);
-  }
-
   cancelBuildDrag() {
     if (!this.buildDrag) return;
     this.buildDrag = null;
     this.ghostGfx.clear();
     if (this.hud) this.hud.endBuildDrag(false);
+    this._updateLod();
   }
 
   _dragReasonText(reason) {
     return DRAG_REASONS[reason] || 'Buraya inşa edilemez.';
-  }
-
-  /** Sürüklerken ekran kenarına yaklaşınca haritayı kaydır. */
-  _dragEdgePan(delta) {
-    const d = this.buildDrag;
-    if (!d) return;
-    const cam = this.cameras.main;
-    const step = (DRAG_PAN_SPEED * delta) / 1000 / this.zoom;
-    let moved = false;
-    if (d.sx < DRAG_EDGE_PAN) { this.camCx -= step; moved = true; }
-    else if (d.sx > cam.width - DRAG_EDGE_PAN) { this.camCx += step; moved = true; }
-    if (d.sy > 52 && d.sy < 52 + DRAG_EDGE_PAN) { this.camCy -= step; moved = true; }
-    else if (d.sy > cam.height - DRAG_EDGE_PAN - 70 && d.sy < cam.height - 70) { this.camCy += step; moved = true; }
-    if (moved) {
-      this._applyCamera();
-      this._updateBuildDrag({ id: d.pointerId, x: d.sx, y: d.sy, wasTouch: d.touch });
-    }
   }
 
   /** Seçili karo çerçevesi Effects içinde (nabız animasyonuyla) çizilir. */
@@ -5983,6 +6038,7 @@ export class GameScene extends Phaser.Scene {
       sy: pointer.y,
       t: this.time.now,
       moved: false,
+      touch: !!pointer.wasTouch,    // dokunmatik 12 px, fare 6 px kayma toleransı (Layout.tapSlopFor)
     });
     this._glide = null; // elle kamera: otomatik kaydırma iptal
     if (this.world.eliminated && this.followLeader) {
@@ -5998,10 +6054,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   _onPointerMove(pointer) {
-    if (this.buildDrag && pointer.id === this.buildDrag.pointerId) {
-      this._updateBuildDrag(pointer);
-      return;
-    }
     const p = this._pointers.get(pointer.id);
     if (!p) return;
 
@@ -6010,7 +6062,7 @@ export class GameScene extends Phaser.Scene {
     p.x = pointer.x;
     p.y = pointer.y;
 
-    if (!p.moved && Math.hypot(pointer.x - p.sx, pointer.y - p.sy) > TAP_MAX_MOVE) {
+    if (!p.moved && Math.hypot(pointer.x - p.sx, pointer.y - p.sy) > tapSlopFor(p.touch)) {
       p.moved = true;
       // Eşik aşılınca birikmiş hareketi uygula (kamera sıçramasın)
       dx = pointer.x - p.sx;
@@ -6029,19 +6081,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   _onPointerUp(pointer) {
-    if (this.buildDrag && pointer.id === this.buildDrag.pointerId) {
-      this._endBuildDrag(pointer);
-      return;
-    }
     const p = this._pointers.get(pointer.id);
     if (!p) return;
     this._pointers.delete(pointer.id);
 
+    // Dokunuş mu kaydırma mı: tek saf işlev (Layout.classifyGesture); çimdik / kaydırma / uzun basma seçim yapmaz
     const isTap =
-      !p.moved &&
       !this._tapCancelled &&
       this._pointers.size === 0 &&
-      this.time.now - p.t < TAP_MAX_MS;
+      classifyGesture({
+        dist: Math.hypot(pointer.x - p.sx, pointer.y - p.sy),
+        ms: this.time.now - p.t,
+        touch: p.touch,
+        moved: p.moved,
+      }) === 'tap';
 
     if (this._pointers.size < 2) this._pinch = null;
     // Pinch bittikten sonra kalan parmak yanlışlıkla karo seçmesin
@@ -6077,6 +6130,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   _tapAt(sx, sy) {
+    // Yer seçme: dokunulan nokta hayaletin yeri olur (başka hiçbir dokunuş eylemi çalışmaz)
+    if (this.buildDrag && this.buildDrag.mode === 'place') {
+      this._placeAt(sx, sy);
+      return;
+    }
     const tile = this._screenToTile(sx, sy);
     const map = this.world.map;
     if (this.bombTargeting) {
@@ -6589,7 +6647,6 @@ export class GameScene extends Phaser.Scene {
       if (this.world.map.pruneRuins(this.world.gameNow()) > 0) this._ruinsDirty = true;
     }
     if (this._ruinsDirty && this._shownLod >= 1) this._drawRuins();
-    if (this.buildDrag) this._dragEdgePan(delta);
     if (this._homePulse || (this.homeGfx && this._homeDrawn)) { this._drawHomePulse(delta); this._homeDrawn = !!this._homePulse; }
     if (this.mapRenderer) this.mapRenderer.update(time);
     if (this.settings) this.settings.frame(time, delta);
@@ -6673,14 +6730,13 @@ cat > "js/scenes/MenuScene.js" << '__VANTAGE_EOF__'
 //   - Ses aç/kapa butonu
 // =====================================================================
 import Phaser from 'phaser';
-import { LOBBY, RANKED, STORE_CONFIG } from '../config.js';
+import { LOBBY, RANKED, STORE_CONFIG, BANNER_HEIGHT } from '../config.js';
 import { validateName, nameReasonText } from '../data/names.js';
 import { GameMap, MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { NET_STATUS } from '../systems/Emitter.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { APP_VERSION } from '../data/legal.js';
 import { getFlag, drawFlag } from '../data/flags.js';
-import { BANNER_HEIGHT } from '../utils/TestUI.js';
 import { COLORS, text, title, rect, panel, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
 import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
 import { drawFlameFrame } from '../ui/Neon.js';
@@ -6692,6 +6748,7 @@ import { VolumePanel } from '../ui/VolumePanel.js';
 import { SECTIONS } from '../ui/HeaderBar.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo, openShutters } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const MENU_MAP_KEY = 'vantage-menu-map';
 
@@ -6709,8 +6766,7 @@ export class MenuScene extends Phaser.Scene {
     this.auth = this.registry.get('auth');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this._unsubs = [];
     this._busy = false;
 
@@ -6905,11 +6961,11 @@ export class MenuScene extends Phaser.Scene {
   _buildMisc() {
     this.connText = text(this, 12, 10, '', 11, THEME_CSS.textDim, true, 20);
     // SES düğmesi Müzik / Efekt kaydırıcılarının olduğu paneli açar (kapat/aç panelin içinde)
-    this.soundBtn = button(this, 'SES', 44, 30, () => this.volPanel && this.volPanel.toggle(), {
+    this.soundBtn = button(this, 'SES', 56, 44, () => this.volPanel && this.volPanel.toggle(), {
       size: 11, depth: 20, audio: this.audio,
     });
     // AYARLAR: dişli simgesi (vektör) -> SettingsScene
-    this.settingsBtn = button(this, '', 40, 30, () => this._openSettings(), {
+    this.settingsBtn = button(this, '', 48, 44, () => this._openSettings(), {
       size: 11, depth: 20, audio: this.audio, icon: 'gear', iconSize: 20,
     });
     this.volPanel = this.audio ? new VolumePanel(this, this.audio, { depth: 90 }) : null;
@@ -7054,16 +7110,24 @@ export class MenuScene extends Phaser.Scene {
       this.leaderBtn.setPos(bx, y);
     }
 
-    this.settingsBtn.setPos(W - 50, 8);
-    if (this.settingsBtn.icon) this.settingsBtn.icon.setPosition(W - 50 + this.settingsBtn.w / 2, 8 + this.settingsBtn.h / 2); // etiketsiz: ikon tam ortada
-    this.soundBtn.setPos(W - 100, 8);
-    if (this.volPanel) this.volPanel.placeTopRight(W - 8, 44, W, H);
+    // SES + AYARLAR: 44 px yüksek, aralarında 8 px; dokunma alanları 48x48'e tamamlanır ve kesişmez
+    const gx = W - 8 - this.settingsBtn.w;
+    this.settingsBtn.setPos(gx, 6);
+    if (this.settingsBtn.icon) this.settingsBtn.icon.setPosition(gx + this.settingsBtn.w / 2, 6 + this.settingsBtn.h / 2); // etiketsiz: ikon tam ortada
+    this.soundBtn.setPos(gx - 8 - this.soundBtn.w, 6);
+    if (this.volPanel) this.volPanel.placeTopRight(W - 8, 6 + 44 + 4, W, H);
     this.version.setPosition(W - 10, bottom - 4);
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._layout();
     this._refresh();
   }
@@ -7364,7 +7428,7 @@ cat > "js/scenes/StoreScene.js" << '__VANTAGE_EOF__'
 //   altlarından kayar. Dokunuş eşleştirmesi elle yapılır.
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED } from '../config.js';
 import { getFlagsByType, drawFlag, getFlag, RARITY } from '../data/flags.js';
 import {
@@ -7472,8 +7536,7 @@ export class StoreScene extends Phaser.Scene {
     this.ads = this.registry.get('ads');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     // Mağazaya girince önce vitrin (Günün Teklifi); menüdeki Jeton düğmesi / isim değişikliği 'tokens' sekmesini ister
     this.tab = this._initTab || 'featured';
     this._lastSub = {};
@@ -9613,9 +9676,15 @@ export class StoreScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // YENİDEN BOYUTLANDIRMA / KARE GÜNCELLEMESİ
   // -------------------------------------------------------------------
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._hideBusy();
     this._layoutAll();
   }
@@ -10056,9 +10125,12 @@ cat > "js/systems/Auth.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import { STORE_CONFIG, NET_EVENTS } from '../config.js';
 import { Emitter } from './Emitter.js';
-import { testDialog } from '../utils/TestUI.js';
+import { DEV_TOOLS } from '../utils/DevTools.js';
+import { createTestAuthProvider } from '../utils/TestProviders.js';
 
+/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek sağlayıcı bağlanana kadar "beklemede"). */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_AUTH_MODE) return env.VITE_AUTH_MODE;
@@ -10067,7 +10139,6 @@ function resolveMode() {
 }
 
 export const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
-const TEST_ID_KEY = 'vantage_test_identity_v1';
 
 /**
  * Tek "Hesabı Bağla" düğmesinin kullanacağı sağlayıcı. Şimdilik iOS'ta Apple, diğerlerinde Google
@@ -10079,36 +10150,6 @@ export function defaultProvider() {
     if (cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'ios') return 'apple';
   } catch (_) { /* yoksay */ }
   return 'google';
-}
-
-/** Bu cihaza özgü kalıcı test kimliği: çıkış yapıp tekrar bağlanan oyuncu AYNI hesaba döner. */
-function testIdentity() {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(TEST_ID_KEY);
-      if (saved && /^[a-z0-9]{8,24}$/.test(saved)) return saved;
-      const fresh = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
-      localStorage.setItem(TEST_ID_KEY, fresh);
-      return fresh;
-    }
-  } catch (_) { /* yoksay */ }
-  return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
-}
-
-class TestAuthProvider {
-  async signIn(kind) {
-    const label = PROVIDER_LABEL[kind] || kind;
-    const choice = await testDialog({
-      title: `TEST GİRİŞİ (${label})`,
-      body: `Gerçek ${label} hesabı kullanılmaz.\nBu cihaza özgü test kullanıcısı ile devam edilsin mi?`,
-      buttons: [{ label: 'Devam Et', primary: true }, { label: 'İptal' }],
-    });
-    if (choice !== 0) return { ok: false, reason: 'cancelled' };
-    await new Promise((r) => setTimeout(r, 500));
-    return { ok: true, id: `test_${kind}_${testIdentity()}`, displayName: `Test ${label} Kullanıcısı` };
-  }
-
-  async signOut() { return { ok: true }; }
 }
 
 /** Giriş / çıkış / silme hatalarının oyuncuya gösterilecek metinleri. */
@@ -10141,11 +10182,16 @@ export class AuthService extends Emitter {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestAuthProvider() : null; // gerçek sağlayıcı Faz 5
+    // Gerçek Google / Apple girişi mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestAuthProvider() : null;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /** Giriş kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   get network() { return this.world.network; }
 
@@ -10285,6 +10331,7 @@ cat > "js/systems/ClientWorld.js" << '__VANTAGE_EOF__'
 //   'combat' (event)           her savaş / diplomasi olayı
 //   'naval' (event)            gemi animasyonu için deniz çıkarması başladı
 //   'proposal'                 gelen ittifak teklifi
+//   'diplomacy'                yeniden bağlanma snapshot'ı ittifak / hain / teklif listesini baştan kurdu (Revizyon 40)
 //   'suddenDeath'              Ani Ölüm başladı (sayaç YOK)
 //   'matchEnd' ({winnerId, youWon, reason})
 //   'connection' (status)      ağ durumu
@@ -10458,6 +10505,7 @@ const DEFAULT_PROFILE = Object.freeze({
   auth: { provider: 'guest', id: null, displayName: null },
   authBonusClaimed: false,
   authBonusAvailable: true,  // sunucu bildirir: kapalıysa menüde "+10 JETON" vaadi gizlenir
+  serverProduction: false,   // sunucu ÜRETİM modunda mı? (true ise sahte test ödeme / giriş / reklam sağlayıcıları kullanılmaz)
   processedTx: [],           // işlenmiş işlem ID'leri (çift ödül önleme)
   lp: 0,                     // Ranked Lig Puanı (sunucu cüzdanından)
   peakLp: 0,
@@ -10658,6 +10706,7 @@ export class ClientWorld extends Emitter {
       authBonusClaimed: w.authBonusClaimed,
       authBonusAvailable: w.authBonusAvailable !== false,
       linkEnabled: w.linkEnabled !== false,
+      serverProduction: w.serverProduction === true,
       // Sunucu hangi hesabın bağlı olduğunu bilir: misafir mi, Google / Apple mı (alan yoksa mevcut değer korunur)
       ...('link' in w
         ? { auth: w.link && typeof w.link === 'object' && w.link.provider
@@ -11315,11 +11364,29 @@ export class ClientWorld extends Emitter {
     if (p.tribes) this._registerTribes(p.tribes);
     this._setServerTime(p.t);
     this._borderCache.at = -Infinity;
+    this._applyDiplomacy(p.diplomacy);
 
     if (this.phase !== 'playing') this._setPhase('playing');
     this._checkSelfElimination();
     this.emit('snapshot');
     this.emit('stats');
+  }
+
+  /**
+   * Yeniden bağlanma snapshot'ındaki diplomasi durumunu (müttefikler, hainler, gelen teklifler) AYNEN kurar (Revizyon 40).
+   * Kopma sırasında kurulan / bozulan / süresi dolan ittifaklar için gelen olaylar kaçırılmış olabilir; eski "hayalet"
+   * ittifaklar silinir, sunucudaki güncel liste yazılır. Alan yoksa (maç başı yayını) mevcut durum korunur.
+   */
+  _applyDiplomacy(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return;
+    const pair = (x) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] > 0 && Number.isFinite(x[1]);
+    this.allies.clear();
+    for (const a of Array.isArray(d.allies) ? d.allies : []) if (pair(a)) this.allies.set(a[0], a[1]);
+    this.traitors.clear();
+    for (const t of Array.isArray(d.traitors) ? d.traitors : []) if (pair(t)) this.traitors.set(t[0], t[1]);
+    this.proposalsIn = (Array.isArray(d.proposalsIn) ? d.proposalsIn : []).filter((o) => Number.isInteger(o) && o > 0);
+    this.emit('proposal', this.proposalsIn[0]); // teklif penceresini yenile (liste boşsa kapanır)
+    this.emit('diplomacy');
   }
 
   _onDelta(p) {
@@ -12535,6 +12602,27 @@ export class Diplomacy {
       else if (b === ownerId) out.push(a);
     }
     return out;
+  }
+
+  /**
+   * Yeniden bağlanan oyuncunun diplomasi görünümü (world:snapshot ekidir; Revizyon 40).
+   * allies: [[diğer sahip, bitiş ms]] yalnızca BU oyuncunun süren ittifakları
+   * traitors: [[sahip, bitiş ms]] süren [HAİN] damgaları (ihanet olayı herkese açıktır)
+   * proposalsIn: bu oyuncuya süren gelen teklifleri gönderenler
+   */
+  snapshotFor(ownerId) {
+    const allies = [];
+    for (const [key, exp] of this.alliances) {
+      if (exp <= this.time) continue;
+      const [a, b] = key.split(':').map(Number);
+      if (a === ownerId) allies.push([b, exp]);
+      else if (b === ownerId) allies.push([a, exp]);
+    }
+    const traitors = [];
+    for (let o = 1; o < this.traitorUntil.length; o++) {
+      if (this.traitorUntil[o] > this.time) traitors.push([o, this.traitorUntil[o]]);
+    }
+    return { allies, traitors, proposalsIn: this.getIncomingProposals(ownerId) };
   }
 
   getIncomingProposals(ownerId) {
@@ -13862,34 +13950,20 @@ import { IAP, STORE_CONFIG, calcIapTokens, iapValuePercent } from '../config.js'
 import { SEASON_PREMIUM } from '../data/season.js';
 import { isOfferProduct, offerProduct } from '../data/offers.js';
 import { Emitter } from './Emitter.js';
-import { testDialog } from '../utils/TestUI.js';
+import { DEV_TOOLS } from '../utils/DevTools.js';
+import { createTestIapProvider } from '../utils/TestProviders.js';
 
+/**
+ * Servis modu. ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_IAP_MODE=test bile olsa 'test' SEÇİLMEZ: 'live' döner
+ * (gerçek sağlayıcı henüz bağlı değil => servis "beklemede", satın alma düğmeleri "bu sürümde etkin değil" der).
+ */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_IAP_MODE) return env.VITE_IAP_MODE;
   } catch (_) { /* Vite dışı ortam */ }
   return 'test';
-}
-
-class TestIAPProvider {
-  constructor(world) { this.world = world; }
-
-  async purchase({ productId, priceUSD, title }) {
-    const choice = await testDialog({
-      title: 'TEST ÖDEMESİ',
-      body: `${title}\n$${priceUSD.toFixed(2)}\n(Gerçek ücret alınmaz)`,
-      buttons: [{ label: 'Satın Al', primary: true }, { label: 'İptal' }],
-    });
-    if (choice !== 0) return { ok: false, reason: 'cancelled' };
-    await new Promise((r) => setTimeout(r, 700)); // ödeme işleniyor simülasyonu
-    const rand = Math.random().toString(36).slice(2, 10);
-    return { ok: true, transactionId: `test_${productId}_${Date.now()}_${rand}` };
-  }
-
-  async restore() {
-    return { ok: true, productIds: this.world.profile.adsRemoved ? [STORE_CONFIG.removeAds.id] : [] };
-  }
 }
 
 export const IAP_REASON_TEXT = Object.freeze({
@@ -13929,11 +14003,19 @@ export class IAPService extends Emitter {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestIAPProvider(world) : null; // gerçek sağlayıcı Faz 5
+    // Gerçek sağlayıcı (Google Play / App Store) mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestIapProvider(world) : null;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /**
+   * Satın alma kullanılabilir mi? Test sağlayıcısı, SUNUCU üretim modundaysa (cüzdan: serverProduction) kullanılmaz:
+   * geliştirme istemcisi üretim sunucusuna bağlansa bile sahte ödeme penceresi açılmaz.
+   */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   hasRemoveAds() { return !!this.world.profile.adsRemoved; }
 
@@ -15149,6 +15231,10 @@ export { NET_STATUS };
 
 const RESUME_TIMEOUT_MS = 6000;
 const OFFLINE_AFTER_MS = 15000;
+/** Ön plana dönüşte canlılık sorgusu (zombi soket): bu sürede hiçbir cevap / paket gelmezse soket zorla yenilenir. */
+export const PING_TIMEOUT_MS = 2000;
+/** Art arda ön plan olayları (visibilitychange + appStateChange + online) tek sorguya birleşir; bu süre içinde "canlı" sonucu yeniden kullanılır. */
+export const PROBE_REUSE_MS = 1500;
 
 const FORWARDED_EVENTS = [
   NET_EVENTS.LOBBY_JOINED,
@@ -15255,6 +15341,10 @@ export class Network extends Emitter {
     this._resumeTimer = null;
     this._offlineTimer = null;
     this._lifecycleBound = false;
+    this._probing = null;        // süren canlılık sorgusu (Promise) — tek seferde bir tane
+    this._lastAliveAt = -Infinity; // son "canlı" kanıtı (ack ya da herhangi bir sunucu paketi), ms
+    this._lastRxAt = -Infinity;  // sunucudan gelen son paket zamanı (ms)
+    this._forcedReconnect = false; // zombi soket yüzünden bilerek yenileniyoruz (disconnect 'io client disconnect' ama niyetli DEĞİL)
   }
 
   // -------------------------------------------------------------------
@@ -15300,6 +15390,9 @@ export class Network extends Emitter {
   }
 
   _bind(socket) {
+    // Sunucudan gelen HER paket (olay, ack, Socket.io ping'i) bağlantının canlı olduğunun kanıtıdır
+    if (typeof socket.onAny === 'function') socket.onAny(() => { this._lastRxAt = Date.now(); });
+    if (socket.io && typeof socket.io.on === 'function') socket.io.on('ping', () => { this._lastRxAt = Date.now(); });
     socket.on('connect', () => this._onConnect());
     socket.on('disconnect', (reason) => this._onDisconnect(reason));
     socket.on('connect_error', (err) => {
@@ -15377,6 +15470,15 @@ export class Network extends Emitter {
   _onDisconnect(reason) {
     this.lastDrop = String(reason || '');
     if (reason === 'io client disconnect') {
+      if (this._forcedReconnect) {
+        // Zombi soket yenilemesi: niyetli bir çıkış DEĞİL, ağ kopması gibi davran (oyun / lobi oturumu korunur, yeniden bağlanınca resume)
+        this._forcedReconnect = false;
+        this.lastDrop = 'ping zaman aşımı (soket yenilendi)';
+        this._setStatus(NET_STATUS.RECONNECTING);
+        this._armOfflineTimer();
+        this.emit('disconnected', 'ping timeout');
+        return;
+      }
       this._setStatus(NET_STATUS.IDLE);
       return;
     }
@@ -15565,16 +15667,18 @@ export class Network extends Emitter {
     if (this._lifecycleBound) return;
     this._lifecycleBound = true;
 
-    const nudge = () => {
-      if (this.socket && !this.socket.connected) this.socket.connect();
-    };
+    // Önce soket kopuksa yeniden bağlanmayı dene; "bağlı" görünüyorsa GERÇEKTEN canlı mı diye sunucuya ping at (zombi soket).
+    const nudge = () => { this.probe(); };
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) nudge();
       });
     }
-    if (typeof window !== 'undefined') window.addEventListener('online', nudge);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', nudge);
+      window.addEventListener('pageshow', nudge); // tarayıcı sayfayı önbellekten geri getirince
+    }
 
     try {
       const { App } = await import('@capacitor/app');
@@ -15584,6 +15688,69 @@ export class Network extends Emitter {
     } catch (_) {
       // Tarayıcıda Capacitor yok; sorun değil.
     }
+  }
+
+  /**
+   * CANLILIK SORGUSU (Revizyon 40, zombi soket): telefon arka plandan dönünce işletim sistemi bağlantıyı sessizce
+   * öldürmüş olabilir; soket "bağlı" görünür ama paket gitmez / gelmez (donmuş harita). Bu işlev:
+   *   - soket yoksa hiçbir şey yapmaz ('none');
+   *   - soket kopuksa yeniden bağlanmayı başlatır ('reconnecting');
+   *   - bağlı görünüyorsa sunucuya 'net:ping' (ack) yollar; PING_TIMEOUT_MS (2 sn) içinde ack GELMEZ ve başka hiçbir
+   *     sunucu paketi de gelmezse soketi ZORLA yeniler ('dead'); oyun / lobi oturumu resume ile sürer;
+   *   - cevap ya da herhangi bir sunucu paketi gelirse 'alive'.
+   * Aynı anda tek sorgu çalışır; art arda çağrılar birleşir, yakın zamanda "canlı" çıkmışsa yeniden sormaz.
+   * @returns {Promise<'none'|'reconnecting'|'alive'|'dead'>}
+   */
+  probe() {
+    const s = this.socket;
+    if (!s) return Promise.resolve('none');
+    if (!s.connected) {
+      s.connect();
+      return Promise.resolve('reconnecting');
+    }
+    if (this._probing) return this._probing;
+    const now = Date.now();
+    if (now - this._lastAliveAt < PROBE_REUSE_MS) return Promise.resolve('alive');
+
+    const startedAt = now;
+    this._probing = new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this._probing = null;
+        if (result === 'alive') this._lastAliveAt = Date.now();
+        resolve(result);
+      };
+      timer = setTimeout(() => {
+        // Sorgu süresince başka bir sunucu paketi geldiyse (ör. world:stats) bağlantı canlıdır (eski sunucu ping bilmese de)
+        if (this._lastRxAt >= startedAt) { finish('alive'); return; }
+        if (this.socket !== s) { finish('none'); return; } // bu arada soket değişti / kapatıldı
+        finish('dead');
+        this._forceReconnect(s);
+      }, PING_TIMEOUT_MS);
+      try {
+        s.emit(NET_EVENTS.NET_PING, { t: startedAt }, () => finish('alive'));
+      } catch (_) {
+        finish('dead');
+        this._forceReconnect(s);
+      }
+    });
+    return this._probing;
+  }
+
+  /** Zombi soketi bırak ve YENİ bir taşıma ile bağlan (Socket.io yeniden bağlanma + resume akışı devralır). */
+  _forceReconnect(socket) {
+    if (!socket || this.socket !== socket) return;
+    this._forcedReconnect = true; // _onDisconnect bunu niyetli çıkış sanmasın
+    try {
+      socket.disconnect(); // eski (ölü) taşımayı senkron bırakır: 'disconnect' olayı hemen gelir
+    } finally {
+      this._forcedReconnect = false;
+    }
+    socket.connect(); // yeni taşıma; 'connect' -> _onConnect -> hello + session:resume
   }
 
   // -------------------------------------------------------------------
@@ -17306,10 +17473,12 @@ cat > "js/ui/HUD.js" << '__VANTAGE_EOF__'
 //
 //   TASARIM: "Savaş Odası" - mat, opak, keskin köşeli metal plakalar (js/ui/Plates.js, js/ui/Theme.js)
 //
-//   - Üst çubuk: Seviye/Rütbe, Asker, Altın, Jeton, Fetih yüzdesi, SES / MÜZ / AYRIL
+//   - Üst çubuk (Revizyon 39: yalnızca BİLGİ + tek MENÜ düğmesi): Rütbe, Asker, Altın, Jeton, Fetih yüzdesi
+//   - MENÜ: SES AYARLARI, DEVAM ET ve (araya 24 px boşluk koyulmuş) OYUNDAN AYRIL
 //   - Seçili karo paneli: Saldır / Deniz Çıkarması / İttifak / İnşa
-//   - Saldırı yüzdesi butonları: %10 %25 %35 %50 %75
-//   - Bina kurma menüsü (6 ikonlu kart, sürükle-bırak)
+//   - BAŞPARMAK ÇUBUĞU (tek satır, alt köşeler): sol köşe saldırı yüzdeleri %10..%75, sağ köşe BOMBA AT + İNŞA,
+//     ortada (iki yanından 16 px boşlukla) GERİ ÇEK. İŞARET düğmesi sağ kenarda başparmak hizasında yüzer.
+//   - İNŞA: ortada büyük 3x2 bina menüsü; bina seçilince haritada yer seçilir, İNŞA ET / İPTAL ile onaylanır
 //   - AYRIL onay penceresi (maçtan temiz çıkış)
 //   - Lobi (Ranked/Casual), maç sonu (sıralama + LP), ittifak teklifi, toast
 //   - Mareşal isimleri alevli çerçeveyle gösterilir (lobi listesi)
@@ -17366,8 +17535,8 @@ const TOAST_COLORS = Object.freeze({
   warn: THEME_CSS.redSoft,
 });
 
-const DOCK_BASE = 128; // alt şerit: 4 + 56 (bina kartları) + 8 + 56 (yüzde / geri çek / işaret / bomba) + 4
-let DOCK_H = DOCK_BASE; // = DOCK_BASE + alt güvenli boşluk (her layout'ta güncellenir)
+const DOCK_PAD = 8; // başparmak çubuğunun üst boşluğu (Revizyon 39: tek satır 8 + 56 + alt pay = 72 px; eskiden 128 px)
+let DOCK_H = DOCK_PAD + TOUCH.bar + TOUCH.edgePad; // alt güvenli boşluk eklenerek her layout'ta güncellenir
 const LB_W = 400;
 const LB_H = 300;
 const LB_ROWS = 5;
@@ -17381,6 +17550,10 @@ const EL_H = 188;
 let RK_W = 150; // canlı sıralama kutusu (dar ekranda layout()'ta daralır)
 const RK_ROWS = 6; // ilk 5 + (ilk 5 dışındaysam) ben
 const RK_ROW_H = 17;
+const RK_HEAD = 34; // katlanmış kutunun yüksekliği (saat + sıram); açılınca satırlar eklenir
+let rkCollapsedMemo = null; // oyuncunun son seçimi (null = ekran boyuna göre varsayılan)
+const MN_W = 300; // MENÜ penceresi
+const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar uzakta (en az TOUCH.danger)
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
@@ -17388,26 +17561,33 @@ const BOMB_IDS = Object.keys(BOMBS);
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
 const SEL_BTN_W = 160; // kartın yanındaki eylem düğmeleri
-const SEL_BTN_H = 44;
-const SEL_BTN_STEP = 48;
+const SEL_BTN_H = 48; // dokunma alanı en az 48 (Material); düğmeler arası 8 px
+const SEL_BTN_STEP = SEL_BTN_H + TOUCH.gap;
 
-// Alt şeritteki bina kartları (hepsi açıkta, yan yana)
-const STRIP_H = 56; // alt şerit bina kartı yüksekliği (dokunma: en az 56)
+// İNŞA menüsü (ortada, 3 sütun x 2 satır bina kartı)
+const BM_COLS = 3;
+const BM_GAP = TOUCH.gap;
+const BM_HEAD = 60;   // sağ üstte 48x48 kapat düğmesi + altındaki kartlarla >= 8 px boşluk
+const BM_PAD = 12;
+let BM_CARD_W = 150;
+let BM_CARD_H = 80;
+let BM_W = 0;
+let BM_H = 0;
 const BB_COL_W = 92;   // bomba menüsü: her bomba bir SÜTUN (ikon + ad + ALTIN düğmesi + JETON düğmesi alt alta)
-const BB_COL_GAP = 6;
+const BB_COL_GAP = 8;
 const BB_PAD = 6;
-const BB_HEAD = 34;   // başlık yüksekliği
+const BB_HEAD = 56;   // başlık yüksekliği (sağ üstte 48x48 kapat düğmesi sığar)
 const BB_TOP = 32;    // sütun içinde ikon / ad satırı yüksekliği
-let BB_BTN_H = 40;    // dar ekranda layout()'ta azalır (en az 32); dokunma alanı yine 44'e tamamlanır
-let BB_BTN_GAP = 4;   // ALTIN ile JETON arası: düğme küçüldükçe açılır (44 px'lik dokunma alanları kesişmesin)
+let BB_BTN_H = 48;    // dokunma hedefi sabit 48 (azaltılmaz)
+let BB_BTN_GAP = 8;   // ALTIN ile JETON arası >= 8 px
 const BB_W = BOMB_IDS.length * BB_COL_W + (BOMB_IDS.length - 1) * BB_COL_GAP + 2 * BB_PAD + 4;
 let BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
 // Askeri İşaret seçici (5 sütun x 2 satır; 640x360'ta panel alt şeridin üstünde kalır)
 const EM_COLS = 5;
-let EM_CELL_H = 56;      // dar ekranda layout()'ta azalır (en az 46)
+let EM_CELL_H = 56;      // dar ekranda layout()'ta azalır (en az 48: dokunma hedefi)
 const EM_CELL_W = 64;
 const EM_GAP = 8;
-const EM_HEAD = 40;
+const EM_HEAD = 56;
 const EM_PAD = 8;
 const EM_W = EM_COLS * EM_CELL_W + (EM_COLS - 1) * EM_GAP + 2 * EM_PAD;
 let EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
@@ -17418,8 +17598,6 @@ const EMOTE_FAIL = Object.freeze({
   emote_not_owned: 'Bu işarete sahip değilsiniz.',
   invalid_payload: 'Geçersiz işaret.',
 });
-const STRIP_GAP = TOUCH.gap;
-const STRIP_MAX_W = 112;
 
 const DRAG_HINT = Object.freeze({
   out_of_bounds: 'harita dışına taşıyor',
@@ -17478,6 +17656,7 @@ export class HUD {
     this._alarmOn = false;
     this._lastTime = 0;
     this.leaveOpen = false;
+    this.menuOpen = false;
     this._marshalRows = [];
     this._flameDrawn = false;
 
@@ -17492,6 +17671,7 @@ export class HUD {
     this._buildMisc();
     this._buildAlarm();
     this._buildVolume();
+    this._buildMenu();
     this._buildProposal();
     this._buildLobby();
     this._buildEnd();
@@ -17633,13 +17813,13 @@ export class HUD {
       pressFeedback(this.scene, bg, txt);
       onTap();
     });
-    this._touch.push({ name: opts.name || label || 'btn', rect: () => btn.hitRect(), visible: () => bg.visible, bar: !!opts.bar });
+    this._touch.push({ name: opts.name || label || 'btn', rect: () => btn.hitRect(), visible: () => bg.visible, bar: !!opts.bar, danger: !!opts.danger });
     return btn;
   }
 
   /** Düğme olmayan dokunma hedefleri (bina kartı, işaret hücresi): yerleşim testi için kayıt. */
-  _trackTouch(name, rect, visible, bar = false) {
-    this._touch.push({ name, rect, visible, bar });
+  _trackTouch(name, rect, visible, bar = false, danger = false) {
+    this._touch.push({ name, rect, visible, bar, danger });
   }
 
   /** Şu an görünen tüm dokunma hedefleri: [{name, x, y, w, h, bar}] */
@@ -17647,7 +17827,7 @@ export class HUD {
     const out = [];
     for (const t of this._touch) {
       if (!t.visible()) continue;
-      out.push({ name: t.name, bar: t.bar, ...t.rect() });
+      out.push({ name: t.name, bar: t.bar, danger: !!t.danger, ...t.rect() });
     }
     return out;
   }
@@ -17717,22 +17897,13 @@ export class HUD {
     this.conqVal = this._text('%0.0 / %80', 13, THEME_CSS.text, true);
     this.conqBar = this._bar(100, 5, COLOR.conquest);
 
-    // Ses aç/kapa (sağ üst)
-    this.muteBtn = this._button('SES', 44, 44, () => { if (this.audio) this.audio.toggleMute(); }, {
-      size: 11,
+    // Tek MENÜ düğmesi (sağ üst): SES AYARLARI ve OYUNDAN AYRIL artık onun içinde (kazara basma yok, üst çubuk sadece bilgi)
+    this.menuBtn = this._button('MENÜ', 60, 44, () => this.openMenu(), {
+      name: 'menu',
+      size: 13,
       depth: 13,
-      silent: true,
+      display: true,
     });
-    this._refreshMute();
-
-    // AYRIL: maç içinde sağ üst köşe (onay penceresi açar)
-    this.leaveBtn = this._button('AYRIL', 76, 44, () => this.openLeave(), {
-      name: 'leave-top',
-      size: 12,
-      depth: 13,
-      fill: COLOR.btnDanger,
-    });
-    this.leaveBtn.setVisible(false);
   }
 
   // -------------------------------------------------------------------
@@ -17741,15 +17912,98 @@ export class HUD {
   _buildVolume() {
     this.volPanel = null;
     if (!this.audio) return;
-    this.volBtn = this._button('MÜZ', 44, 44, () => this.volPanel.toggle(), {
-      size: 10,
-      depth: 13,
-      silent: true,
-    });
     this.volPanel = new VolumePanel(this.scene, this.audio, {
       depth: 90,
       reg: (obj, depth) => this._reg(obj, depth),
     });
+  }
+
+  // -------------------------------------------------------------------
+  // MENÜ PENCERESİ (Revizyon 39): SES AYARLARI / DEVAM ET / OYUNDAN AYRIL
+  //   Üst çubukta SES, MÜZ ve AYRIL yan yana duruyordu; küçük ekranda kazara basılıyordu. Hepsi tek MENÜ düğmesinin
+  //   arkasında. OYUNDAN AYRIL en altta, diğerlerinden MN_GAP_DANGER px uzakta ve ayrıca onay penceresi ister.
+  // -------------------------------------------------------------------
+  _buildMenu() {
+    this.menuOpen = false;
+    this.mnDim = this._rect(this.w, this.h, COLOR.dim, 0.62, 91);
+    this.mnDim.setInteractive();
+    this.mnDim.on('pointerdown', () => this.closeMenu());
+    this.mnPanel = this._panel(MN_W, 240, 92, PAL.info);
+    this.mnTitle = this._title('MENÜ', 20, THEME_CSS.text, 93).setOrigin(0.5, 0);
+    this.mnSound = this._button('SES AYARLARI', MN_W - 40, TOUCH.bar, () => this._menuSound(), {
+      name: 'menu-sound', depth: 93, size: 15, display: true,
+    });
+    this.mnStay = this._button('DEVAM ET', MN_W - 40, TOUCH.bar, () => this.closeMenu(), {
+      name: 'menu-stay', depth: 93, size: 15, display: true, fill: COLOR.btnGood,
+    });
+    this.mnLeave = this._button('OYUNDAN AYRIL', MN_W - 40, TOUCH.bar, () => this._menuLeave(), {
+      name: 'menu-leave', depth: 93, size: 15, display: true, fill: COLOR.btnDanger, danger: true,
+    });
+    this._setMenuVisible(false);
+  }
+
+  _setMenuVisible(v) {
+    [this.mnDim, this.mnPanel, this.mnTitle].forEach((o) => o.setVisible(v));
+    this.mnSound.setVisible(v && !!this.volPanel);
+    this.mnStay.setVisible(v);
+    this.mnLeave.setVisible(v && this.world.phase === 'playing');
+  }
+
+  openMenu() {
+    if (this.menuOpen || this.leaveOpen) return false;
+    this.scene.cancelBuildDrag();
+    this.scene.cancelBombTargeting();
+    this._closeBuildMenu();
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    if (this.volPanel) this.volPanel.setOpen(false);
+    this.menuOpen = true;
+    this._setMenuVisible(true);
+    this._layoutMenu();
+    return true;
+  }
+
+  closeMenu() {
+    if (!this.menuOpen && !this.mnPanel.visible) return;
+    this.menuOpen = false;
+    this._setMenuVisible(false);
+  }
+
+  _menuSound() {
+    this.closeMenu();
+    if (this.volPanel) this.volPanel.setOpen(true);
+  }
+
+  _menuLeave() {
+    this.closeMenu();
+    this.openLeave();
+  }
+
+  _layoutMenu() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.mnDim, w, h);
+    const inMatch = this.world.phase === 'playing';
+    const hasSound = !!this.volPanel;
+    // başlık 46 + [SES] 56 + 8 + [DEVAM] 56 + (AYRIL varsa 24 + 56) + 16
+    let ph = 46 + (hasSound ? TOUCH.bar + TOUCH.gap : 0) + TOUCH.bar + (inMatch ? MN_GAP_DANGER + TOUCH.bar : 0) + 16;
+    ph = Math.min(ph, h - SAFE.top - SAFE.bottom - 8);
+    const cxs = SAFE.left + (w - SAFE.left - SAFE.right) / 2;
+    const x = Math.round(cxs - MN_W / 2);
+    const y = Math.round(Math.max(SAFE.top + 4, SAFE.top + (h - SAFE.top - SAFE.bottom - ph) / 2));
+    this._resizeRect(this.mnPanel, MN_W, ph);
+    this.mnPanel.setPosition(x, y);
+    this.mnTitle.setPosition(cxs, y + 12);
+    let cy = y + 46;
+    if (hasSound) {
+      this.mnSound.setPos(x + 20, cy);
+      cy += TOUCH.bar + TOUCH.gap;
+    }
+    this.mnStay.setPos(x + 20, cy);
+    cy += TOUCH.bar + MN_GAP_DANGER;
+    this.mnLeave.setPos(x + 20, cy);
+    this.mnLeave.setVisible(this.menuOpen && inMatch);
+    this.mnSound.setVisible(this.menuOpen && hasSound);
   }
 
   // -------------------------------------------------------------------
@@ -17826,12 +18080,6 @@ export class HUD {
     } else {
       this.alarmTxt.setVisible(false);
     }
-  }
-
-  _refreshMute() {
-    const muted = !!(this.audio && this.audio.isMuted());
-    this.muteBtn.setLabel(muted ? 'SES X' : 'SES');
-    this.muteBtn.setFill(muted ? COLOR.btnDanger : COLOR.btnGood);
   }
 
   // -------------------------------------------------------------------
@@ -17930,18 +18178,28 @@ export class HUD {
     this.pctBtns = COMBAT_CONFIG.attackPercents.map((p) =>
       this._button(`%${p}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 16, name: `pct${p}`, bar: true })
     );
+    // GERİ ÇEK: yalnızca saldırı varken görünür; çubuğun ORTASINDA, iki yanından en az 16 px uzakta (kazara basılmasın)
     this.attackChip = this._button('GERİ ÇEK', 96, TOUCH.bar, () => this.world.requestRetreatAll(), {
       fill: COLOR.btnDanger,
       size: 13,
       display: true,
       name: 'retreat',
       bar: true,
+      danger: true,
     });
-    this.bombToggle = this._button('BOMBA AT', 96, TOUCH.bar, () => this._toggleBombMenu(), {
+    this.bombToggle = this._button('BOMBA AT', 88, TOUCH.bar, () => this._toggleBombMenu(), {
       fill: COLOR.btnDanger,
       size: 13,
       display: true,
       name: 'bomb',
+      bar: true,
+    });
+    // İNŞA: sağ alt köşe (sağ başparmak). Dokununca ortada büyük bina menüsü açılır.
+    this.buildBtn = this._button('İNŞA', 88, TOUCH.bar, () => this._toggleBuildMenu(), {
+      fill: COLOR.btnGood,
+      size: 15,
+      display: true,
+      name: 'build',
       bar: true,
     });
     // Bomba bekleme süresi çubuğu (BOMBA AT düğmesinin alt kenarına biner) + havadaki füze sayacı
@@ -18031,16 +18289,29 @@ export class HUD {
   }
 
   // -------------------------------------------------------------------
-  // BİNA ŞERİDİ (altta açıkta kartlar) + SÜRÜKLE & BIRAK
-  //   Menü yok: 6 bina kartı alt şeritte hep görünür. Karta basılı tut,
-  //   haritaya sürükle, bırak.
+  // İNŞA MENÜSÜ + YER SEÇME (Revizyon 39)
+  //   Alt şeritte 6 küçük kart yerine TEK "İNŞA" düğmesi (sağ alt köşe, sağ başparmak). Dokununca ekranın ortasında
+  //   3x2 büyük kart menüsü açılır; bir bina seçilince menü kapanır, haritada yer seçilir (dokun, gerekirse haritayı
+  //   kaydır, tekrar dokun) ve İNŞA ET / İPTAL düğmeleriyle onaylanır. Parmak binayı örtmez, yanlış yere bırakma olmaz.
   // -------------------------------------------------------------------
   _buildBuildMenu() {
+    this.buildMenuOpen = false;
+    this.placing = null; // { id }: yer seçme modu
+    this.bmDim = this._rect(this.w, this.h, COLOR.dim, 0.62, 87);
+    this.bmDim.setInteractive();
+    this.bmDim.on('pointerdown', () => this._closeBuildMenu());
+    this.bmPanel = this._panel(400, 200, 88, PAL.gold);
+    this.bmTitle = this._title('İNŞA ET', 18, THEME_CSS.text, 90).setOrigin(0, 0);
+    this.bmHint = this._text('Bir bina seç, sonra haritada yerini seç', 11, PAL_CSS.dim, false, 90).setOrigin(1, 0);
+    this.bmClose = this._button('X', 48, 48, () => this._closeBuildMenu(), {
+      depth: 90,
+      fill: COLOR.btnDanger,
+      size: 16,
+      name: 'build-close',
+    });
     this.bmCards = BUILDING_IDS.map((id) => this._makeBuildCard(id));
-    this.dragging = null;
 
-    // Sürükleme sırasında parmağı / imleci izleyen simge ve ipucu bandı
-    this.dgIcon = this._icon('b_city', 44, THEME.text, 85);
+    // Yer seçme sırasında üstte durum bandı (ad, fiyat, geçerlilik) ve altta İNŞA ET / İPTAL
     this.dgBanner = this._reg(
       this.scene.add.text(0, 0, '', {
         fontFamily: FONT,
@@ -18054,41 +18325,57 @@ export class HUD {
       }),
       86
     ).setOrigin(0.5, 0);
-    this.dgIcon.setVisible(false);
+    this.plConfirm = this._button('İNŞA ET', 150, TOUCH.bar, () => this.scene.confirmBuildPlace(), {
+      name: 'place-confirm',
+      depth: 36,
+      fill: COLOR.btnGood,
+      size: 16,
+      display: true,
+    });
+    this.plCancel = this._button('İPTAL', 110, TOUCH.bar, () => this.scene.cancelBuildDrag(), {
+      name: 'place-cancel',
+      depth: 36,
+      fill: COLOR.btn,
+      size: 14,
+      display: true,
+    });
     this.dgBanner.setVisible(false);
-    this._setBuildStripVisible(false);
+    this.plConfirm.setVisible(false);
+    this.plCancel.setVisible(false);
+    this._setBuildMenuVisible(false);
   }
 
   _makeBuildCard(id) {
     const def = BUILDINGS[id];
-    const bg = this._rect(STRIP_MAX_W, STRIP_H, COLOR.card, 1, 14, null);
+    const bg = this._rect(BM_CARD_W, BM_CARD_H, COLOR.card, 1, 89, null);
     bg.setInteractive({ useHandCursor: true });
     plate(this.scene, bg, {
       style: 'btn',
       accent: def.color,
-      register: (g) => this._reg(g, 14.5),
+      register: (g) => this._reg(g, 89.5),
     });
     // İkonun arkasında mat, köşeli ikon plakası (parlama yok)
-    const glow = this._reg(this.scene.add.rectangle(0, 0, 25, 25, THEME.panel, 1).setOrigin(0.5), 14.2);
+    const glow = this._reg(this.scene.add.rectangle(0, 0, 40, 40, THEME.panel, 1).setOrigin(0.5), 89.2);
     glow.setStrokeStyle(1, THEME.line, 1);
-    const icon = this._icon(def.icon, 19, def.color, 15);
-    const name = this._text(def.name, 10, THEME_CSS.text, true, 15).setOrigin(0.5, 0);
-    const cost = this._text(formatNumber(def.goldCost), 10, PAL_CSS.gold, true, 15).setOrigin(0.5, 0);
-    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]}`, 8, PAL_CSS.dim, false, 15).setOrigin(1, 0);
+    const icon = this._icon(def.icon, 30, def.color, 90);
+    const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
+    const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
+    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
-      id, bg, icon, name, cost, size, glow, affordable: true, w: STRIP_MAX_W,
-      setPos: (x, y, cw = STRIP_MAX_W) => {
+      id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
+      setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
         card.w = cw;
+        card.h = ch;
         bg.setPosition(x, y);
-        this._resizeRect(bg, cw, STRIP_H);
-        glow.setPosition(x + cw / 2, y + 15);
-        icon.setPosition(x + cw / 2, y + 15);
-        // Uzun adlar dar karta sığsın diye küçültülür
+        this._resizeRect(bg, cw, ch);
+        glow.setPosition(x + 10 + 20, y + ch / 2);
+        icon.setPosition(x + 10 + 20, y + ch / 2);
+        const tx = x + 58;
         name.setScale(1);
-        if (name.width > cw - 8) name.setScale((cw - 8) / name.width);
-        name.setPosition(x + cw / 2, y + 28);
-        cost.setPosition(x + cw / 2, y + 41);
-        size.setPosition(x + cw - 4, y + 2);
+        if (name.width > cw - 64) name.setScale((cw - 64) / name.width);
+        name.setPosition(tx, y + Math.round(ch * 0.27));
+        cost.setPosition(tx, y + Math.round(ch * 0.53));
+        size.setPosition(tx, y + Math.round(ch * 0.78));
       },
       setVisible: (v) => {
         bg.setVisible(v); glow.setVisible(v); icon.setVisible(v);
@@ -18102,68 +18389,151 @@ export class HUD {
         cost.setColor(v ? PAL_CSS.gold : PAL_CSS.danger);
       },
     };
-    // Basınca sürükleme başlar; kısa dokunuş = ipucu
-    bg.on('pointerdown', (pointer) => {
+    bg.on('pointerdown', () => {
       if (this.audio) this.audio.play('click');
       Haptics.impact('light', 40);
-      this._beginBuildDrag(id, pointer);
+      this._pickBuilding(id);
     });
-    this._trackTouch(`card-${id}`, () => ({ x: bg.x, y: bg.y, w: card.w, h: STRIP_H }), () => bg.visible, true);
+    this._trackTouch(`card-${id}`, () => ({ x: bg.x, y: bg.y, w: card.w, h: card.h }), () => bg.visible, false);
     return card;
   }
 
-  _beginBuildDrag(id, pointer) {
-    if (this.world.phase !== 'playing') return;
-    if (!this.scene.beginBuildDrag(id, pointer)) return;
-    this.dragging = { id, startX: pointer.x, startY: pointer.y, at: this.scene.time.now };
-    setIcon(this.dgIcon, BUILDINGS[id].icon, BUILDINGS[id].color);
-    this.dgIcon.setVisible(true);
-    this.dgBanner.setVisible(true);
+  _setBuildMenuVisible(v) {
+    [this.bmDim, this.bmPanel, this.bmTitle, this.bmHint].forEach((o) => o.setVisible(v));
+    this.bmClose.setVisible(v);
+    this.bmCards.forEach((c) => c.setVisible(v));
   }
 
-  /** Sahne, sürükleme durumunu her harekette bildirir. */
-  updateBuildDrag(d) {
-    if (!this.dragging) return;
-    const lift = d.touch ? 28 : 0;
-    this.dgIcon.setPosition(d.sx, d.sy - lift);
+  _layoutBuildMenu() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.bmDim, w, h);
+    const rows = Math.ceil(this.bmCards.length / BM_COLS);
+    const maxW = w - SAFE.left - SAFE.right - 16;
+    const maxH = h - SAFE.top - SAFE.bottom - 8;
+    BM_W = Math.min(560, maxW);
+    BM_CARD_W = Math.floor((BM_W - 2 * BM_PAD - (BM_COLS - 1) * BM_GAP) / BM_COLS);
+    // yükseklik: başlık + satırlar; dar ekranda kart yüksekliği azalır ama dokunma alanı en az 48 kalır
+    const room = maxH - BM_HEAD - 2 * BM_PAD;
+    BM_CARD_H = Math.max(TOUCH.min, Math.min(88, Math.floor((room - (rows - 1) * BM_GAP) / rows)));
+    BM_H = BM_HEAD + BM_PAD + rows * BM_CARD_H + (rows - 1) * BM_GAP + BM_PAD;
+    const x = Math.round(SAFE.left + (w - SAFE.left - SAFE.right - BM_W) / 2);
+    const y = Math.round(Math.max(SAFE.top + 4, SAFE.top + (h - SAFE.top - SAFE.bottom - BM_H) / 2));
+    this._resizeRect(this.bmPanel, BM_W, BM_H);
+    this.bmPanel.setPosition(x, y);
+    this.bmTitle.setPosition(x + BM_PAD + 4, y + 12);
+    this.bmClose.setPos(x + BM_W - 48 - 4, y + 2);
+    this.bmHint.setPosition(x + BM_W - 48 - 12, y + 16);
+    this.bmCards.forEach((c, i) => {
+      const cx = x + BM_PAD + (i % BM_COLS) * (BM_CARD_W + BM_GAP);
+      const cy = y + BM_HEAD + Math.floor(i / BM_COLS) * (BM_CARD_H + BM_GAP);
+      c.setPos(cx, cy, BM_CARD_W, BM_CARD_H);
+    });
+  }
+
+  _toggleBuildMenu() {
+    if (this.buildMenuOpen) {
+      this._closeBuildMenu();
+      return;
+    }
+    if (this.world.phase !== 'playing' || this.world.eliminated) return;
+    this.scene.cancelBuildDrag(); // yer seçerken İNŞA'ya basmak = seçimi bırak, menüyü aç
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    this.scene.cancelBombTargeting();
+    if (this.volPanel) this.volPanel.setOpen(false);
+    this.buildMenuOpen = true;
+    this._layoutBuildMenu();
+    this._setBuildMenuVisible(true);
+    this._refreshBuildStrip(true);
+    this._syncHomeButton();
+  }
+
+  /** Menüyü kapatır; yer seçme (hayalet) varsa onu da iptal eder. */
+  _closeBuildMenu() {
+    const was = this.buildMenuOpen;
+    this.buildMenuOpen = false;
+    if (was || this.bmPanel.visible) this._setBuildMenuVisible(false);
+    if (this.placing) this.scene.cancelBuildDrag();
+    this._syncHomeButton();
+  }
+
+  /** Karta dokunuldu: altın yetmiyorsa menü açık kalır ve uyarı verir; yetiyorsa yer seçme başlar. */
+  _pickBuilding(id) {
+    const w = this.world;
+    if (w.phase !== 'playing' || w.eliminated) return;
+    const price = w.buildingCostNow(id);
+    if (w.stats.gold < price) {
+      this._toast(`${BUILDINGS[id].name} için ${formatNumber(price)} altın gerekir.`, 'warn');
+      return;
+    }
+    this._closeBuildMenu();
+    this.scene.beginBuildPlace(id);
+  }
+
+  _buildStatus(d) {
     let txt;
     let bg = THEME_CSS.card;
-    let color = THEME_CSS.text;
     const name = BUILDINGS[d.id].name;
-    if (d.overUi) {
-      txt = `${name}  •  burada bırakırsan İPTAL`;
-      color = THEME_CSS.textDim;
+    if (d.tile === null || d.tile === undefined) {
+      txt = `${name}  •  haritaya dokunarak yerini seç`;
     } else if (d.valid) {
       // süre: taban x (1 + %10 x aynı türden mevcut bina), en çok 25 sn (inşa sistemi, Revizyon 29)
       const secs = Math.round(buildTimeMs(d.id, this.world.youOwner ? this.world.map.countBuildings(this.world.youOwner, d.id) : 0) / 1000);
       txt = d.stacked
-        ? `${name}  •  bırak: YIĞINA EKLE x${d.count} (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`
-        : `${name}  •  bırak: İNŞA ET (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`;
+        ? `${name}  •  YIĞINA EKLE x${d.count} (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`
+        : `${name}  •  uygun yer (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`;
       bg = THEME_CSS.greenDeep;
     } else {
       txt = `${name}  •  ${DRAG_HINT[d.reason] || 'buraya kurulamaz'}`;
       bg = THEME_CSS.redDeep;
     }
-    if (this.dgBanner.text !== txt) this.dgBanner.setText(txt);
-    if (this._dgBg !== bg) { this._dgBg = bg; this.dgBanner.setBackgroundColor(bg); }
-    this.dgBanner.setColor(color);
+    return { txt, bg };
+  }
+
+  /** Sahne, yer seçme modunu başlattı. */
+  beginPlace(id) {
+    this.placing = { id };
+    this._refreshPlacing();
+    this._syncHomeButton();
+  }
+
+  /** Sahne, sürükleme / yer seçme durumunu her değişiklikte bildirir. */
+  updateBuildDrag(d) {
+    if (!this.placing) return;
+    const st = this._buildStatus(d);
+    if (this.dgBanner.text !== st.txt) this.dgBanner.setText(st.txt);
+    if (this._dgBg !== st.bg) { this._dgBg = st.bg; this.dgBanner.setBackgroundColor(st.bg); }
+    this.dgBanner.setColor(d.overUi ? THEME_CSS.textDim : THEME_CSS.text);
     this.dgBanner.setPosition(this.w / 2, TOP_H + 8);
+    this.plConfirm.setEnabled(!!d.valid);
   }
 
-  /** Sürükleme bitti. sent: inşa isteği gönderildi mi? */
-  endBuildDrag(sent) {
-    const was = this.dragging;
-    this.dragging = null;
-    this.dgIcon.setVisible(false);
+  /** Yer seçme / sürükleme bitti (onaylandı ya da iptal). sent: inşa isteği gönderildi mi? */
+  endBuildDrag() {
+    this.placing = null;
     this.dgBanner.setVisible(false);
-    if (!was) return;
-    const tapped = this.scene.time.now - was.at < 220;
-    if (!sent && tapped) this._toast('Binayı basılı tutup haritaya sürükleyin, bırakın.', 'info');
+    this.plConfirm.setVisible(false);
+    this.plCancel.setVisible(false);
+    this._syncHomeButton();
   }
 
-  /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt şerit: bina kartları + düğmeler) */
+  /** Yer seçme araçları yalnızca maçta ve yer seçilirken görünür. */
+  _refreshPlacing() {
+    const show = !!this.placing && this.world.phase === 'playing' && !this.world.eliminated;
+    if (this.dgBanner.visible !== show) this.dgBanner.setVisible(show);
+    if (this.plConfirm.bg.visible !== show) this.plConfirm.setVisible(show);
+    if (this.plCancel.bg.visible !== show) this.plCancel.setVisible(show);
+    if (!show && this.placing && (this.world.phase !== 'playing' || this.world.eliminated)) this.scene.cancelBuildDrag();
+  }
+
+  /** Haritanın görünür bölgesi (üst çubuk altı, alt çubuk üstü): hayalet başlangıç konumu ve tutorial okları için. */
+  mapTop() { return TOP_H + 6; }
+  mapBottom() { return this.h - DOCK_H - 6; }
+
+  /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt çubuk, açık pencereler) */
   blocksMap(x, y) {
-    if (this.leaveOpen) return true;
+    if (this.leaveOpen || this.menuOpen || this.buildMenuOpen) return true;
     if (y < TOP_H) return true;
     if (y > this.h - DOCK_H) return true;
     const b = this._emBox;
@@ -18171,17 +18541,14 @@ export class HUD {
     return false;
   }
 
-  /** Etkin bir bina sürüklemesi varsa iptal eder (menü yok; eski adı korundu). */
-  _closeBuildMenu() {
-    if (this.dragging) this.scene.cancelBuildDrag();
-  }
-
   _setBuildStripVisible(v) {
-    this.bmCards.forEach((c) => c.setVisible(v));
+    // geriye uyum: şerit kalktı; yalnızca İNŞA düğmesinin görünürlüğü
+    this.buildBtn.setVisible(v);
   }
 
-  /** Kartlar: sıradaki (güncel) fiyat + altın yetiyor mu. */
-  _refreshBuildStrip() {
+  /** Menü açıkken kartlar: sıradaki (güncel) fiyat + altın yetiyor mu. */
+  _refreshBuildStrip(force = false) {
+    if (!this.buildMenuOpen && !force) return;
     if (this.world.phase !== 'playing' || this.world.eliminated) return;
     const gold = this.world.stats.gold;
     this.bmCards.forEach((c) => {
@@ -18202,7 +18569,7 @@ export class HUD {
   _buildBombMenu() {
     this.bbPanel = this._panel(BB_W, BB_H, 20, PAL.danger);
     this.bbTitle = this._title('BOMBA AT', 15, PAL_CSS.danger, 22);
-    this.bbClose = this._button('X', 40, 28, () => this._closeBombMenu(), {
+    this.bbClose = this._button('X', 48, 48, () => this._closeBombMenu(), {
       depth: 22,
       fill: COLOR.btnDanger,
       size: 14,
@@ -18237,13 +18604,20 @@ export class HUD {
     this._setBombMenuVisible(false);
   }
 
-  /** ÜSSÜM düğmesi yalnızca maçta, elenmemişken ve bomba / işaret menüsü kapalıyken görünür (menü altında kalıp yanlış basılmasın). */
+  /**
+   * Yüzen düğmeler (ÜSSÜM sağ üstte, İŞARET sağ kenarda): yalnızca maçta, elenmemişken ve hiçbir menü / pencere /
+   * yer seçme açık değilken görünür (menünün altında kalıp yanlış basılmasın).
+   */
   _syncHomeButton() {
     if (!this.homeBtn) return;
     const w = this.world;
-    const v = !!w && w.phase === 'playing' && !w.eliminated && !this.bombMenuOpen && !this.emoteMenuOpen;
+    const playing = !!w && w.phase === 'playing' && !w.eliminated;
+    const clear = !this.bombMenuOpen && !this.emoteMenuOpen && !this.buildMenuOpen && !this.menuOpen && !this.leaveOpen && !this.placing;
+    const v = playing && clear;
     this.homeBtn.setVisible(v);
     this.homeIc.setVisible(v);
+    this.emoteBtn.setVisible(v);
+    this.emoteIc.setVisible(v);
   }
 
   _setBombMenuVisible(v) {
@@ -18327,7 +18701,8 @@ export class HUD {
     this.emPanel = this._panel(EM_W, EM_H, 20, PAL.info);
     this.emTitle = this._title('ASKERİ İŞARET', 15, THEME_CSS.text, 22);
     this.emSub = this._text('', 11, PAL_CSS.dim, false, 22).setOrigin(1, 0);
-    this.emClose = this._button('X', 40, 28, () => this._closeEmoteMenu(), {
+    this.emClose = this._button('X', 48, 48, () => this._closeEmoteMenu(), {
+      name: 'emote-close',
       depth: 22,
       fill: COLOR.btnDanger,
       size: 14,
@@ -18379,16 +18754,16 @@ export class HUD {
     const dockTop = this.h - DOCK_H;
     // Dar / kısa ekranda hücre yüksekliği azalır (en az 46): menü alt şeride binmesin
     const room = dockTop - 6 - (TOP_H + 4);
-    EM_CELL_H = Math.max(46, Math.min(56, Math.floor((room - EM_HEAD - EM_GAP - 10) / 2)));
+    EM_CELL_H = Math.max(TOUCH.min, Math.min(56, Math.floor((room - EM_HEAD - EM_GAP - 10) / 2)));
     EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
     const x = w - SAFE.right - 8 - EM_W;
     const y = TOP_H + 4;
     this._emBox = { x, y, w: EM_W, h: EM_H };
     this._resizeRect(this.emPanel, EM_W, EM_H);
     this.emPanel.setPosition(x, y);
-    this.emTitle.setPosition(x + 12, y + 6);
-    this.emSub.setPosition(x + EM_W - 58, y + 11);
-    this.emClose.setPos(x + EM_W - 8 - 40, y + 3);
+    this.emTitle.setPosition(x + 12, y + 16);
+    this.emSub.setPosition(x + EM_W - 58, y + 21);
+    this.emClose.setPos(x + EM_W - 52, y + 4);
     this.emCells.forEach((c, i) => {
       const cx = x + EM_PAD + (i % EM_COLS) * (EM_CELL_W + EM_GAP);
       const cy = y + EM_HEAD + Math.floor(i / EM_COLS) * (EM_CELL_H + EM_GAP);
@@ -19076,6 +19451,7 @@ export class HUD {
     });
     this.lvLeave = this._button('AYRIL', 160, 48, () => this._confirmLeave(), {
       name: 'leave-confirm',
+      danger: true,
       depth: 97,
       fill: COLOR.btnDanger,
       size: 14,
@@ -19208,9 +19584,17 @@ export class HUD {
   _buildRank() {
     this.rkPanel = this._panel(RK_W, 10, 14, PAL.info);
     this.rkPanel.disableInteractive && this.rkPanel.disableInteractive();
-    this.rkClockIc = this._icon('clock', 13, THEME.gold, 16);
-    this.rkClock = this._text('--:--', 12, PAL_CSS.gold, true, 16).setOrigin(0, 0);
-    this.rkLabel = this._text('SIRALAMA', 9, PAL_CSS.dim, true, 16).setOrigin(1, 0);
+    this.rkClockIc = this._icon('clock', 15, THEME.gold, 16);
+    this.rkClock = this._text('--:--', 14, PAL_CSS.gold, true, 16).setOrigin(0, 0.5);
+    this.rkLabel = this._text('SIRALAMA', 10, PAL_CSS.dim, true, 16).setOrigin(1, 0.5);
+    // KATLANIR (Revizyon 39): küçük ekranda varsayılan KAPALI (yalnız saat + sıram); başlığa dokununca 5 satır açılır.
+    // Dokunma alanı görünür başlıktan büyüktür (en az 48 px yükseklik).
+    this._rkCollapsed = rkCollapsedMemo !== null ? rkCollapsedMemo : this.h < 480;
+    this.rkChev = this._reg(this.scene.add.graphics(), 17);
+    this.rkHit = this._rect(RK_W, TOUCH.min, 0xffffff, 0.001, 18, null);
+    this.rkHit.setInteractive({ useHandCursor: true });
+    this.rkHit.on('pointerdown', () => this._toggleRank());
+    this._trackTouch('rank-toggle', () => ({ x: this.rkHit.x, y: this.rkHit.y, w: RK_W, h: TOUCH.min }), () => this.rkHit.visible);
     this.rkSwatch = [];
     this.rkName = [];
     this.rkPct = [];
@@ -19244,13 +19628,23 @@ export class HUD {
     this.rkClock.setVisible(v);
     this.rkClockIc.setVisible(v);
     this.rkLabel.setVisible(v);
+    this.rkChev.setVisible(v);
+    this.rkHit.setVisible(v);
     for (let i = 0; i < RK_ROWS; i++) {
-      const on = v && i < this._rkRows;
+      const on = v && !this._rkCollapsed && i < this._rkRows;
       this.rkSwatch[i].setVisible(on);
       this.rkName[i].setVisible(on);
       this.rkPct[i].setVisible(on);
     }
     if (!v) this.clBanner.setVisible(false);
+  }
+
+  /** SIRALAMA başlığına dokunuldu: 5 satırı aç / kapat (seçim hatırlanır). */
+  _toggleRank() {
+    this._rkCollapsed = !this._rkCollapsed;
+    rkCollapsedMemo = this._rkCollapsed;
+    this._rkKey = '';
+    this._refreshRank(this._lastTime || 0);
   }
 
   _fmtClock(ms) {
@@ -19268,7 +19662,7 @@ export class HUD {
     }
     const list = w.getTopOwners(5);
     const rem = w.matchRemainingMs();
-    const key = `${this._fmtClock(rem === null ? 0 : rem)}|${list.map((r) => `${r.owner}:${r.pct.toFixed(1)}`).join(',')}`;
+    const key = `${this._rkCollapsed ? 'c' : 'o'}|${this._fmtClock(rem === null ? 0 : rem)}|${list.map((r) => `${r.owner}:${r.pct.toFixed(1)}`).join(',')}`;
     const rowsChanged = this._rkRows !== list.length;
     if (key === this._rkKey && !rowsChanged && this.rkPanel.visible) {
       this._pulseClock(time, rem);
@@ -19280,14 +19674,21 @@ export class HUD {
     this.rkClock.setVisible(true);
     this.rkClockIc.setVisible(true);
     this.rkLabel.setVisible(true);
-    this._resizeRect(this.rkPanel, RK_W, 26 + list.length * RK_ROW_H + 4);
+    this.rkChev.setVisible(true);
+    this.rkHit.setVisible(true);
+    // Katlanmış: başlıkta saat + sıram (#N %x); açık: 5 satır
+    const mine = list.find((r) => r.isMe);
+    this._setCached('rkLabel', this.rkLabel, this._rkCollapsed && mine ? `#${mine.rank}  %${mine.pct.toFixed(1)}` : 'SIRALAMA');
+    this.rkLabel.setColor(this._rkCollapsed && mine ? PAL_CSS.gold : PAL_CSS.dim);
+    this.rkLabel.setFontSize && this.rkLabel.setFontSize(fs(this._rkCollapsed ? 12 : 10));
+    this._resizeRect(this.rkPanel, RK_W, this._rkCollapsed ? RK_HEAD : RK_HEAD + 2 + list.length * RK_ROW_H + 4);
     if (this.rkPanel.deco) this.rkPanel.deco.setAccent(rem !== null && rem <= 60000 ? PAL.danger : PAL.info);
     this.rkClock.setText(rem === null ? '--:--' : this._fmtClock(rem));
     this.rkClockIc.setTint(rem !== null && rem <= 60000 ? THEME.red : THEME.gold);
     this.rkClock.setColor(rem !== null && rem <= 60000 ? PAL_CSS.danger : PAL_CSS.gold);
     for (let i = 0; i < RK_ROWS; i++) {
       const r = list[i];
-      const on = !!r;
+      const on = !!r && !this._rkCollapsed;
       this.rkSwatch[i].setVisible(on);
       this.rkName[i].setVisible(on);
       this.rkPct[i].setVisible(on);
@@ -19324,13 +19725,22 @@ export class HUD {
     // ÜSSÜM düğmesi (48x48) sağ kenarda, SIRALAMA kutusu hemen soluna: ikisi ASLA üst üste binmez
     const x = w - SAFE.right - 8 - 48 - 8 - RK_W;
     const y = TOP_H + 8;
-    this._resizeRect(this.rkPanel, RK_W, this._rkRows ? 26 + this._rkRows * RK_ROW_H + 4 : 26);
+    const rows = this._rkCollapsed ? 0 : this._rkRows;
+    this._resizeRect(this.rkPanel, RK_W, rows ? RK_HEAD + 2 + rows * RK_ROW_H + 4 : RK_HEAD);
     this.rkPanel.setPosition(x, y);
-    this.rkClockIc.setPosition(x + 16, y + 14);
-    this.rkClock.setPosition(x + 28, y + 5);
-    this.rkLabel.setPosition(x + RK_W - 8, y + 8);
+    this.rkClockIc.setPosition(x + 16, y + RK_HEAD / 2);
+    this.rkClock.setPosition(x + 30, y + RK_HEAD / 2);
+    this.rkLabel.setPosition(x + RK_W - 24, y + RK_HEAD / 2);
+    // Katlama göstergesi: açıkken yukarı, kapalıyken aşağı bakan küçük üçgen
+    const cx = x + RK_W - 12;
+    const cy = y + RK_HEAD / 2;
+    this.rkChev.clear();
+    this.rkChev.fillStyle(THEME.textSoft, 1);
+    if (this._rkCollapsed) this.rkChev.fillTriangle(cx - 5, cy - 3, cx + 5, cy - 3, cx, cy + 4);
+    else this.rkChev.fillTriangle(cx - 5, cy + 3, cx + 5, cy + 3, cx, cy - 4);
+    this.rkHit.setPosition(x, y + Math.round((RK_HEAD - TOUCH.min) / 2));
     for (let i = 0; i < RK_ROWS; i++) {
-      const ry = y + 27 + i * RK_ROW_H;
+      const ry = y + RK_HEAD + 2 + i * RK_ROW_H;
       this.rkSwatch[i].setPosition(x + 8, ry + 1);
       this.rkName[i].setPosition(x + 16, ry);
       this.rkPct[i].setPosition(x + RK_W - 8, ry);
@@ -19354,8 +19764,6 @@ export class HUD {
     this.pctBtns.forEach((b) => b.setVisible(show));
     this._setBuildStripVisible(show);
     this.bombToggle.setVisible(show);
-    this.emoteBtn.setVisible(show);
-    this.emoteIc.setVisible(show);
     this._syncHomeButton();
     this.tacticTxt.setVisible(show);
     if (!show) {
@@ -19375,6 +19783,7 @@ export class HUD {
   /** AYRIL düğmesi / Esc: onay penceresini açar (sadece maç sırasında). */
   openLeave() {
     if (this.leaveOpen || this.world.phase !== 'playing') return false;
+    this.closeMenu();
     this.scene.cancelBuildDrag();
     this.scene.cancelBombTargeting();
     this._closeBuildMenu();
@@ -19486,7 +19895,6 @@ export class HUD {
     });
     on('connection', () => this._refreshConnection());
     on('profile', () => this._refreshTop(true));
-    if (this.audio) this._unsubs.push(this.audio.on('change', () => this._refreshMute()));
     on('stats', () => this._refreshTop());
     // Bina düştü / yığın değişti: seçili bina kartı (ad, getiri, YIK) hemen yenilenir
     on('buildings', () => { if (this.selTile !== null) this._refreshSelection(); });
@@ -19497,12 +19905,8 @@ export class HUD {
 
   _syncPhase() {
     const p = this.world.phase;
-    // AYRIL yalnızca maçta (sağ üst köşe); görünürlük değişince sağ kontroller yeniden hizalanır
-    const inMatch = p === 'playing';
-    if (this.leaveBtn.bg.visible !== inMatch) {
-      this.leaveBtn.setVisible(inMatch);
-      this.layout(this.w, this.h);
-    }
+    // MENÜ penceresindeki OYUNDAN AYRIL yalnızca maçta görünür
+    if (this.menuOpen) this._layoutMenu();
     this._setLobbyVisible(p === 'lobby' || p === 'idle');
     this._setEndVisible(p === 'ended');
     if (p === 'lobby' || p === 'idle') this._refreshLobby();
@@ -19512,6 +19916,7 @@ export class HUD {
       this._cancelElimTimer();
       if (this.elState !== 'none') this._setElimView('none');
       if (this.leaveOpen) this.closeLeave();
+      this.closeMenu();
       this.scene.cancelBuildDrag();
       this._closeBuildMenu();
       this._closeBombMenu();
@@ -19729,7 +20134,7 @@ export class HUD {
     const L = SAFE.left;
     const R = SAFE.right;
     TOP_H = TOP_BASE + T0;
-    DOCK_H = DOCK_BASE - 4 + Math.max(TOUCH.edgePad, SAFE.bottom); // alt kenardan en az 6 px (veya gezinme çubuğu payı) içeride
+    DOCK_H = DOCK_PAD + TOUCH.bar + Math.max(TOUCH.edgePad, SAFE.bottom); // alt kenardan en az 8 px (veya gezinme çubuğu payı) içeride
     RK_W = Math.max(116, Math.min(150, Math.floor(w * 0.19)));
 
     // Üst çubuk (opak metal şerit + paslı alt kenar)
@@ -19776,7 +20181,7 @@ export class HUD {
     this.incomeVal.setPosition(x + 9, T0 + 36);
     x += gW + 6;
 
-    // Sağ kontroller: [MÜZ] [SES] [AYRIL]
+    // Sağ üst: tek MENÜ düğmesi
     this._layoutRightControls();
     const rightW = this._rightControlsWidth();
 
@@ -19807,38 +20212,42 @@ export class HUD {
     this.conqLbl.setVisible(roomy);
     this.conqIc.setVisible(roomy);
 
-    if (this.volPanel) this.volPanel.placeTopRight(w - R - 8, TOP_H + 6, w, h);
+    if (this.volPanel) this.volPanel.placeCenter(L, SAFE.top, w - L - R, h - SAFE.top - SAFE.bottom);
 
     // Seçim paneli
     this._layoutSelection();
 
-    // Alt şerit: üstte 6 bina kartı (56 px), altta [GERİ ÇEK] [yüzde x5] [İŞARET] [BOMBA AT] (56 px); aralar en az 8 px
+    // BAŞPARMAK ÇUBUĞU: tek satır (8 + 56 + alt pay). Sol köşe: yüzdeler · sağ köşe: BOMBA AT + İNŞA · orta: GERİ ÇEK
     const dockTop = h - DOCK_H;
-    const row1 = dockTop + 4;
-    const row2 = row1 + STRIP_H + TOUCH.gap;
+    const row = dockTop + DOCK_PAD;
     this.dock.setPosition(-3, dockTop);
     this._resizeRect(this.dock, w + 6, DOCK_H + 3);
-    const nCards = this.bmCards.length;
-    const cw = Math.min(STRIP_MAX_W, Math.floor((w - L - R - 16 - (nCards - 1) * STRIP_GAP) / nCards));
-    const stripW = nCards * cw + (nCards - 1) * STRIP_GAP;
-    const sx = Math.round(L + (w - L - R - stripW) / 2);
-    this.bmCards.forEach((c, i) => c.setPos(sx + i * (cw + STRIP_GAP), row1, cw));
-
     const dr = dockRowLayout(w, L, R, this.pctBtns.length);
     this._dockRow = dr;
     this.pctLabel.setVisible(false);
     this.pctIc.setVisible(false);
     this.pctBtns.forEach((b, i) => {
       b.resize(dr.pct[i].w, TOUCH.bar);
-      b.setPos(dr.pct[i].x, row2);
+      b.setPos(dr.pct[i].x, row);
     });
-    this.attackChip.resize(dr.retreat.w, TOUCH.bar);
-    this.attackChip.setPos(dr.retreat.x, row2);
+    if (dr.retreat.above) {
+      // çok dar ekran: GERİ ÇEK satırın ÜSTÜNE (en az 16 px uzakta) çıkar
+      this.attackChip.resize(dr.retreat.w, TOUCH.min);
+      this.attackChip.setPos(dr.retreat.x, row - TOUCH.danger - TOUCH.min);
+    } else {
+      this.attackChip.resize(dr.retreat.w, TOUCH.bar);
+      this.attackChip.setPos(dr.retreat.x, row);
+    }
     this.bombToggle.resize(dr.bomb.w, TOUCH.bar);
-    this.bombToggle.setPos(dr.bomb.x, row2);
-    this.emoteBtn.setPos(dr.emote.x, row2);
-    this.emoteBtn.txt.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 42);
-    this.emoteIc.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 20);
+    this.bombToggle.setPos(dr.bomb.x, row);
+    this.buildBtn.resize(dr.build.w, TOUCH.bar);
+    this.buildBtn.setPos(dr.build.x, row);
+    // İŞARET: sağ kenarda, çubuğun hemen üstünde (sağ başparmağın doğal erişimi)
+    const ex = w - R - 8 - TOUCH.bar;
+    const ey = dockTop - TOUCH.gap - TOUCH.bar;
+    this.emoteBtn.setPos(ex, ey);
+    this.emoteBtn.txt.setPosition(ex + TOUCH.bar / 2, ey + 42);
+    this.emoteIc.setPosition(ex + TOUCH.bar / 2, ey + 20);
     // ÜSSÜM: sağ kenar, üst çubuğun altı. SIRALAMA kutusu onun SOLUNDA durur (_layoutRank)
     const hx = w - R - 8 - 48;
     const hy = TOP_H + 8;
@@ -19846,27 +20255,25 @@ export class HUD {
     this.homeBtn.txt.setPosition(hx + 24, hy + 38);
     this.homeIc.setPosition(hx + 24, hy + 17);
     this._layoutEmoteMenu();
+    this._layoutMenu();
+    this._layoutBuildMenu();
+    // Bomba bekleme çubuğu    this._layoutEmoteMenu();
     // Bomba bekleme çubuğu düğmenin alt kenarında; bilgi yazıları şeridin hemen ÜSTÜNDE (haritanın üzerinde)
     this.bombCdBar.setWidth(dr.bomb.w - 8);
-    this.bombCdBar.setPos(dr.bomb.x + 4, row2 + TOUCH.bar - 8);
-    this.bombFlightTxt.setOrigin(1, 0).setPosition(w - R - 10, dockTop - 22);
+    this.bombCdBar.setPos(dr.bomb.x + 4, row + TOUCH.bar - 8);
+    this.bombFlightTxt.setOrigin(1, 0).setPosition(ex - 8, dockTop - 22);
     this.tacticTxt.setOrigin(0, 0).setPosition(L + 10, dockTop - 22);
 
     // Bomba menüsü (sağ): sütunlar yan yana; yükseklik alt şeride binmeyecek şekilde ayarlanır
-    const room = dockTop - 6 - (TOP_H + 4);
-    BB_BTN_H = 32;
-    for (let bh = 40; bh >= 32; bh--) {
-      const gap = Math.max(4, 2 * Math.ceil((TOUCH.min - bh) / 2));
-      if (BB_HEAD + BB_TOP + 2 * bh + gap + BB_PAD <= room) { BB_BTN_H = bh; break; }
-    }
-    BB_BTN_GAP = Math.max(4, 2 * Math.ceil((TOUCH.min - BB_BTN_H) / 2)); // iki düğmenin 44 px'lik dokunma alanları kesişmez
+    BB_BTN_H = TOUCH.min;
+    BB_BTN_GAP = TOUCH.gap; // ALTIN ile JETON: iki 48 px'lik hedef arası 8 px
     BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
     const bbx = w - R - 8 - BB_W;
     const bby = TOP_H + 4;
     this._resizeRect(this.bbPanel, BB_W, BB_H);
     this.bbPanel.setPosition(bbx, bby);
-    this.bbTitle.setPosition(bbx + 12, bby + 8);
-    this.bbClose.setPos(bbx + BB_W - 8 - 40, bby + 3);
+    this.bbTitle.setPosition(bbx + 12, bby + 18);
+    this.bbClose.setPos(bbx + BB_W - 52, bby + 4);
     this.bbRows.forEach((r, i) => {
       const cx = bbx + BB_PAD + 2 + i * (BB_COL_W + BB_COL_GAP);
       const top = bby + BB_HEAD;
@@ -19883,9 +20290,12 @@ export class HUD {
     });
 
     // Hedefleme düğmeleri (alt orta)
-    this.tgFire.setPos(Math.round(w / 2) - 135, dockTop - 64);
-    this.tgCancel.setPos(Math.round(w / 2) + 5, dockTop - 64);
+    // ATEŞLE / ONAY düğmesi ile İPTAL arası en az 16 px (yanlış basma yok)
+    this.tgFire.setPos(Math.round(w / 2) - TOUCH.danger / 2 - 130, dockTop - 64);
+    this.tgCancel.setPos(Math.round(w / 2) + TOUCH.danger / 2, dockTop - 64);
     this.tgBanner.setPosition(w / 2, dockTop - 100);
+    this.plConfirm.setPos(Math.round(w / 2) - TOUCH.danger / 2 - 150, dockTop - 64);
+    this.plCancel.setPos(Math.round(w / 2) + TOUCH.danger / 2, dockTop - 64);
 
     // Bantlar
     this.connBanner.setPosition(w / 2, TOP_H + 6);
@@ -19920,27 +20330,13 @@ export class HUD {
     this._layoutToasts();
   }
 
-  /** Sağ üst düğmeler: AYRIL yalnızca maçta görünür; diğerleri onun soluna kayar (düğmeler arası 10 px: yanlış basma yok). */
+  /** Sağ üst: yalnızca MENÜ düğmesi (SES / MÜZ / AYRIL onun içine taşındı). */
   _rightControlsWidth() {
-    const leave = this.leaveBtn.bg.visible ? 76 + 10 : 0;
-    return 8 + SAFE.right + leave + 44 + (this.volBtn ? 10 + 44 : 0) + 6;
+    return 8 + SAFE.right + 60 + 6;
   }
 
   _layoutRightControls() {
-    const w = this.w;
-    const y = SAFE.top + 5;
-    let x = w - SAFE.right - 8;
-    if (this.leaveBtn.bg.visible) {
-      x -= 76;
-      this.leaveBtn.setPos(x, y);
-      x -= 10;
-    }
-    x -= 44;
-    this.muteBtn.setPos(x, y);
-    if (this.volBtn) {
-      x -= 10 + 44;
-      this.volBtn.setPos(x, y);
-    }
+    this.menuBtn.setPos(this.w - SAFE.right - 8 - 60, SAFE.top + 5);
   }
 
   _layoutSelection() {
@@ -20029,17 +20425,11 @@ export class HUD {
     const playing = w.phase === 'playing';
     const acting = playing && !w.eliminated; // elenen oyuncunun eylem şeridi gizlenir (izleme)
     this.dock.setVisible(acting);
-    if (this.leaveBtn.bg.visible !== playing) {
-      this.leaveBtn.setVisible(playing);
-      this.layout(this.w, this.h); // sağ kontroller + kutu genişlikleri yeniden hizalanır
-    }
     this.pctLabel.setVisible(false);
     this.pctIc.setVisible(false);
     this.pctBtns.forEach((b) => b.setVisible(acting));
     this._setBuildStripVisible(acting);
     this.bombToggle.setVisible(acting);
-    this.emoteBtn.setVisible(acting);
-    this.emoteIc.setVisible(acting);
     this._syncHomeButton();
     this.tacticTxt.setVisible(acting);
     if (!acting) this._closeEmoteMenu();
@@ -20114,6 +20504,7 @@ export class HUD {
     this._refreshAlarm(time);
     this._refreshProtection();
     this._refreshTargeting();
+    this._refreshPlacing();
     this._animateFlames(time);
 
     if (this._accTop >= 120) {
@@ -21737,7 +22128,7 @@ cat > "js/ui/Tutorial.js" << '__VANTAGE_EOF__'
 //
 // Dört adım (her biri gerçek oyun eylemiyle tamamlanır; sunucu aynı eylemleri bağımsız doğrular):
 //   1) TOPRAĞINI GENİŞLET -> parlayan boş araziye çift dokun
-//   2) FABRİKA KUR        -> kart basılı tut, parlayan alana sürükle, bırak
+//   2) FABRİKA KUR        -> İNŞA düğmesi -> kart -> haritada parlayan alana dokun -> İNŞA ET (Revizyon 39: yer seçme)
 //   3) ŞEHİR KUR          -> aynı şekilde
 //   4) RAKİBE SALDIR      -> rakip / kabileye dokun (sınır yoksa önce ona doğru genişle)
 // Eğitim HİÇBİR ödül (Jeton vb.) vermez: yalnızca mekanikleri öğretir. Dört adım bitince sunucu `tutorial:complete` ile
@@ -21749,7 +22140,6 @@ import { PAL, PAL_CSS } from './Plates.js';
 import { THEME, THEME_CSS } from './Theme.js';
 
 const TILE = 8;          // GameScene ile aynı: 1 karo = 8 dünya pikseli
-const DOCK_H = 128;      // HUD alt şerit yüksekliği (HUD.js ile aynı)
 const TOP_H = 54;        // HUD üst çubuk yüksekliği
 const SCAN_MS = 500;     // hedef taraması aralığı
 const NEXT_DELAY_MS = 1100; // adım bitince bir sonrakine geçmeden önce "TAMAM" gösterilir
@@ -21770,13 +22160,13 @@ const STEPS = Object.freeze([
     id: 'factory',
     building: 'FACTORY',
     title: 'FABRİKA KUR',
-    body: 'Alttaki FABRİKA kartını basılı tut, parlayan alana sürükleyip bırak. Bitince dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın kazandırır.',
+    body: 'Sağ alttaki İNŞA düğmesine bas, FABRİKA kartını seç, haritada parlayan alana dokunup İNŞA ET\'e bas. Bitince dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın kazandırır.',
   },
   {
     id: 'city',
     building: 'CITY',
     title: 'ŞEHİR KUR',
-    body: 'Alttaki ŞEHİR kartını basılı tut, parlayan alana sürükleyip bırak. Asker kapasiteni +25K artırır.',
+    body: 'Sağ alttaki İNŞA düğmesine bas, ŞEHİR kartını seç, haritada parlayan alana dokunup İNŞA ET\'e bas. Asker kapasiteni +25K artırır.',
   },
   {
     id: 'attack',
@@ -21903,7 +22293,7 @@ export class Tutorial {
     this.body.setWordWrapWidth(bw - 20);
     const bh = 8 + 13 + this.title.height + 3 + this.body.height + 8 + 26 + 8;
     const x = 10;
-    const y = Math.max(TOP_H + 6, h.h - DOCK_H - bh - 8);
+    const y = Math.max(TOP_H + 6, h.mapBottom() - bh - 24); // alttaki bilgi yazıları (taktik / bomba uçuşu, dockTop - 22) boş kalsın
     this.box.setPosition(x, y);
     h._resizeRect(this.box, bw, bh);
     this.tag.setPosition(x + 10, y + 7);
@@ -22093,10 +22483,7 @@ export class Tutorial {
         return;
       }
       this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor };
-      const body = poor
-        ? `Altının birikmesini bekle; ${BUILDINGS[id].name} kartı yeşil yanınca basılı tut ve parlayan alana sürükle.`
-        : STEPS[s].body;
-      if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+      this._syncBuildText();
       return;
     }
 
@@ -22123,6 +22510,30 @@ export class Tutorial {
     this._scan = near ? { kind: 'enemy', tile: b.enemy } : { kind: 'expand', tile: b.expand, toward: b.far };
   }
 
+  /** İnşa adımının o anki aşaması: 'button' (İNŞA düğmesi), 'menu' (kart seç), 'place' (haritada yer seç). */
+  _buildPhase() {
+    const t = this._scan;
+    const h = this.hud;
+    if (!t || t.kind !== 'build') return null;
+    if (h.placing && h.placing.id === t.building) return 'place';
+    if (h.buildMenuOpen) return 'menu';
+    return 'button';
+  }
+
+  /** Aşamaya göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
+  _syncBuildText() {
+    const t = this._scan;
+    if (!t || t.kind !== 'build' || this.state !== 'run') return;
+    const name = BUILDINGS[t.building].name;
+    const ph = this._buildPhase();
+    let body;
+    if (t.poor && ph !== 'place') body = `Altının birikmesini bekle; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
+    else if (ph === 'menu') body = `${name} kartına dokun.`;
+    else if (ph === 'place') body = 'Haritada parlayan alana dokun, sonra İNŞA ET\'e bas.';
+    else body = STEPS[this.step].body;
+    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+  }
+
   _showTarget() {
     const t = this._scan;
     if (!t) return;
@@ -22141,13 +22552,24 @@ export class Tutorial {
     const h = this.hud;
     const showable = !!t && this.state === 'run';
     this.showBtn.setVisible(showable && t.kind !== 'build');
+    // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
+    const phase = showable ? this._buildPhase() : null;
+    this.g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
+    this._boxShown(phase !== 'place');
+    if (phase) this._syncBuildText();
     if (!showable) return;
 
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const bounce = Math.sin(time / 190) * 5;
 
-    // İnşa kartına ok (kart altta; ok yukarıdan aşağıya bakar)
-    if (t.kind === 'build') {
+    // 1) İNŞA düğmesine ok (sağ altta; ok yukarıdan aşağıya bakar)  2) menüde ilgili karta ok  3) yer seçerken İNŞA ET'e ok
+    if (t.kind === 'build' && phase === 'button' && h.buildBtn.bg.visible) {
+      const r = h.buildBtn.hitRect();
+      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.gold, 1);
+      g.lineStyle(2, PAL.gold, 0.6 + 0.4 * pulse);
+      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    }
+    if (t.kind === 'build' && phase === 'menu') {
       const card = h.bmCards.find((c) => c.id === t.building);
       if (card && card.bg.visible) {
         const cx = card.bg.x + card.w / 2;
@@ -22157,6 +22579,14 @@ export class Tutorial {
         g.strokeRect(card.bg.x - 1, card.bg.y - 1, card.w + 2, card.bg.height + 2);
       }
     }
+    if (t.kind === 'build' && phase === 'place' && h.plConfirm.bg.visible && h.plConfirm.enabled) {
+      const r = h.plConfirm.hitRect();
+      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.ok, 1);
+      g.lineStyle(2, PAL.ok, 0.6 + 0.4 * pulse);
+      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    }
+    // Menü açıkken haritadaki halka çizilmez (karartmanın altında kalırdı)
+    if (phase === 'menu') return;
 
     if (!t || t.tile < 0) return;
     const color = t.kind === 'enemy' ? PAL.danger : t.kind === 'build' ? PAL.gold : PAL.ok;
@@ -22168,8 +22598,8 @@ export class Tutorial {
     const zoom = this.scene.zoom;
     const r = Math.max(14, (size * TILE * zoom) * 0.75) + pulse * 5;
 
-    const top = TOP_H + 6;
-    const bottom = h.h - DOCK_H - 6;
+    const top = h.mapTop();
+    const bottom = h.mapBottom();
     const inside = p.x > 8 && p.x < h.w - 8 && p.y > top && p.y < bottom;
 
     if (inside) {
@@ -22182,11 +22612,6 @@ export class Tutorial {
       // Ok: hedefin üstünde aşağı bakar (yukarıda yer yoksa altta, yukarı bakar)
       const above = p.y - r - 26 > top;
       this._arrow(g, p.x, above ? p.y - r - 6 + bounce : p.y + r + 6 - bounce, 0, above ? 1 : -1, color, 1);
-      // Kart -> hedef kesikli yol (yalnızca inşa adımı)
-      if (t.kind === 'build') {
-        const card = h.bmCards.find((c) => c.id === t.building);
-        if (card) this._dashed(g, card.bg.x + card.w / 2, card.bg.y - 22, p.x, p.y + r, time, PAL.gold);
-      }
     } else {
       // Ekran dışı: kenara sıkıştırılmış, hedefe bakan ok
       const cxs = h.w / 2;
@@ -22196,6 +22621,14 @@ export class Tutorial {
       const ey = Math.max(top + 24, Math.min(bottom - 24, cys + Math.sin(ang) * h.h));
       this._arrow(g, ex - Math.cos(ang) * bounce, ey - Math.sin(ang) * bounce, Math.cos(ang), Math.sin(ang), color, 1.3);
     }
+  }
+
+  /** Görev kutusunu (ve ATLA düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
+  _boxShown(v) {
+    if (this._boxVisible === v) return;
+    this._boxVisible = v;
+    [this.box, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
+    this.skipBtn.setVisible(v);
   }
 
   /** (x, y) ucuna bakan üçgen ok. (dx, dy) yön vektörü; ok ucu (x, y)'dedir. */
@@ -22250,9 +22683,15 @@ import { fs, THEME, THEME_CSS } from './Theme.js';
 import { Haptics } from '../utils/Haptics.js';
 import { plate, PAL } from './Plates.js';
 
-const W = 236;
-const H = 182;
+// Revizyon 39: tüm dokunma hedefleri >= 48 px, aralar >= 8 px (Apple 44 pt / Material 48 dp)
+const W = 296;
+const H = 252;
 const PAD = 16;
+const BTN_W = 128;
+const BTN_H = 48;
+const HIT_H = 48; // kaydırıcı dokunma alanı yüksekliği
+/** Testler ve yerleşim kontrolü için ölçüler. */
+export const VOLUME_LAYOUT = Object.freeze({ W, H, PAD, BTN_W, BTN_H, HIT_H });
 const TRACK_W = W - PAD * 2;
 const TRACK_H = 8;
 
@@ -22286,18 +22725,18 @@ export class VolumePanel {
     this.title = this._text('SES AYARLARI', 13, THEME_CSS.iceSoft, 1);
     // Panel / tuş süsü grafikleri de reg'ten geçer: HUD'da ana (dünya) kameradan gizlenir
     const deco = (g) => this._add(g, 2.5);
-    this.closeBtn = button(scene, 'X', 26, 26, () => this.setOpen(false), {
-      depth: this.depth + 2, size: 12, fill: COLORS.btn, audio, register: deco,
+    this.closeBtn = button(scene, 'X', 48, 48, () => this.setOpen(false), {
+      depth: this.depth + 2, size: 14, fill: COLORS.btn, audio, register: deco,
     });
     this._addBtn(this.closeBtn);
 
     this.music = this._makeSlider('MÜZİK', () => audio.getMusicVolume(), (v) => audio.setMusicVolume(v), null);
     this.sfx = this._makeSlider('EFEKT', () => audio.getSfxVolume(), (v) => audio.setSfxVolume(v), () => audio.play('coin'));
 
-    this.muteBtn = button(scene, 'SESİ KAPAT', 100, 28, () => audio.toggleMute(), {
+    this.muteBtn = button(scene, 'SESİ KAPAT', BTN_W, BTN_H, () => audio.toggleMute(), {
       depth: this.depth + 2, size: 11, fill: COLORS.btn, register: deco,
     });
-    this.hapticBtn = button(scene, 'TİTREŞİM', 100, 28, () => {
+    this.hapticBtn = button(scene, 'TİTREŞİM', BTN_W, BTN_H, () => {
       // Ayarlar servisi varsa tek kaynak odur (titreşim seviyesi kalıcı saklanır); yoksa doğrudan servis
       const st = scene.registry && scene.registry.get ? scene.registry.get('settings') : null;
       if (st) st.set('haptics', Haptics.isEnabled() ? 'off' : 'normal');
@@ -22350,10 +22789,10 @@ export class VolumePanel {
     s.val = this._text('0%', 11, THEME_CSS.text);
     s.track = this._add(this.scene.add.rectangle(0, 0, TRACK_W, TRACK_H, COLORS.bar, 1).setOrigin(0, 0), 1);
     s.fill = this._add(this.scene.add.rectangle(0, 0, 1, TRACK_H, PAL.info, 1).setOrigin(0, 0), 2);
-    s.knob = this._add(this.scene.add.rectangle(0, 0, 14, 20, THEME.text, 1), 3); // köşeli tuş kolu
+    s.knob = this._add(this.scene.add.rectangle(0, 0, 18, 28, THEME.text, 1), 3); // köşeli tuş kolu (parmağa uygun)
     s.knob.setStrokeStyle(2, THEME.shadow, 1);
-    // Parmak için geniş, görünmez dokunma alanı
-    s.hit = this._add(this.scene.add.rectangle(0, 0, TRACK_W + 20, 30, 0xffffff, 0.001).setOrigin(0, 0), 4);
+    // Parmak için geniş, görünmez dokunma alanı (48 px yüksek; iki kaydırıcının alanları kesişmez)
+    s.hit = this._add(this.scene.add.rectangle(0, 0, TRACK_W + 24, HIT_H, 0xffffff, 0.001).setOrigin(0, 0), 4);
     s.hit.setInteractive({ useHandCursor: true });
     s.hit.on('pointerdown', (pointer) => {
       this._drag = s;
@@ -22394,6 +22833,13 @@ export class VolumePanel {
 
   toggle() { this.setOpen(!this.open); }
 
+  /** Verilen güvenli dikdörtgenin (left, top, w, h) ortasına yerleştirir (oyun içi: MENÜ penceresinden açılınca). */
+  placeCenter(left, top, w, h) {
+    const x = Math.max(left + 8, Math.round(left + (w - W) / 2));
+    const y = Math.max(top + 8, Math.round(top + (h - H) / 2));
+    this.setPos(x, y);
+  }
+
   /** Sağ üst köşesi (rx, ry) olacak şekilde yerleştirir; ekran dışına taşmaz. */
   placeTopRight(rx, ry, screenW, screenH) {
     const x = Math.max(8, Math.min(rx - W, screenW - W - 8));
@@ -22405,22 +22851,22 @@ export class VolumePanel {
     this.x = x;
     this.y = y;
     this.bg.setPosition(x, y);
-    this.title.setPosition(x + PAD, y + 12);
-    this.closeBtn.setPos(x + W - 26 - 10, y + 8);
-    this._placeSlider(this.music, y + 40);
-    this._placeSlider(this.sfx, y + 92);
-    this.muteBtn.setPos(x + PAD, y + H - 40);
-    this.hapticBtn.setPos(x + W - PAD - 100, y + H - 40);
+    this.title.setPosition(x + PAD, y + 22);
+    this.closeBtn.setPos(x + W - 48 - 6, y + 6);
+    this._placeSlider(this.music, y + 60);
+    this._placeSlider(this.sfx, y + 122);
+    this.muteBtn.setPos(x + PAD, y + H - PAD - BTN_H);
+    this.hapticBtn.setPos(x + W - PAD - BTN_W, y + H - PAD - BTN_H);
     this.refresh();
   }
 
   _placeSlider(s, top) {
     const x = this._trackLeft();
     s.lbl.setPosition(x, top);
-    s.val.setPosition(x + TRACK_W - 34, top);
-    s.track.setPosition(x, top + 24);
-    s.fill.setPosition(x, top + 24);
-    s.hit.setPosition(x - 10, top + 13);
+    s.val.setPosition(x + TRACK_W - 36, top);
+    s.track.setPosition(x, top + 30);
+    s.fill.setPosition(x, top + 30);
+    s.hit.setPosition(x - 12, top + 30 + TRACK_H / 2 - HIT_H / 2);
   }
 
   _refreshSlider(s) {
@@ -22805,9 +23251,12 @@ cat > "js/utils/Ads.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import { ADS, dayKey } from '../config.js';
 import { Emitter } from '../systems/Emitter.js';
-import { setTestBanner, testRewardedAd } from './TestUI.js';
+import { DEV_TOOLS } from './DevTools.js';
+import { createTestAdProvider } from './TestProviders.js';
 
+/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek reklam ağı bağlanana kadar "beklemede"). */
 function resolveMode() {
+  if (!DEV_TOOLS) return 'live';
   try {
     const env = import.meta.env;
     if (env && env.VITE_ADS_MODE) return env.VITE_ADS_MODE;
@@ -22820,24 +23269,23 @@ export function todayKey() {
   return dayKey(); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
 }
 
-class TestAdProvider {
-  showBanner() { setTestBanner(true); }
-  hideBanner() { setTestBanner(false); }
-  showRewarded({ reward, rewardText }) { return testRewardedAd({ seconds: 3, reward, rewardText }); }
-}
-
 export class AdsService extends Emitter {
   /** @param {import('../systems/ClientWorld.js').ClientWorld} world */
   constructor(world, options = {}) {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    this.provider = this.mode === 'test' ? new TestAdProvider() : null; // gerçek sağlayıcı Faz 5
+    // Gerçek reklam ağı (AdMob vb.) hesaplar açılınca eklenecek: şimdilik BEKLEMEDE (null).
+    this.provider = this.mode === 'test' ? createTestAdProvider() : null;
     this.bannerVisible = false;
     this._busy = false;
   }
 
-  get enabled() { return !!this.provider; }
+  /** Reklamlar kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
+  get enabled() {
+    if (!this.provider) return false;
+    return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
 
   /** Bugün kalan Jeton reklamı hakkı. */
   remainingToday() {
@@ -23992,13 +24440,19 @@ cat > "js/utils/TestUI.js" << '__VANTAGE_EOF__'
 // Gerçek (native) sağlayıcılar bağlandığında bu dosya kullanılmaz.
 //
 // DOM olmayan ortamlarda (Node testleri) pencereler otomatik onaylanır.
+//
+// REVİZYON 40: YALNIZCA GELİŞTİRMEDE çalışır. Üretim derlemesinde bu dosya pakete girmez
+// (vite.config.js TestProviders.js'i boş yer tutucuyla değiştirir); yine de her işlev DEV_TOOLS kapalıysa
+// hiçbir pencere açmaz (ikinci savunma): onay penceresi "iptal" (-1), ödüllü reklam "tamamlanmadı" döner.
 // =====================================================================
+import { BANNER_HEIGHT as CFG_BANNER_HEIGHT } from '../config.js';
+import { DEV_TOOLS } from './DevTools.js';
 
 const HAS_DOM = typeof document !== 'undefined';
 const STYLE_ID = 'vantage-testui-style';
 const BANNER_ID = 'vantage-test-banner';
 
-export const BANNER_HEIGHT = 50;
+export const BANNER_HEIGHT = CFG_BANNER_HEIGHT;
 
 function ensureStyle() {
   if (!HAS_DOM || document.getElementById(STYLE_ID)) return;
@@ -24041,6 +24495,7 @@ function overlay(innerHtmlBuilder) {
  * DOM yoksa birincil düğme otomatik seçilir.
  */
 export function testDialog({ title, body, buttons }) {
+  if (!DEV_TOOLS) return Promise.resolve(-1); // üretimde sahte pencere YOK: seçim "iptal"
   if (!HAS_DOM) {
     const idx = buttons.findIndex((b) => b.primary);
     return Promise.resolve(idx >= 0 ? idx : 0);
@@ -24072,7 +24527,7 @@ export function testDialog({ title, body, buttons }) {
 
 /** Test banner yer tutucusu (sadece ana menüde gösterilir). */
 export function setTestBanner(visible) {
-  if (!HAS_DOM) return;
+  if (!DEV_TOOLS || !HAS_DOM) return;
   ensureStyle();
   let el = document.getElementById(BANNER_ID);
   if (visible) {
@@ -24092,6 +24547,7 @@ export function setTestBanner(visible) {
  * Süre dolmadan kapatılırsa ödül verilmez. -> { completed:boolean }
  */
 export function testRewardedAd({ seconds = 3, reward = 5, rewardText = `+${reward} Jeton` } = {}) {
+  if (!DEV_TOOLS) return Promise.resolve({ completed: false }); // üretimde sahte reklam YOK: ödül verilmez
   if (!HAS_DOM) return Promise.resolve({ completed: true });
   return new Promise((resolve) => {
     let left = seconds;
@@ -24287,7 +24743,7 @@ cat > "package.json" << '__VANTAGE_EOF__'
     "dev:server": "nodemon server/server.js",
     "dev:all": "concurrently -n CLIENT,SERVER -c cyan,magenta \"npm run dev\" \"npm run dev:server\"",
     "server": "node server/server.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/verifyBuild.mjs",
     "preview": "vite preview",
     "cap:add:android": "cap add android",
     "cap:add:ios": "cap add ios",
@@ -24374,6 +24830,7 @@ import {
   ensureSeason, syncSeason, seasonView, awardQuestSeasonXp, claimSeasonTier, claimSeasonAll, buySeasonPremium, buyTierSkip,
 } from './season.js';
 import { ensureCareer, careerView } from './career.js';
+import { isProductionEnv } from './envGuard.js';
 import { ensureOffers, offersView, purchaseOffer, claimSalary, buyArchive, mergeOffers } from './offers.js';
 import { isOfferProduct } from '../js/data/offers.js';
 
@@ -24474,11 +24931,15 @@ export class AccountStore {
     this.retryMs = opts.retryMs ?? RETRY_MS;
     // Bilerek sıfırdan başlamak (iki dosya da bozuksa): VANTAGE_ALLOW_EMPTY_DB=1. Varsayılan: sunucu AÇILMAZ.
     this.allowEmpty = opts.allowEmpty ?? process.env.VANTAGE_ALLOW_EMPTY_DB === '1';
-    // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI olmalı.
-    this.authBonusEnabled = opts.authBonusEnabled !== false;
-    // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI olmalı
+    // ÜRETİM KİLİDİ (Revizyon 40, fail-closed): üretimde test satın alma, doğrulanmamış hesap bağlama ve bağlama ödülü,
+    // dışarıdan (opts / ALLOW_* bayrakları) ne verilirse verilsin KAPALIDIR. Bu, server.js'teki kapıdan BAĞIMSIZ ikinci bir
+    // savunmadır: biri server.js'i ya da bayrakları yanlış yapılandırsa bile depo kendini korur.
+    this.production = (opts.production ?? isProductionEnv()) === true;
+    // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI.
+    this.authBonusEnabled = !this.production && opts.authBonusEnabled !== false;
+    // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI
     // (aksi halde kimliği bilen herkes hesabı devralır). Varsayılan: authBonusEnabled ile aynı anahtar.
-    this.linkEnabled = opts.linkEnabled ?? this.authBonusEnabled;
+    this.linkEnabled = !this.production && (opts.linkEnabled ?? this.authBonusEnabled);
     /** @type {Map<string, object>} */
     this.accounts = new Map();
     /** @type {Map<string, string>} sağlayıcı kimliği özeti -> hesap id (bir kimlik tek hesaba bağlanır) */
@@ -24955,6 +25416,7 @@ export class AccountStore {
       nameChangeCost: this.nameChangeCost(acc),
       link: acc.link ? { provider: acc.link.provider, label: acc.link.label || null } : null, // Google/Apple bağlı mı (kimlik özeti GİTMEZ)
       linkEnabled: this.linkEnabled === true,
+      serverProduction: this.production === true, // istemci: üretim sunucusunda sahte (test) ödeme / giriş / reklam pencereleri HİÇ açılmaz
       authBonusAvailable: !acc.authBonusClaimed && this.authBonusEnabled, // menüde "+10 JETON" vaadi buna bağlı
       loginDay: acc.login ? acc.login.day : 0,                              // toplanan günlük ödül sayısı
       loginClaimedToday: !!acc.login && acc.login.date === todayKey(),
@@ -25149,7 +25611,8 @@ export class AccountStore {
 
     if (req.kind === 'iap') {
       // Mağaza makbuzu doğrulanana kadar sadece test ortamında açıktır.
-      if (!env.allowTestPurchases) return { ok: false, reason: 'purchases_disabled' };
+      // Üretimde (this.production) env.allowTestPurchases ne olursa olsun KAPALI (Revizyon 40, fail-closed).
+      if (this.production || !env || !env.allowTestPurchases) return { ok: false, reason: 'purchases_disabled' };
       const txId = typeof req.txId === 'string' ? req.txId.slice(0, 120) : '';
       if (!txId) return { ok: false, reason: 'invalid_payload' };
       if (acc.processedTx.includes(txId)) return { ok: false, reason: 'duplicate' };
@@ -26037,6 +26500,7 @@ import { Leaderboard } from './leaderboard.js';
 import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
 import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
+import { resolveEnvFlags, describeEnv } from './envGuard.js';
 import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
 
 // ---------------------------------------------------------------------
@@ -26080,15 +26544,18 @@ const PORT = Number(process.env.PORT) || SERVER_CONFIG.defaultPort;
 // Lobi geri sayımı: varsayılan 20 sn. Yerel test için LOBBY_COUNTDOWN_SECONDS=5 verilebilir.
 const LOBBY_COUNTDOWN = Math.max(1, Number(process.env.LOBBY_COUNTDOWN_SECONDS) || LOBBY.countdownSeconds);
 
-// Sunucu cüzdanı. Mağaza makbuz doğrulaması eklenene kadar test satın alımı
-// sadece geliştirme ortamında açıktır (üretimde ALLOW_TEST_PURCHASES=1 gerekir).
-// Hesap bağlama ödülü (+10 Jeton): Google/Apple kimliği sunucuda doğrulanmadığı için üretimde kapalıdır.
-const ALLOW_AUTH_BONUS =
-  process.env.NODE_ENV !== 'production' || process.env.ALLOW_UNVERIFIED_AUTH_BONUS === '1';
+// ORTAM KAPISI (Revizyon 40, fail-closed; bkz. server/envGuard.js):
+// Mağaza makbuz doğrulaması ve Google/Apple kimlik doğrulaması eklenene kadar test satın alma ve doğrulanmamış
+// hesap bağlama (+ bağlama ödülü) YALNIZCA geliştirmede açıktır. Üretimde ALLOW_TEST_PURCHASES=1 /
+// ALLOW_UNVERIFIED_AUTH_BONUS=1 verilse BİLE kapalı kalır (bayraklar yok sayılır ve açılışta uyarı yazılır).
+const ENV_FLAGS = resolveEnvFlags(process.env);
+for (const w of ENV_FLAGS.warnings) console.warn(w);
+console.log(describeEnv(ENV_FLAGS));
+const ALLOW_AUTH_BONUS = ENV_FLAGS.allowUnverifiedAuth;
 /** Hesap deposunu açar. Dosya bozuk ve yedek yoksa sessizce sıfırlamak yerine NET bir mesajla kapanır (veri kaybı olmasın). */
 function openAccountStore() {
   try {
-    return new AccountStore({ authBonusEnabled: ALLOW_AUTH_BONUS, linkEnabled: ALLOW_AUTH_BONUS });
+    return new AccountStore({ authBonusEnabled: ALLOW_AUTH_BONUS, linkEnabled: ALLOW_AUTH_BONUS, production: ENV_FLAGS.production });
   } catch (err) {
     console.error(err && err.message ? err.message : err);
     process.exit(1);
@@ -26097,8 +26564,7 @@ function openAccountStore() {
 }
 const store = openAccountStore();
 const leaderboard = new Leaderboard(store); // Global En İyi 100 (30 sn önbellek; server/leaderboard.js)
-const ALLOW_TEST_PURCHASES =
-  process.env.NODE_ENV !== 'production' || process.env.ALLOW_TEST_PURCHASES === '1';
+const ALLOW_TEST_PURCHASES = ENV_FLAGS.allowTestPurchases;
 
 // ---------------------------------------------------------------------
 // GÜVENLİK (Revizyon 22): IP başına hesap sınırı, hız sınırları, bağlantı seli koruması
@@ -26147,6 +26613,7 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.LEADERBOARD_GET]: { scope: 'account', max: 20, windowMs: 60_000 },
   [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.NET_PING]: { scope: 'socket', max: 30, windowMs: 60_000 }, // ön plana dönüş canlılık sorgusu (zombi soket)
 });
 
 /** accountId -> roomId (aynı hesap aynı anda tek maçta/lobide olabilir) */
@@ -26464,11 +26931,17 @@ function createGame(room) {
   return wrapGame(sys);
 }
 
-/** Tam başlangıç haritasını gönderir (hedef: socket veya oda yayını). */
-function sendSnapshot(target, room) {
+/**
+ * Tam başlangıç haritasını gönderir (hedef: socket veya oda yayını).
+ * ownerId verilirse (yeniden bağlanma) o oyuncunun GÜNCEL diplomasi durumu da eklenir: müttefikler, aktif hainler, gelen
+ * teklifler. İttifak olayları özeldir (yalnızca taraflara gider), bu yüzden oda yayınına (ownerId yok) eklenmez.
+ * Kopma sırasında kurulan / bozulan / süresi dolan ittifaklar istemcide eski haliyle "hayalet" kalmasın diye (Revizyon 40).
+ */
+function sendSnapshot(target, room, ownerId = null) {
   const g = room.game;
   if (!g) return;
   target.emit(NET_EVENTS.WORLD_SNAPSHOT, {
+    ...(Number.isInteger(ownerId) ? { diplomacy: g.combat.diplomacy.snapshotFor(ownerId) } : {}),
     owner: Buffer.from(g.map.owner),       // kopya: sonraki tick'lerden etkilenmez
     buildings: g.map.exportBuildings(),    // [kök karo, kod, ...] (çok karolu binalar)
     ruins: g.map.exportRuins(g.combat.time), // [karo, bitiş ms, ...] aktif bomba kraterleri
@@ -27369,7 +27842,7 @@ function resumeSession(socket, payload = {}) {
     startedAt: room.startedAt,
     suddenDeath: g.suddenDeath,
   });
-  sendSnapshot(socket, room);                  // tam harita: kaçırılanlar telafi edilir
+  sendSnapshot(socket, room, player.ownerId);  // tam harita + güncel ittifak durumu: kaçırılanlar telafi edilir
   g.router.addViewer(socket.id, player.ownerId);
   if (g.suddenDeath) {
     socket.emit(NET_EVENTS.MATCH_SUDDEN_DEATH, {
@@ -27440,7 +27913,7 @@ function accountBusy(accountId) {
 /**
  * account:link { provider, subject, label? } (ack)
  * Misafir hesabı Google/Apple kimliğine bağlar (veri aynen kalır) ya da kimlik zaten bir hesaptaysa o hesaba geçer / birleştirir.
- * NOT: sağlayıcı kimliği henüz sunucuda DOĞRULANMIYOR (test sağlayıcısı); bu yüzden üretimde ALLOW_UNVERIFIED_AUTH_BONUS=1 olmadan kapalı.
+ * NOT: sağlayıcı kimliği henüz sunucuda DOĞRULANMIYOR (test sağlayıcısı); bu yüzden ÜRETİMDE HER ZAMAN kapalı (ALLOW_UNVERIFIED_AUTH_BONUS üretimde yok sayılır; Revizyon 40).
  */
 function handleAccountLink(socket, p, ack) {
   const done = typeof ack === 'function' ? ack : noop;
@@ -27840,6 +28313,11 @@ function handleBomb(socket, p) {
 // SOCKET BAĞLANTILARI
 // ---------------------------------------------------------------------
 /** Hız sınırına takılan isteğe, olay türüne uygun bir ret yanıtı döner. */
+/** net:ping (ack): canlılık sorgusu. İstemci uygulama ön plana dönünce yollar; 2 sn içinde cevap yoksa soketi yeniler. */
+function handlePing(ack) {
+  if (typeof ack === 'function') ack({ ok: true, t: Date.now() });
+}
+
 function rejectLimited(socket, event, args) {
   const ack = args.find((a) => typeof a === 'function');
   if (ack) return ack({ ok: false, reason: 'rate_limited' });
@@ -27920,6 +28398,7 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.ACCOUNT_BUY_ARCHIVE, (p, ack) => handleBuyArchive(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.TUTORIAL_SKIP, (_p, ack) => handleTutorialSkip(socket, typeof _p === 'function' ? _p : ack));
   on(NET_EVENTS.SESSION_RESUME, (p) => resumeSession(socket, p));
+  on(NET_EVENTS.NET_PING, (p, ack) => handlePing(typeof p === 'function' ? p : ack));
 
   on(NET_EVENTS.ACTION_ATTACK, (p) => handleAttack(socket, p));
   on(NET_EVENTS.ACTION_NAVAL, (p) => handleNaval(socket, p));
@@ -28159,11 +28638,45 @@ cat > "vite.config.js" << '__VANTAGE_EOF__'
 // VANTAGE: World PvP - vite.config.js
 // Capacitor, `dist` klasörünü paketler (capacitor.config.json -> webDir).
 // Sunucu adresi .env üzerinden okunur (VITE_SERVER_URL), bkz. .env.example.
+//
+// REVİZYON 40 - TEST ARAYÜZÜ ÜRETİME GİRMEZ:
+//   - `vite` geliştirme sunucusunda  : __VANTAGE_DEV_TOOLS__ = true  (sahte ödeme / giriş / reklam pencereleri çalışır)
+//   - `vite build` (Render, Capacitor): __VANTAGE_DEV_TOOLS__ = false VE js/utils/TestProviders.js,
+//     js/utils/TestProvidersStub.js ile DEĞİŞTİRİLİR; TestUI.js (sahte pencereler) paketin dışında kalır.
+//     `npm run build` sonunda scripts/verifyBuild.mjs paketi tarar, kalıntı varsa derleme BAŞARISIZ olur.
 // =====================================================================
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig(({ mode }) => {
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const REAL_TEST_PROVIDERS = path.resolve(ROOT, 'js/utils/TestProviders.js');
+const STUB_TEST_PROVIDERS = path.resolve(ROOT, 'js/utils/TestProvidersStub.js');
+
+/**
+ * Üretimde TestProviders.js içe aktarımlarını boş yer tutucuya çevirir. `enabled` = test arayüzü AÇIK mı:
+ * false ise (üretim) değiştirme yapılır. Yalnızca gerçek dosya yolu eşleşirse çalışır (başka dosyalara dokunmaz).
+ */
+export function stripTestProviders(testUiEnabled) {
+  return {
+    name: 'vantage-strip-test-providers',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (testUiEnabled) return null;
+      if (!/TestProviders\.js$/.test(source)) return null;
+      const base = importer ? path.dirname(importer.split('?')[0]) : ROOT;
+      const resolved = path.resolve(base, source);
+      return resolved === REAL_TEST_PROVIDERS ? STUB_TEST_PROVIDERS : null;
+    },
+  };
+}
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+
+  // Test arayüzü YALNIZCA `vite` geliştirme sunucusunda (npm run dev / dev:all) açıktır. `vite build` her zaman kapalı
+  // (mode ne olursa olsun) ve `--mode production` ile çalışan sunucu da kapalıdır: şüphede kapalı.
+  const testUi = command === 'serve' && mode !== 'production';
 
   // Üretim derlemesinde sunucu adresi zorunlu: mobil uygulama "localhost"
   // veya telefonun kendi adresine bağlanamaz.
@@ -28178,6 +28691,12 @@ export default defineConfig(({ mode }) => {
   return {
     // Capacitor dosyaları göreli yoldan yükler (file:// / capacitor://)
     base: './',
+
+    plugins: [stripTestProviders(testUi)],
+
+    define: {
+      __VANTAGE_DEV_TOOLS__: JSON.stringify(testUi),
+    },
 
     build: {
       outDir: 'dist',
@@ -29981,7 +30500,7 @@ cat > "js/scenes/QuestScene.js" << '__VANTAGE_EOF__'
 //   (mağaza sahnesiyle aynı yöntem).
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { dayKey, msUntilDayEnd } from '../config.js';
 import {
   QUEST_TIERS, QUEST_DAILY_TOTAL, QUEST_RULES, ACHIEVEMENT_TOKEN_TOTAL,
@@ -30024,8 +30543,7 @@ export class QuestScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this.tab = data && data.tab === 'ach' ? 'ach' : 'quests';
     this.scroll = 0;
     this.vel = 0;
@@ -30340,9 +30858,15 @@ export class QuestScene extends Phaser.Scene {
     }
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 
@@ -30910,7 +31434,7 @@ cat > "js/scenes/SeasonScene.js" << '__VANTAGE_EOF__'
 //   Kaydırma / dokunuş ayrımı: TOUCH.tapSlop (10 px) üstü hareket = kaydırma, altı = dokunuş.
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { DAY_RESET } from '../config.js';
 import {
   SEASON_RULES, SEASON_PREMIUM, tierStates, seasonProgress, seasonClaimableCount, trackSummary, passRank, passUpgradePrice, viewPass,
@@ -31013,8 +31537,7 @@ export class SeasonScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this.scrollX = 0;
     this.vel = 0;
     this._drag = null;
@@ -31784,9 +32307,15 @@ export class SeasonScene extends Phaser.Scene {
     }
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._closeModal();
     this._rebuild();
   }
@@ -32653,6 +33182,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon, rankIconId } from '../ui/Icons.js';
 import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const PAD = 12;
@@ -32673,8 +33203,7 @@ export class ProfileScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this.scroll = 0;
     this.vel = 0;
     this._drag = null;
@@ -32957,9 +33486,15 @@ export class ProfileScene extends Phaser.Scene {
     this._drag = null;
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 
@@ -32998,6 +33533,7 @@ import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const TAB_H = 38;
@@ -33023,8 +33559,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     const wanted = data && data.category;
     this.category = LEADERBOARD.categories.some((c) => c.id === wanted) ? wanted : 'lp';
     this.cache = {};          // kategori -> sunucu cevabı
@@ -33305,9 +33840,15 @@ export class LeaderboardScene extends Phaser.Scene {
     this._drag = null;
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 
@@ -33996,7 +34537,7 @@ cat > "js/scenes/InventoryScene.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import Phaser from 'phaser';
 import { previewTick } from '../ui/UiRuntime.js';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { RANKED } from '../config.js';
 import { FLAG_CATALOG, drawFlag, RARITY } from '../data/flags.js';
 import {
@@ -34058,8 +34599,7 @@ export class InventoryScene extends Phaser.Scene {
   create() {
     this.world = this.registry.get('world');
     this.audio = this.registry.get('audio');
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
 
     this.cat = 'flag';
     this.onlyOwned = true; // "Sadece Sahip Olduklarım"
@@ -34658,9 +35198,15 @@ export class InventoryScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // YENİDEN BOYUTLANDIRMA / KARE GÜNCELLEMESİ
   // -------------------------------------------------------------------
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._layoutAll();
   }
 
@@ -35073,18 +35619,52 @@ cat > "js/ui/Layout.js" << '__VANTAGE_EOF__'
 // MOBİL (DOKUNMATİK) YERLEŞİM YARDIMCILARI. Saf JS: Phaser / DOM'a bağlı DEĞİL (DOM yoksa güvenli varsayılan).
 //
 //   - Güvenli alan (çentik / gezinme çubuğu): CSS env(safe-area-inset-*) değerleri okunur ve HUD'a verilir.
-//   - Dokunma ölçüleri: alt çubuk düğmeleri en az 56 px, diğer düğmeler en az 44 px, aralıklar en az 8 px.
-//   - dockRowLayout(): alt çubuğun ikinci satırı (GERİ ÇEK | % düğmeleri | İŞARET | BOMBA AT) hesabı.
+//   - Dokunma ölçüleri (Revizyon 39): hit alanı en az 48 px (Material 48 dp / Apple 44 pt), ana eylemler 56 px, aralık en az 8 px,
+//     tehlikeli eylemler komşudan en az 16 px uzak.
+//   - dockRowLayout(): TEK satırlık BAŞPARMAK çubuğu: sol köşe % düğmeleri, sağ köşe BOMBA + İNŞA, GERİ ÇEK ortada.
+//   - applySafeViewport(): Menü / Mağaza / Ayarlar gibi sahneleri çentik ve yuvarlak köşelerin içine alır.
+//   - classifyGesture(): dokunuş mu kaydırma mı (harita karo seçimi).
 //   - rectsOverlap / rectInside: yerleşim testleri ve hata ayıklama için.
 // =====================================================================
 
 export const TOUCH = Object.freeze({
-  bar: 56,      // alt çubuktaki her düğmenin en küçük kenarı
-  min: 44,      // diğer tüm düğmelerin en küçük DOKUNMA alanı
-  gap: 8,       // alt çubuk düğmeleri arası en küçük boşluk
-  edgePad: 6,   // ekranın alt kenarından en az bu kadar içeride
-  tapSlop: 10,  // parmak bu kadar (px) kaymadan kalktıysa DOKUNUŞ, fazla kaydıysa KAYDIRMA sayılır (seçim iptal)
+  bar: 56,      // ana eylem düğmeleri (alt çubuk, onay / iptal): en küçük kenar
+  min: 48,      // her dokunma hedefinin en küçük ALANI (Material 48 dp; Apple 44 pt'yi de karşılar). Görsel küçükse hit alanı büyür
+  apple: 44,    // Apple HIG alt sınırı (yalnızca testlerde "kesin ihlal" eşiği)
+  gap: 8,       // komşu dokunma hedefleri arası en küçük boşluk (Material: 8 dp)
+  danger: 16,   // tehlikeli eylemler (GERİ ÇEK, AYRIL, SİL) komşularından en az bu kadar uzak durur
+  edgePad: 8,   // ekranın alt kenarından en az bu kadar içeride
+  tapSlop: 12,  // dokunmatik: parmak bu kadar (px) kaymadan kalktıysa DOKUNUŞ, fazla kaydıysa KAYDIRMA sayılır (seçim iptal)
+  mouseSlop: 6, // fare: daha hassas
 });
+
+/** Dokunuş / kaydırma ayrımı sabitleri (GameScene ve kaydırılan listeler aynı değerleri kullanır). */
+export const TAP = Object.freeze({
+  maxMs: 400,        // bu süreden uzun basılı tutma dokunuş değildir
+  doubleMs: 450,     // çift dokunuş penceresi
+  doubleDist: 34,    // iki dokunuş arası en fazla mesafe (px)
+});
+
+/** Dokunmatik mi fare mi: kayma toleransı (px). */
+export function tapSlopFor(isTouch) {
+  return isTouch ? TOUCH.tapSlop : TOUCH.mouseSlop;
+}
+
+/**
+ * Bir parmak hareketini sınıflar. SAF işlev (GameScene'in karo seçme kararı buna dayanır).
+ *   dist    : başlangıçtan en uzak sapma (px)
+ *   ms      : basılı kalma süresi
+ *   touch   : dokunmatik mi
+ *   pointers: ekranda aynı anda kaç parmak var (2+ = çimdik / çoklu dokunuş)
+ *   moved   : önceden "kaydırma" olarak işaretlendi mi (bir kez aşılan eşik geri alınmaz)
+ * @returns {'tap'|'pan'|'pinch'|'hold'}
+ */
+export function classifyGesture({ dist = 0, ms = 0, touch = true, pointers = 1, moved = false } = {}) {
+  if (pointers >= 2) return 'pinch';
+  if (moved || dist > tapSlopFor(touch)) return 'pan';
+  if (ms >= TAP.maxMs) return 'hold';
+  return 'tap';
+}
 
 /** Güvenli alan payları (CSS px). Yatay modda çentik genelde sol / sağda, gezinme çubuğu altta olur. */
 export const SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -35134,46 +35714,72 @@ export function readSafeInsets() {
 }
 
 /**
- * Alt çubuğun ikinci satırı: [GERİ ÇEK] [yüzde x n] [İŞARET] [BOMBA AT].
- * Soldan GERİ ÇEK, sağdan İŞARET + BOMBA AT yaslanır; yüzde düğmeleri aradaki boşlukta ortalanır.
- * Yer yetmezse önce yan düğmeler daralır (en az 60), sonra yüzde düğmeleri (en az 48, yalnızca çok dar ekranda).
- * @returns {{ok:boolean, retreat:{x:number,w:number}, pct:{x:number,w:number}[], emote:{x:number,w:number}, bomb:{x:number,w:number}}}
+ * TEK satırlık başparmak çubuğu (Revizyon 39). Yatay telefonda iki başparmak ekranın ALT KÖŞELERİNDEDİR:
+ *   SOL köşe : saldırı yüzdeleri (n düğme)             SAĞ köşe : [BOMBA AT] [İNŞA]
+ *   ORTA     : GERİ ÇEK (yalnızca saldırı varken görünür), iki yanından en az 16 px boşlukla (kazara basılmasın)
+ * Yer yetmezse önce sağ düğmeler (88 > 68), sonra yüzde düğmeleri (56 > 48) daralır; GERİ ÇEK 72 px'e sığmazsa
+ * satırın ÜSTÜNE, sol köşeye çıkar (above = true).
+ * @returns {{ok:boolean, pw:number, pct:{x:number,w:number}[], retreat:{x:number,w:number,above:boolean}, bomb:{x:number,w:number}, build:{x:number,w:number}}}
  */
 export function dockRowLayout(totalW, left = 0, right = 0, nPct = 5) {
   const GAP = TOUCH.gap;
+  const DANGER = TOUCH.danger;
   const x0 = left + 8;
   const x1 = totalW - right - 8;
   const avail = x1 - x0;
-  const EW = TOUCH.bar; // İŞARET düğmesi (kare)
+  const RET_MIN = 72;
+  const RET_MAX = 112;
   let pw = TOUCH.bar;
-  let side = 72;
-  const SIDE_MAX = 112;
-  const gaps = (n) => (n + 2) * GAP;
-  let need = 2 * side + nPct * pw + EW + gaps(nPct);
-  if (avail < need) {
-    side = Math.max(60, side - Math.ceil((need - avail) / 2));
-    need = 2 * side + nPct * pw + EW + gaps(nPct);
-  }
-  if (avail < need) {
-    pw = Math.max(48, pw - Math.ceil((need - avail) / nPct));
-    need = 2 * side + nPct * pw + EW + gaps(nPct);
-  }
-  const ok = avail >= need && pw >= TOUCH.bar;
-  let slack = Math.max(0, avail - need);
-  const grow = Math.min(SIDE_MAX - side, Math.floor(slack / 2));
-  side += grow;
-  slack -= grow * 2;
+  let bw = 88;
+  const leftW = () => nPct * pw + (nPct - 1) * GAP;
+  const rightW = () => 2 * bw + GAP;
+  const retW = () => avail - leftW() - rightW() - 2 * DANGER;
+  while (retW() < RET_MIN && bw > 68) bw -= 2;
+  while (retW() < RET_MIN && pw > 48) pw -= 1;
+  const fits = avail >= leftW() + rightW() + DANGER; // GERİ ÇEK yukarı çıksa bile iki küme çakışmasın
+  const above = retW() < RET_MIN;
+  const ok = fits && pw >= 48;
 
-  const retreat = { x: x0, w: side };
-  const bomb = { x: x1 - side, w: side };
-  const emote = { x: bomb.x - GAP - EW, w: EW };
-  const groupW = nPct * pw + (nPct - 1) * GAP;
-  const leftEdge = retreat.x + retreat.w + GAP;
-  const rightEdge = emote.x - GAP;
-  const startX = Math.round(leftEdge + Math.max(0, (rightEdge - leftEdge - groupW) / 2));
   const pct = [];
-  for (let i = 0; i < nPct; i++) pct.push({ x: startX + i * (pw + GAP), w: pw });
-  return { ok, retreat, pct, emote, bomb };
+  for (let i = 0; i < nPct; i++) pct.push({ x: x0 + i * (pw + GAP), w: pw });
+  const build = { x: x1 - bw, w: bw };
+  const bomb = { x: build.x - GAP - bw, w: bw };
+  let retreat;
+  if (above) {
+    retreat = { x: x0, w: Math.max(RET_MIN, Math.min(RET_MAX, 96)), above: true };
+  } else {
+    const rw = Math.min(RET_MAX, retW());
+    const leftEnd = x0 + leftW() + DANGER;
+    retreat = { x: Math.round(leftEnd + (retW() - rw) / 2), w: rw, above: false };
+  }
+  return { ok, pw, pct, retreat, bomb, build };
+}
+
+/**
+ * Güvenli alan görünüm penceresi (Revizyon 39). Menü, Mağaza, Ayarlar gibi sahneler tam ekran düzen kurar ve çentik /
+ * yuvarlak köşe / gezinme çubuğunun altında kalabilir. Bu işlev ana kameranın görünüm penceresini güvenli alana daraltır;
+ * sahne bu kutuyla ({w, h}) kendi düzenini kurar. Güvenli alan yoksa hiçbir şey değişmez (kamera dokunulmaz).
+ * Yön değişince sahnenin yeniden boyutlandırma işleyicisinde yeniden çağrılır.
+ * @param {object} [size] yeniden boyutlandırma olayının { width, height } değeri (yoksa scale.width / height)
+ * @returns {{w:number, h:number, left:number, top:number}}
+ */
+export function applySafeViewport(scene, size) {
+  const W = size && size.width > 0 ? size.width : scene.scale.width;
+  const H = size && size.height > 0 ? size.height : scene.scale.height;
+  const s = readSafeInsets();
+  const L = s.left;
+  const R = s.right;
+  const T = s.top;
+  const B = s.bottom;
+  const w = Math.max(1, W - L - R);
+  const h = Math.max(1, H - T - B);
+  const cam = scene.cameras && scene.cameras.main;
+  const insetNow = !!(L || R || T || B);
+  if (cam && typeof cam.setViewport === 'function' && (insetNow || scene.__safeApplied)) {
+    cam.setViewport(L, T, w, h);
+    scene.__safeApplied = insetNow;
+  }
+  return { w, h, left: L, top: T };
 }
 
 /** İki dikdörtgen {x,y,w,h} kesişiyor mu? (kenar teması kesişme sayılmaz) */
@@ -35870,6 +36476,7 @@ import { runtime } from '../ui/UiRuntime.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, shutterTo } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 export const AUTH_WARNING = 'Uyarı: Hesabını bağlamazsan cihaz değiştirdiğinde verilerin silinir';
 
@@ -35888,8 +36495,7 @@ export class AuthScene extends Phaser.Scene {
     this.audio = this.registry.get('audio');
     this._unsubs = [];
     this._busy = false;
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
 
     // Bağlı hesap + kayıtlı kimlik: giriş ekranı gerekmez, doğrudan menüye (otomatik giriş; menü kapakları açarak girer)
     if (this.auth && !this.auth.needsAuthScreen()) {
@@ -36237,9 +36843,15 @@ export class AuthScene extends Phaser.Scene {
     l.line.fillRect(Math.round(cx - w / 2), Math.round(cy + 9), Math.round(w), 1);
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     if (this.modal) this.modal.close();
     this._layout();
   }
@@ -36343,6 +36955,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { SegmentedRow, ToggleRow, SliderRow, ButtonRow, InfoRow } from '../ui/SettingRows.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const MARGIN = 14;
 const MAX_W = 640;
@@ -36372,8 +36985,7 @@ export class SettingsScene extends Phaser.Scene {
     this.auth = this.registry.get('auth');
     this.audio = this.registry.get('audio');
     this.settings = this.registry.get('settings') || new GameSettings();
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this._unsubs = [];
     this._busy = false;
     this.tab = data && SETTINGS_TABS.some((t) => t.id === data.tab) ? data.tab : 'audio';
@@ -36543,14 +37155,15 @@ export class SettingsScene extends Phaser.Scene {
       audio: a, buttons: [{ key: 'link', label: 'HESABI BAĞLA', fill: COLORS.btnActive, icon: 'globe', onTap: () => this._link() }],
     });
     this.outRow = new ButtonRow(this, {
-      audio: a, buttons: [
-        { key: 'out', label: 'ÇIKIŞ YAP', fill: COLORS.btn, onTap: () => this._askLogout() },
-        { key: 'del', label: 'HESABI SİL', fill: COLORS.btnDanger, onTap: () => this._askDelete() },
-      ],
+      audio: a, buttons: [{ key: 'out', label: 'ÇIKIŞ YAP', fill: COLORS.btn, onTap: () => this._askLogout() }],
+    });
+    // HESABI SİL ayrı satırda ve ÇIKIŞ YAP'tan 24 px uzakta (kazara dokunuş olmasın); ayrıca onay penceresi ister
+    this.delRow = new ButtonRow(this, {
+      audio: a, padTop: 24, divider: false, buttons: [{ key: 'del', label: 'HESABI SİL', fill: COLORS.btnDanger, onTap: () => this._askDelete() }],
     });
     this.linkBtn = this.linkRow.btns.link;
     this.outBtn = this.outRow.btns.out;
-    this.delBtn = this.outRow.btns.del;
+    this.delBtn = this.delRow.btns.del;
     this.legalRow = new ButtonRow(this, {
       audio: a, desc: 'YASAL', buttons: [
         { key: 'privacy', label: 'GİZLİLİK POLİTİKASI', fill: COLORS.btn, onTap: () => this._legal('privacy') },
@@ -36559,7 +37172,7 @@ export class SettingsScene extends Phaser.Scene {
     });
     this.privacyBtn = this.legalRow.btns.privacy;
     this.termsBtn = this.legalRow.btns.terms;
-    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.linkRow, this.outRow, this.legalRow);
+    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.linkRow, this.outRow, this.delRow, this.legalRow);
 
     this.version = text(this, 0, 0, `v${APP_VERSION}`, 11, THEME_CSS.textMute, false, 25).setOrigin(1, 1);
     this.connText = text(this, 0, 0, '', 10, THEME_CSS.textDim, true, 25).setOrigin(1, 1);
@@ -36674,9 +37287,15 @@ export class SettingsScene extends Phaser.Scene {
     this._refresh();
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     if (this.modal) this.modal.close();
     this._layout();
     this._refresh();
@@ -38590,6 +39209,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
 import { makeIcon, setIcon } from '../ui/Icons.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const PAD = 12;
@@ -38610,8 +39230,7 @@ export class RankedScene extends Phaser.Scene {
     this.world = this.registry.get('world');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this.scroll = 0;
     this.vel = 0;
     this._drag = null;
@@ -38880,9 +39499,15 @@ export class RankedScene extends Phaser.Scene {
     this._drag = null;
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 
@@ -39678,8 +40303,9 @@ import { estimateLines } from './Modal.js';
 const LABEL = 13;
 const DESC = 11;
 const LINE = 14;
-const BTN_H = 36;
-const PAD_Y = 8;
+// Revizyon 39: düğme 44 px yüksek (dokunma alanı 48'e tamamlanır), satır içi dikey boşluk 10 px: komşu satırların dokunma alanları >= 8 px aralıklı
+export const BTN_H = 44;
+export const PAD_Y = 10;
 
 /** Açıklama metninin tahmini yüksekliği (kelime sarmalı ile). */
 const descHeight = (str, w) => (str ? estimateLines(str, DESC, w) * LINE : 0);
@@ -39893,12 +40519,14 @@ export class SliderRow extends Row {
 // ---------------------------------------------------------------------
 export class ButtonRow extends Row {
   /**
-   * @param {{buttons:Array<{key:string,label:string,fill?:number,icon?:string,onTap:()=>void}>, desc?:string, audio?:object}} o
+   * @param {{buttons:Array<{key:string,label:string,fill?:number,icon?:string,onTap:()=>void}>, desc?:string, audio?:object, padTop?:number}} o
+   *   padTop: satırın üstüne eklenen boşluk (tehlikeli eylem satırı diğer düğmelerden uzak dursun diye)
    */
   constructor(scene, o) {
     super(scene, o);
     this.kind = 'buttons';
     this.descSrc = o.desc || '';
+    this.padTop = o.padTop || 0;
     this.desc = this._add(text(scene, 0, 0, '', DESC, THEME_CSS.textDim, false, this.depth));
     this.btns = {};
     this.list = o.buttons.map((b) => {
@@ -39912,13 +40540,13 @@ export class ButtonRow extends Row {
 
   measure(w) {
     if (this.hidden) return 0;
-    return PAD_Y + descHeight(this.descSrc, w) + (this.descSrc ? 4 : 0) + BTN_H + PAD_Y;
+    return this.padTop + PAD_Y + descHeight(this.descSrc, w) + (this.descSrc ? 4 : 0) + BTN_H + PAD_Y;
   }
 
   place(x, y, w) {
     const h = this.measure(w);
     this.x = x; this.y = y; this.w = w;
-    let by = y + PAD_Y;
+    let by = y + this.padTop + PAD_Y;
     if (this.descSrc) {
       this.desc.setText(this.descSrc).setWordWrapWidth(w).setPosition(x, by);
       by += descHeight(this.descSrc, w) + 4;
@@ -40340,7 +40968,7 @@ export const HOWTO_DOC = Object.freeze({
     'GENİŞLE VE SALDIR\n\nAlttaki yüzde düğmesiyle askerlerinin ne kadarını göndereceğini seç.\n\n' +
     'Boş araziye ÇİFT dokun: askerlerin orayı ele geçirir. Rakibin bölgesine bir kez dokun, açılan kartta SALDIR\'a bas.\n\n' +
     'Gemiler yalnızca denizde yol alır; kıyıdaki limandan adalara çıkarma yapabilirsin.',
-    'İNŞA ET\n\nAlttaki kartı basılı tutup parlayan alana sürükle: ŞEHİR asker kapasiteni ve üretimini artırır, FABRİKA ve LİMAN altın kazandırır, liman gemiyle ticaret yapar.\n\n' +
+    'İNŞA ET\n\nSağ alttaki İNŞA düğmesine bas, açılan menüden binayı seç, haritada yerine dokun ve İNŞA ET\'e onayla: ŞEHİR asker kapasiteni ve üretimini artırır, FABRİKA ve LİMAN altın kazandırır, liman gemiyle ticaret yapar.\n\n' +
     'Hesabını bağlarsan ilerlemen cihaz değiştirsen de kaybolmaz.',
   ]),
 });
@@ -42084,6 +42712,295 @@ android/build/
 ios/App/Pods/
 *.log
 .DS_Store
+__VANTAGE_EOF__
+
+mkdir -p "scripts"
+cat > "scripts/verifyBuild.mjs" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - scripts/verifyBuild.mjs
+// ÜRETİM DERLEMESİ DENETİMİ (Revizyon 40). `npm run build` sonunda otomatik çalışır.
+//
+// dist/ içinde sahte (test) ödeme / giriş / reklam arayüzünden KALINTI varsa derlemeyi BAŞARISIZ sayar (çıkış kodu 1).
+// Böylece Render'a / mağazaya sahte "Satın Al / İptal" pencereleri içeren bir paket yanlışlıkla gitmez.
+//
+//   node scripts/verifyBuild.mjs [dist-klasörü]
+//
+// Bilerek geliştirme derlemesi alınıyorsa (örn. yerel deneme) VANTAGE_SKIP_BUILD_VERIFY=1 ile atlanabilir;
+// üretim / Render derlemesinde ATLAMAYIN.
+// =====================================================================
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Yalnızca test arayüzü dosyalarında bulunan, ASCII (küçültmede bozulmayan) işaretler. */
+export const FORBIDDEN_MARKERS = Object.freeze([
+  'vantage-testui-style',
+  'vantage-test-banner',
+  'vantage_test_identity_v1',
+  'vt-overlay',
+]);
+
+function walk(dir, out = []) {
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name);
+    const st = fs.statSync(p);
+    if (st.isDirectory()) walk(p, out);
+    else if (/\.(js|mjs|html|css|map)$/i.test(name)) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * @param {string} distDir
+ * @returns {{ok:boolean, files:number, hits:{file:string, marker:string}[], error?:string}}
+ */
+export function verifyBuild(distDir) {
+  if (!fs.existsSync(distDir) || !fs.statSync(distDir).isDirectory()) {
+    return { ok: false, files: 0, hits: [], error: `${distDir} klasörü yok (önce vite build çalışmalı).` };
+  }
+  const files = walk(distDir);
+  const hits = [];
+  for (const f of files) {
+    const text = fs.readFileSync(f, 'utf8');
+    for (const marker of FORBIDDEN_MARKERS) {
+      if (text.includes(marker)) hits.push({ file: path.relative(distDir, f), marker });
+    }
+  }
+  return { ok: files.length > 0 && hits.length === 0, files: files.length, hits, ...(files.length === 0 ? { error: 'dist boş.' } : {}) };
+}
+
+const isMain = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  if (process.env.VANTAGE_SKIP_BUILD_VERIFY === '1') {
+    console.warn('[verifyBuild] VANTAGE_SKIP_BUILD_VERIFY=1: derleme denetimi ATLANDI (üretimde kullanmayın).');
+    process.exit(0);
+  }
+  const dist = path.resolve(process.argv[2] || 'dist');
+  const res = verifyBuild(dist);
+  if (!res.ok) {
+    console.error('[verifyBuild] BAŞARISIZ: ' + (res.error || 'üretim paketinde test arayüzü kalıntısı bulundu.'));
+    for (const h of res.hits) console.error(`  - ${h.file}: "${h.marker}"`);
+    process.exit(1);
+  }
+  console.log(`[verifyBuild] TAMAM: ${res.files} dosya tarandı, test arayüzü kalıntısı yok.`);
+}
+__VANTAGE_EOF__
+
+mkdir -p "server"
+cat > "server/envGuard.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - server/envGuard.js
+// ORTAM KAPISI (Revizyon 40): "güvenli varsayılan" (fail-closed).
+//
+// Eski kural şöyleydi: "NODE_ENV production DEĞİLSE veya ALLOW_*=1 İSE izin ver". Bu, Render'da
+// ALLOW_TEST_PURCHASES=1 unutulursa üretimde de test satın almayı AÇIK bırakıyordu.
+//
+// Yeni kural: PRODUCTION'da test satın alma ve doğrulanmamış hesap bağlama / bağlama ödülü,
+// ALLOW_* değişkenleri ne olursa olsun HER ZAMAN kapalıdır. ALLOW_* yalnızca geliştirmede etkilidir.
+//
+// "Üretim" şu durumlarda sayılır (biri yeterli):
+//   - NODE_ENV büyük / küçük harf ve boşluk fark etmeksizin "production"
+//   - Bilinen bir barındırma ortamı değişkeni var (Render: RENDER / RENDER_SERVICE_ID / RENDER_EXTERNAL_URL,
+//     Railway, Fly.io, Heroku, Cloud Run). Böylece NODE_ENV unutulsa bile Render'da kapı kapalı kalır.
+//   - VANTAGE_FORCE_PRODUCTION=1 (bilerek zorlamak için)
+//
+// Bu dosya DOSYA / AĞ OKUMAZ; yalnızca verilen env nesnesine bakar (testlerde kolayca denenir).
+// =====================================================================
+
+/** Bu değişkenlerden biri doluysa süreç bir barındırma (üretim) ortamında çalışıyor demektir. */
+export const HOSTING_MARKERS = Object.freeze([
+  'RENDER',
+  'RENDER_SERVICE_ID',
+  'RENDER_EXTERNAL_URL',
+  'RAILWAY_ENVIRONMENT',
+  'FLY_APP_NAME',
+  'DYNO',
+  'K_SERVICE',
+]);
+
+/** Üretim ortamında bilerek yok sayılan (kilitli) geliştirme bayrakları. */
+export const DEV_ONLY_FLAGS = Object.freeze(['ALLOW_TEST_PURCHASES', 'ALLOW_UNVERIFIED_AUTH_BONUS']);
+
+const isSet = (v) => typeof v === 'string' && v.trim() !== '' && v.trim() !== '0' && v.trim().toLowerCase() !== 'false';
+
+/**
+ * Süreç üretimde mi? (fail-closed: şüphede üretim sayılır)
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function isProductionEnv(env = process.env) {
+  const nodeEnv = typeof env.NODE_ENV === 'string' ? env.NODE_ENV.trim().toLowerCase() : '';
+  if (nodeEnv === 'production') return true;
+  if (env.VANTAGE_FORCE_PRODUCTION === '1') return true;
+  for (const key of HOSTING_MARKERS) if (isSet(env[key])) return true;
+  return false;
+}
+
+/**
+ * Ortam bayraklarını çözer.
+ * @param {Record<string,string|undefined>} [env]
+ * @returns {{
+ *   production: boolean,
+ *   allowTestPurchases: boolean,
+ *   allowUnverifiedAuth: boolean,
+ *   ignored: string[],     // üretimde "1" verilmesine rağmen YOK SAYILAN bayraklar
+ *   warnings: string[]     // açılışta günlüğe yazılacak Türkçe uyarılar
+ * }}
+ */
+export function resolveEnvFlags(env = process.env) {
+  const production = isProductionEnv(env);
+  const ignored = [];
+  const warnings = [];
+
+  if (production) {
+    for (const name of DEV_ONLY_FLAGS) {
+      if (isSet(env[name])) {
+        ignored.push(name);
+        warnings.push(
+          `[GÜVENLİK] ${name} üretimde YOK SAYILDI (fail-closed). Bu değişkeni Render > Environment bölümünden silin.`
+        );
+      }
+    }
+  }
+  return {
+    production,
+    // Geliştirmede (production değilken) ikisi de varsayılan AÇIK; üretimde ALLOW_* değeri ne olursa olsun KAPALI.
+    allowTestPurchases: !production,
+    allowUnverifiedAuth: !production,
+    ignored,
+    warnings,
+  };
+}
+
+/** Açılış özeti (tek satır, sırları içermez). */
+export function describeEnv(flags) {
+  return flags.production
+    ? '[ortam] ÜRETİM: test satın alma KAPALI, doğrulanmamış hesap bağlama KAPALI, test ödülleri KAPALI.'
+    : '[ortam] GELİŞTİRME: test satın alma ve test hesap bağlama AÇIK (yalnızca yerel / test için).';
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/DevTools.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/DevTools.js
+// GELİŞTİRME ARAÇLARI KAPISI (Revizyon 40, fail-closed).
+//
+// Sahte (test) ödeme / giriş / reklam pencereleri YALNIZCA geliştirmede çalışır:
+//   - `vite` geliştirme sunucusunda (npm run dev / dev:all) vite.config.js `__VANTAGE_DEV_TOOLS__ = true` tanımlar.
+//   - `vite build` (üretim; Render ve Capacitor paketi) `__VANTAGE_DEV_TOOLS__ = false` tanımlar ve test sağlayıcı
+//     dosyaları (TestProviders.js / TestUI.js) pakete HİÇ girmez (bkz. vite.config.js, scripts/verifyBuild.mjs).
+//   - Node testlerinde (belge / document yok) açıktır: sahte pencereler otomatik onaylanır.
+//   - Tarayıcıda tanım YOKSA (ör. farklı bir derleme aracı) KAPALI kalır: şüphede kapalı.
+// =====================================================================
+/* global __VANTAGE_DEV_TOOLS__ */
+
+/** Geliştirme araçları (test sağlayıcıları, TestUI) açık mı? Derleme zamanında sabitlenir. */
+export const DEV_TOOLS =
+  typeof __VANTAGE_DEV_TOOLS__ === 'undefined'
+    ? typeof document === 'undefined'
+    : __VANTAGE_DEV_TOOLS__ === true;
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/TestProviders.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/TestProviders.js
+// TEST sağlayıcıları (sahte ödeme / giriş / reklam). YALNIZCA GELİŞTİRMEDE kullanılır (Revizyon 40).
+//
+// ÜRETİM DERLEMESİNDE BU DOSYA PAKETE GİRMEZ: vite.config.js, `vite build` sırasında bu dosyayı
+// js/utils/TestProvidersStub.js ile değiştirir (stub her fabrikada null döner). Ayrıca her fabrika
+// DEV_TOOLS kapalıysa null döner (ikinci savunma). Sahte pencereler (TestUI) yalnızca buradan çağrılır.
+//
+// Her sağlayıcıda `isTest = true` bulunur: servisler, sunucu üretim modundaysa (cüzdanda serverProduction)
+// geliştirme istemcisi bile olsa test sağlayıcısını kullanmaz.
+// =====================================================================
+import { STORE_CONFIG } from '../config.js';
+import { DEV_TOOLS } from './DevTools.js';
+import { testDialog, setTestBanner, testRewardedAd } from './TestUI.js';
+
+const TEST_ID_KEY = 'vantage_test_identity_v1';
+const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
+
+class TestIAPProvider {
+  constructor(world) { this.world = world; this.isTest = true; }
+
+  async purchase({ productId, priceUSD, title }) {
+    const choice = await testDialog({
+      title: 'TEST ÖDEMESİ',
+      body: `${title}\n$${priceUSD.toFixed(2)}\n(Gerçek ücret alınmaz)`,
+      buttons: [{ label: 'Satın Al', primary: true }, { label: 'İptal' }],
+    });
+    if (choice !== 0) return { ok: false, reason: 'cancelled' };
+    await new Promise((r) => setTimeout(r, 700)); // ödeme işleniyor simülasyonu
+    const rand = Math.random().toString(36).slice(2, 10);
+    return { ok: true, transactionId: `test_${productId}_${Date.now()}_${rand}` };
+  }
+
+  async restore() {
+    return { ok: true, productIds: this.world.profile.adsRemoved ? [STORE_CONFIG.removeAds.id] : [] };
+  }
+}
+
+/** Bu cihaza özgü kalıcı test kimliği: çıkış yapıp tekrar bağlanan oyuncu AYNI hesaba döner. */
+function testIdentity() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(TEST_ID_KEY);
+      if (saved && /^[a-z0-9]{8,24}$/.test(saved)) return saved;
+      const fresh = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem(TEST_ID_KEY, fresh);
+      return fresh;
+    }
+  } catch (_) { /* yoksay */ }
+  return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
+}
+
+class TestAuthProvider {
+  constructor() { this.isTest = true; }
+
+  async signIn(kind) {
+    const label = PROVIDER_LABEL[kind] || kind;
+    const choice = await testDialog({
+      title: `TEST GİRİŞİ (${label})`,
+      body: `Gerçek ${label} hesabı kullanılmaz.\nBu cihaza özgü test kullanıcısı ile devam edilsin mi?`,
+      buttons: [{ label: 'Devam Et', primary: true }, { label: 'İptal' }],
+    });
+    if (choice !== 0) return { ok: false, reason: 'cancelled' };
+    await new Promise((r) => setTimeout(r, 500));
+    return { ok: true, id: `test_${kind}_${testIdentity()}`, displayName: `Test ${label} Kullanıcısı` };
+  }
+
+  async signOut() { return { ok: true }; }
+}
+
+class TestAdProvider {
+  constructor() { this.isTest = true; }
+  showBanner() { setTestBanner(true); }
+  hideBanner() { setTestBanner(false); }
+  showRewarded({ reward, rewardText }) { return testRewardedAd({ seconds: 3, reward, rewardText }); }
+}
+
+/** Geliştirme dışında hep null: sahte sağlayıcı hiç oluşturulmaz. */
+export function createTestIapProvider(world) { return DEV_TOOLS ? new TestIAPProvider(world) : null; }
+export function createTestAuthProvider() { return DEV_TOOLS ? new TestAuthProvider() : null; }
+export function createTestAdProvider() { return DEV_TOOLS ? new TestAdProvider() : null; }
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/TestProvidersStub.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/TestProvidersStub.js
+// ÜRETİM DERLEMESİ için TestProviders.js yerine geçen BOŞ yer tutucu (Revizyon 40).
+// vite.config.js, `vite build` sırasında TestProviders.js içe aktarımlarını bu dosyaya çevirir; böylece
+// TestUI.js ve sahte "Onayla / İptal" pencereleri üretim paketine HİÇ girmez.
+//
+// Gerçek mağaza (Google Play / App Store), Google / Apple giriş ve reklam ağı bağlanana kadar üretimde
+// IAP / Auth / Ads servisleri "BEKLEMEDE" (sağlayıcı yok) çalışır: satın alma, giriş ve ödüllü reklam
+// düğmeleri "bu sürümde etkin değil" der; misafir oyun ve oyunun geri kalanı çalışır.
+// =====================================================================
+export function createTestIapProvider() { return null; }
+export function createTestAuthProvider() { return null; }
+export function createTestAdProvider() { return null; }
 __VANTAGE_EOF__
 
 [ -f .env.development ] || cp .env.example .env.development

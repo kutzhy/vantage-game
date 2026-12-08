@@ -17,7 +17,7 @@
 // =====================================================================
 import Phaser from 'phaser';
 import { previewTick } from '../ui/UiRuntime.js';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { RANKED } from '../config.js';
 import { FLAG_CATALOG, drawFlag, RARITY } from '../data/flags.js';
 import {
@@ -79,8 +79,7 @@ export class InventoryScene extends Phaser.Scene {
   create() {
     this.world = this.registry.get('world');
     this.audio = this.registry.get('audio');
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
 
     this.cat = 'flag';
     this.onlyOwned = true; // "Sadece Sahip Olduklarım"
@@ -679,9 +678,15 @@ export class InventoryScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // YENİDEN BOYUTLANDIRMA / KARE GÜNCELLEMESİ
   // -------------------------------------------------------------------
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._layoutAll();
   }
 

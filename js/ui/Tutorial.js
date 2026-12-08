@@ -8,7 +8,7 @@
 //
 // Dört adım (her biri gerçek oyun eylemiyle tamamlanır; sunucu aynı eylemleri bağımsız doğrular):
 //   1) TOPRAĞINI GENİŞLET -> parlayan boş araziye çift dokun
-//   2) FABRİKA KUR        -> kart basılı tut, parlayan alana sürükle, bırak
+//   2) FABRİKA KUR        -> İNŞA düğmesi -> kart -> haritada parlayan alana dokun -> İNŞA ET (Revizyon 39: yer seçme)
 //   3) ŞEHİR KUR          -> aynı şekilde
 //   4) RAKİBE SALDIR      -> rakip / kabileye dokun (sınır yoksa önce ona doğru genişle)
 // Eğitim HİÇBİR ödül (Jeton vb.) vermez: yalnızca mekanikleri öğretir. Dört adım bitince sunucu `tutorial:complete` ile
@@ -20,7 +20,6 @@ import { PAL, PAL_CSS } from './Plates.js';
 import { THEME, THEME_CSS } from './Theme.js';
 
 const TILE = 8;          // GameScene ile aynı: 1 karo = 8 dünya pikseli
-const DOCK_H = 128;      // HUD alt şerit yüksekliği (HUD.js ile aynı)
 const TOP_H = 54;        // HUD üst çubuk yüksekliği
 const SCAN_MS = 500;     // hedef taraması aralığı
 const NEXT_DELAY_MS = 1100; // adım bitince bir sonrakine geçmeden önce "TAMAM" gösterilir
@@ -41,13 +40,13 @@ const STEPS = Object.freeze([
     id: 'factory',
     building: 'FACTORY',
     title: 'FABRİKA KUR',
-    body: 'Alttaki FABRİKA kartını basılı tut, parlayan alana sürükleyip bırak. Bitince dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın kazandırır.',
+    body: 'Sağ alttaki İNŞA düğmesine bas, FABRİKA kartını seç, haritada parlayan alana dokunup İNŞA ET\'e bas. Bitince dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın kazandırır.',
   },
   {
     id: 'city',
     building: 'CITY',
     title: 'ŞEHİR KUR',
-    body: 'Alttaki ŞEHİR kartını basılı tut, parlayan alana sürükleyip bırak. Asker kapasiteni +25K artırır.',
+    body: 'Sağ alttaki İNŞA düğmesine bas, ŞEHİR kartını seç, haritada parlayan alana dokunup İNŞA ET\'e bas. Asker kapasiteni +25K artırır.',
   },
   {
     id: 'attack',
@@ -174,7 +173,7 @@ export class Tutorial {
     this.body.setWordWrapWidth(bw - 20);
     const bh = 8 + 13 + this.title.height + 3 + this.body.height + 8 + 26 + 8;
     const x = 10;
-    const y = Math.max(TOP_H + 6, h.h - DOCK_H - bh - 8);
+    const y = Math.max(TOP_H + 6, h.mapBottom() - bh - 24); // alttaki bilgi yazıları (taktik / bomba uçuşu, dockTop - 22) boş kalsın
     this.box.setPosition(x, y);
     h._resizeRect(this.box, bw, bh);
     this.tag.setPosition(x + 10, y + 7);
@@ -364,10 +363,7 @@ export class Tutorial {
         return;
       }
       this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor };
-      const body = poor
-        ? `Altının birikmesini bekle; ${BUILDINGS[id].name} kartı yeşil yanınca basılı tut ve parlayan alana sürükle.`
-        : STEPS[s].body;
-      if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+      this._syncBuildText();
       return;
     }
 
@@ -394,6 +390,30 @@ export class Tutorial {
     this._scan = near ? { kind: 'enemy', tile: b.enemy } : { kind: 'expand', tile: b.expand, toward: b.far };
   }
 
+  /** İnşa adımının o anki aşaması: 'button' (İNŞA düğmesi), 'menu' (kart seç), 'place' (haritada yer seç). */
+  _buildPhase() {
+    const t = this._scan;
+    const h = this.hud;
+    if (!t || t.kind !== 'build') return null;
+    if (h.placing && h.placing.id === t.building) return 'place';
+    if (h.buildMenuOpen) return 'menu';
+    return 'button';
+  }
+
+  /** Aşamaya göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
+  _syncBuildText() {
+    const t = this._scan;
+    if (!t || t.kind !== 'build' || this.state !== 'run') return;
+    const name = BUILDINGS[t.building].name;
+    const ph = this._buildPhase();
+    let body;
+    if (t.poor && ph !== 'place') body = `Altının birikmesini bekle; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
+    else if (ph === 'menu') body = `${name} kartına dokun.`;
+    else if (ph === 'place') body = 'Haritada parlayan alana dokun, sonra İNŞA ET\'e bas.';
+    else body = STEPS[this.step].body;
+    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+  }
+
   _showTarget() {
     const t = this._scan;
     if (!t) return;
@@ -412,13 +432,24 @@ export class Tutorial {
     const h = this.hud;
     const showable = !!t && this.state === 'run';
     this.showBtn.setVisible(showable && t.kind !== 'build');
+    // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
+    const phase = showable ? this._buildPhase() : null;
+    this.g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
+    this._boxShown(phase !== 'place');
+    if (phase) this._syncBuildText();
     if (!showable) return;
 
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const bounce = Math.sin(time / 190) * 5;
 
-    // İnşa kartına ok (kart altta; ok yukarıdan aşağıya bakar)
-    if (t.kind === 'build') {
+    // 1) İNŞA düğmesine ok (sağ altta; ok yukarıdan aşağıya bakar)  2) menüde ilgili karta ok  3) yer seçerken İNŞA ET'e ok
+    if (t.kind === 'build' && phase === 'button' && h.buildBtn.bg.visible) {
+      const r = h.buildBtn.hitRect();
+      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.gold, 1);
+      g.lineStyle(2, PAL.gold, 0.6 + 0.4 * pulse);
+      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    }
+    if (t.kind === 'build' && phase === 'menu') {
       const card = h.bmCards.find((c) => c.id === t.building);
       if (card && card.bg.visible) {
         const cx = card.bg.x + card.w / 2;
@@ -428,6 +459,14 @@ export class Tutorial {
         g.strokeRect(card.bg.x - 1, card.bg.y - 1, card.w + 2, card.bg.height + 2);
       }
     }
+    if (t.kind === 'build' && phase === 'place' && h.plConfirm.bg.visible && h.plConfirm.enabled) {
+      const r = h.plConfirm.hitRect();
+      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.ok, 1);
+      g.lineStyle(2, PAL.ok, 0.6 + 0.4 * pulse);
+      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    }
+    // Menü açıkken haritadaki halka çizilmez (karartmanın altında kalırdı)
+    if (phase === 'menu') return;
 
     if (!t || t.tile < 0) return;
     const color = t.kind === 'enemy' ? PAL.danger : t.kind === 'build' ? PAL.gold : PAL.ok;
@@ -439,8 +478,8 @@ export class Tutorial {
     const zoom = this.scene.zoom;
     const r = Math.max(14, (size * TILE * zoom) * 0.75) + pulse * 5;
 
-    const top = TOP_H + 6;
-    const bottom = h.h - DOCK_H - 6;
+    const top = h.mapTop();
+    const bottom = h.mapBottom();
     const inside = p.x > 8 && p.x < h.w - 8 && p.y > top && p.y < bottom;
 
     if (inside) {
@@ -453,11 +492,6 @@ export class Tutorial {
       // Ok: hedefin üstünde aşağı bakar (yukarıda yer yoksa altta, yukarı bakar)
       const above = p.y - r - 26 > top;
       this._arrow(g, p.x, above ? p.y - r - 6 + bounce : p.y + r + 6 - bounce, 0, above ? 1 : -1, color, 1);
-      // Kart -> hedef kesikli yol (yalnızca inşa adımı)
-      if (t.kind === 'build') {
-        const card = h.bmCards.find((c) => c.id === t.building);
-        if (card) this._dashed(g, card.bg.x + card.w / 2, card.bg.y - 22, p.x, p.y + r, time, PAL.gold);
-      }
     } else {
       // Ekran dışı: kenara sıkıştırılmış, hedefe bakan ok
       const cxs = h.w / 2;
@@ -467,6 +501,14 @@ export class Tutorial {
       const ey = Math.max(top + 24, Math.min(bottom - 24, cys + Math.sin(ang) * h.h));
       this._arrow(g, ex - Math.cos(ang) * bounce, ey - Math.sin(ang) * bounce, Math.cos(ang), Math.sin(ang), color, 1.3);
     }
+  }
+
+  /** Görev kutusunu (ve ATLA düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
+  _boxShown(v) {
+    if (this._boxVisible === v) return;
+    this._boxVisible = v;
+    [this.box, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
+    this.skipBtn.setVisible(v);
   }
 
   /** (x, y) ucuna bakan üçgen ok. (dx, dy) yön vektörü; ok ucu (x, y)'dedir. */

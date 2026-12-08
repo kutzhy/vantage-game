@@ -9,7 +9,7 @@
     "dev:server": "nodemon server/server.js",
     "dev:all": "concurrently -n CLIENT,SERVER -c cyan,magenta \"npm run dev\" \"npm run dev:server\"",
     "server": "node server/server.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/verifyBuild.mjs",
     "preview": "vite preview",
     "cap:add:android": "cap add android",
     "cap:add:ios": "cap add ios",

@@ -13,9 +13,15 @@ import { fs, THEME, THEME_CSS } from './Theme.js';
 import { Haptics } from '../utils/Haptics.js';
 import { plate, PAL } from './Plates.js';
 
-const W = 236;
-const H = 182;
+// Revizyon 39: tüm dokunma hedefleri >= 48 px, aralar >= 8 px (Apple 44 pt / Material 48 dp)
+const W = 296;
+const H = 252;
 const PAD = 16;
+const BTN_W = 128;
+const BTN_H = 48;
+const HIT_H = 48; // kaydırıcı dokunma alanı yüksekliği
+/** Testler ve yerleşim kontrolü için ölçüler. */
+export const VOLUME_LAYOUT = Object.freeze({ W, H, PAD, BTN_W, BTN_H, HIT_H });
 const TRACK_W = W - PAD * 2;
 const TRACK_H = 8;
 
@@ -49,18 +55,18 @@ export class VolumePanel {
     this.title = this._text('SES AYARLARI', 13, THEME_CSS.iceSoft, 1);
     // Panel / tuş süsü grafikleri de reg'ten geçer: HUD'da ana (dünya) kameradan gizlenir
     const deco = (g) => this._add(g, 2.5);
-    this.closeBtn = button(scene, 'X', 26, 26, () => this.setOpen(false), {
-      depth: this.depth + 2, size: 12, fill: COLORS.btn, audio, register: deco,
+    this.closeBtn = button(scene, 'X', 48, 48, () => this.setOpen(false), {
+      depth: this.depth + 2, size: 14, fill: COLORS.btn, audio, register: deco,
     });
     this._addBtn(this.closeBtn);
 
     this.music = this._makeSlider('MÜZİK', () => audio.getMusicVolume(), (v) => audio.setMusicVolume(v), null);
     this.sfx = this._makeSlider('EFEKT', () => audio.getSfxVolume(), (v) => audio.setSfxVolume(v), () => audio.play('coin'));
 
-    this.muteBtn = button(scene, 'SESİ KAPAT', 100, 28, () => audio.toggleMute(), {
+    this.muteBtn = button(scene, 'SESİ KAPAT', BTN_W, BTN_H, () => audio.toggleMute(), {
       depth: this.depth + 2, size: 11, fill: COLORS.btn, register: deco,
     });
-    this.hapticBtn = button(scene, 'TİTREŞİM', 100, 28, () => {
+    this.hapticBtn = button(scene, 'TİTREŞİM', BTN_W, BTN_H, () => {
       // Ayarlar servisi varsa tek kaynak odur (titreşim seviyesi kalıcı saklanır); yoksa doğrudan servis
       const st = scene.registry && scene.registry.get ? scene.registry.get('settings') : null;
       if (st) st.set('haptics', Haptics.isEnabled() ? 'off' : 'normal');
@@ -113,10 +119,10 @@ export class VolumePanel {
     s.val = this._text('0%', 11, THEME_CSS.text);
     s.track = this._add(this.scene.add.rectangle(0, 0, TRACK_W, TRACK_H, COLORS.bar, 1).setOrigin(0, 0), 1);
     s.fill = this._add(this.scene.add.rectangle(0, 0, 1, TRACK_H, PAL.info, 1).setOrigin(0, 0), 2);
-    s.knob = this._add(this.scene.add.rectangle(0, 0, 14, 20, THEME.text, 1), 3); // köşeli tuş kolu
+    s.knob = this._add(this.scene.add.rectangle(0, 0, 18, 28, THEME.text, 1), 3); // köşeli tuş kolu (parmağa uygun)
     s.knob.setStrokeStyle(2, THEME.shadow, 1);
-    // Parmak için geniş, görünmez dokunma alanı
-    s.hit = this._add(this.scene.add.rectangle(0, 0, TRACK_W + 20, 30, 0xffffff, 0.001).setOrigin(0, 0), 4);
+    // Parmak için geniş, görünmez dokunma alanı (48 px yüksek; iki kaydırıcının alanları kesişmez)
+    s.hit = this._add(this.scene.add.rectangle(0, 0, TRACK_W + 24, HIT_H, 0xffffff, 0.001).setOrigin(0, 0), 4);
     s.hit.setInteractive({ useHandCursor: true });
     s.hit.on('pointerdown', (pointer) => {
       this._drag = s;
@@ -157,6 +163,13 @@ export class VolumePanel {
 
   toggle() { this.setOpen(!this.open); }
 
+  /** Verilen güvenli dikdörtgenin (left, top, w, h) ortasına yerleştirir (oyun içi: MENÜ penceresinden açılınca). */
+  placeCenter(left, top, w, h) {
+    const x = Math.max(left + 8, Math.round(left + (w - W) / 2));
+    const y = Math.max(top + 8, Math.round(top + (h - H) / 2));
+    this.setPos(x, y);
+  }
+
   /** Sağ üst köşesi (rx, ry) olacak şekilde yerleştirir; ekran dışına taşmaz. */
   placeTopRight(rx, ry, screenW, screenH) {
     const x = Math.max(8, Math.min(rx - W, screenW - W - 8));
@@ -168,22 +181,22 @@ export class VolumePanel {
     this.x = x;
     this.y = y;
     this.bg.setPosition(x, y);
-    this.title.setPosition(x + PAD, y + 12);
-    this.closeBtn.setPos(x + W - 26 - 10, y + 8);
-    this._placeSlider(this.music, y + 40);
-    this._placeSlider(this.sfx, y + 92);
-    this.muteBtn.setPos(x + PAD, y + H - 40);
-    this.hapticBtn.setPos(x + W - PAD - 100, y + H - 40);
+    this.title.setPosition(x + PAD, y + 22);
+    this.closeBtn.setPos(x + W - 48 - 6, y + 6);
+    this._placeSlider(this.music, y + 60);
+    this._placeSlider(this.sfx, y + 122);
+    this.muteBtn.setPos(x + PAD, y + H - PAD - BTN_H);
+    this.hapticBtn.setPos(x + W - PAD - BTN_W, y + H - PAD - BTN_H);
     this.refresh();
   }
 
   _placeSlider(s, top) {
     const x = this._trackLeft();
     s.lbl.setPosition(x, top);
-    s.val.setPosition(x + TRACK_W - 34, top);
-    s.track.setPosition(x, top + 24);
-    s.fill.setPosition(x, top + 24);
-    s.hit.setPosition(x - 10, top + 13);
+    s.val.setPosition(x + TRACK_W - 36, top);
+    s.track.setPosition(x, top + 30);
+    s.fill.setPosition(x, top + 30);
+    s.hit.setPosition(x - 12, top + 30 + TRACK_H / 2 - HIT_H / 2);
   }
 
   _refreshSlider(s) {

@@ -15,7 +15,7 @@
 //   (mağaza sahnesiyle aynı yöntem).
 // =====================================================================
 import Phaser from 'phaser';
-import { TOUCH } from '../ui/Layout.js';
+import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { dayKey, msUntilDayEnd } from '../config.js';
 import {
   QUEST_TIERS, QUEST_DAILY_TOTAL, QUEST_RULES, ACHIEVEMENT_TOKEN_TOTAL,
@@ -58,8 +58,7 @@ export class QuestScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     this.tab = data && data.tab === 'ach' ? 'ach' : 'quests';
     this.scroll = 0;
     this.vel = 0;
@@ -374,9 +373,15 @@ export class QuestScene extends Phaser.Scene {
     }
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 

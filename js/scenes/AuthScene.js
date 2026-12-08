@@ -39,6 +39,7 @@ import { runtime } from '../ui/UiRuntime.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, shutterTo } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 export const AUTH_WARNING = 'Uyarı: Hesabını bağlamazsan cihaz değiştirdiğinde verilerin silinir';
 
@@ -57,8 +58,7 @@ export class AuthScene extends Phaser.Scene {
     this.audio = this.registry.get('audio');
     this._unsubs = [];
     this._busy = false;
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
 
     // Bağlı hesap + kayıtlı kimlik: giriş ekranı gerekmez, doğrudan menüye (otomatik giriş; menü kapakları açarak girer)
     if (this.auth && !this.auth.needsAuthScreen()) {
@@ -406,9 +406,15 @@ export class AuthScene extends Phaser.Scene {
     l.line.fillRect(Math.round(cx - w / 2), Math.round(cy + 9), Math.round(w), 1);
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     if (this.modal) this.modal.close();
     this._layout();
   }

@@ -19,6 +19,7 @@ import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
+import { applySafeViewport } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const TAB_H = 38;
@@ -44,8 +45,7 @@ export class LeaderboardScene extends Phaser.Scene {
     this.network = this.registry.get('network');
     this.audio = this.registry.get('audio');
 
-    this.w = this.scale.width;
-    this.h = this.scale.height;
+    this._applySafe();
     const wanted = data && data.category;
     this.category = LEADERBOARD.categories.some((c) => c.id === wanted) ? wanted : 'lp';
     this.cache = {};          // kategori -> sunucu cevabı
@@ -326,9 +326,15 @@ export class LeaderboardScene extends Phaser.Scene {
     this._drag = null;
   }
 
+  /** Çentik / yuvarlak köşe / gezinme çubuğunun içinde kalan güvenli alanı kullan (Revizyon 39). */
+  _applySafe(size) {
+    const v = applySafeViewport(this, size);
+    this.w = v.w;
+    this.h = v.h;
+  }
+
   _onResize(size) {
-    this.w = size.width;
-    this.h = size.height;
+    this._applySafe(size);
     this._rebuild();
   }
 
