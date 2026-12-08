@@ -1,0 +1,181 @@
+// =====================================================================
+// VANTAGE: World PvP - js/main.js
+// Phaser 3 başlatıcısı: yatay ekran zorunluluğu, Scale.RESIZE ölçekleme,
+// Scene Manager ayarları ve ortak servislerin (Network, ClientWorld)
+// oyun kayıt defterine (registry) konması.
+// =====================================================================
+import Phaser from 'phaser';
+import { Network } from './systems/Network.js';
+import { ClientWorld } from './systems/ClientWorld.js';
+import { GameScene } from './scenes/GameScene.js';
+import { AuthScene } from './scenes/AuthScene.js';
+import { MenuScene } from './scenes/MenuScene.js';
+import { SettingsScene } from './scenes/SettingsScene.js';
+import { StoreScene } from './scenes/StoreScene.js';
+import { QuestScene } from './scenes/QuestScene.js';
+import { InventoryScene } from './scenes/InventoryScene.js';
+import { SeasonScene } from './scenes/SeasonScene.js';
+import { ProfileScene } from './scenes/ProfileScene.js';
+import { LeaderboardScene } from './scenes/LeaderboardScene.js';
+import { RankedScene } from './scenes/RankedScene.js';
+import { AudioManager } from './utils/AudioManager.js';
+import { AdsService } from './utils/Ads.js';
+import { IAPService } from './systems/IAP.js';
+import { AuthService } from './systems/Auth.js';
+import { Haptics } from './utils/Haptics.js';
+import { GameSettings } from './systems/GameSettings.js';
+import { loadFonts } from './ui/Theme.js';
+
+// ---------------------------------------------------------------------
+// Ortak servisler (tüm sahneler registry üzerinden erişir)
+// ---------------------------------------------------------------------
+const network = new Network({ deferGuestHello: true }); // hesap, oyuncu Giriş ekranında seçene kadar AÇILMAZ
+const world = new ClientWorld(network);
+const audio = new AudioManager();
+audio.attachToWorld(world);
+Haptics.attachToWorld(world);
+const ads = new AdsService(world);
+const iap = new IAPService(world);
+const auth = new AuthService(world);
+// Cihaz ayarları (kalite, FPS, pil / ısı, erişilebilirlik); başka servislerden ÖNCE kurulur ki ilk çizimler doğru kaliteyle yapılsın
+const settings = new GameSettings({ haptics: Haptics });
+
+// ---------------------------------------------------------------------
+// Phaser yapılandırması
+// ---------------------------------------------------------------------
+const config = {
+  type: Phaser.AUTO,
+  parent: 'game',
+  backgroundColor: '#0b1d33',
+  banner: false,
+  disableContextMenu: true,
+
+  // Mobil: ekranı tamamen kapla, boyut değişince (döndürme, adres çubuğu) yeniden boyutlan.
+  scale: {
+    mode: Phaser.Scale.RESIZE,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    autoCenter: Phaser.Scale.NO_CENTER,
+  },
+
+  // Çoklu dokunma: pan (1 parmak) + pinch zoom (2 parmak) + HUD butonları
+  input: {
+    activePointers: 3,
+    touch: { capture: true },
+    mouse: { preventDefaultWheel: true },
+  },
+
+  // Pixel-art modu kapalı: yazılar pürüzsüz kalsın. Harita dokusu
+  // GameScene içinde NEAREST filtreyle keskin çizilir.
+  render: {
+    antialias: true,
+    powerPreference: 'high-performance',
+    roundPixels: false,
+  },
+
+  fps: { target: 60 },
+
+  // Scene Manager: Giriş (ilk sahne; bağlı hesap varsa doğrudan Menü'ye geçer), Menü, Ayarlar, Oyun, Mağaza, Envanter, Görevler, Sezon, Profil, Liderlik, Ranked.
+  scene: [AuthScene, MenuScene, SettingsScene, GameScene, StoreScene, InventoryScene, QuestScene, SeasonScene, ProfileScene, LeaderboardScene, RankedScene],
+
+  callbacks: {
+    // Sahneler oluşturulmadan ÖNCE servisleri kaydet
+    preBoot: (game) => {
+      game.registry.set('network', network);
+      game.registry.set('world', world);
+      game.registry.set('audio', audio);
+      game.registry.set('ads', ads);
+      game.registry.set('iap', iap);
+      game.registry.set('auth', auth);
+      game.registry.set('settings', settings);
+    },
+    // Phaser ayağa kalkınca: FPS sınırı döngüye takılır, logolu yükleme ekranı (index.html #boot) kapanır
+    postBoot: (game) => {
+      settings.attachGame(game);
+      hideBootScreen();
+    },
+  },
+};
+
+// Oyun, yazı tipi (Rajdhani) yüklendikten SONRA başlar: canvas metni yazı tipi hazır değilse
+// sistem fontuyla çizilip öyle kalır. Bu sırada index.html'deki logolu yükleme ekranı görünür.
+let game = null;
+const bootStart = (typeof performance !== 'undefined' ? performance.now() : 0);
+
+function hideBootScreen() {
+  const el = document.getElementById('boot');
+  if (!el) return;
+  const wait = Math.max(0, 900 - ((typeof performance !== 'undefined' ? performance.now() : 0) - bootStart));
+  setTimeout(() => {
+    el.classList.add('hide');
+    setTimeout(() => el.remove(), 600);
+  }, wait);
+}
+
+async function boot() {
+  await loadFonts(2500);
+  game = new Phaser.Game(config);
+  window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
+  // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
+  setTimeout(hideBootScreen, 6000);
+  applyOrientationState();
+}
+
+// ---------------------------------------------------------------------
+// YATAY (LANDSCAPE) EKRAN ZORUNLULUĞU
+// ---------------------------------------------------------------------
+const rotateOverlay = document.getElementById('rotate-overlay');
+let pausedByOrientation = false;
+
+function isPortrait() {
+  return window.innerHeight > window.innerWidth;
+}
+
+function applyOrientationState() {
+  const portrait = isPortrait();
+  if (rotateOverlay) rotateOverlay.style.display = portrait ? 'flex' : 'none';
+
+  if (!game) return;
+  if (portrait && !pausedByOrientation) {
+    game.pause();
+    pausedByOrientation = true;
+  } else if (!portrait && pausedByOrientation) {
+    game.resume();
+    pausedByOrientation = false;
+  }
+}
+
+async function lockLandscape() {
+  // 1) Tarayıcı / PWA
+  try {
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock('landscape');
+    }
+  } catch (_) { /* tam ekran gerektirebilir; yoksay */ }
+
+  // 2) Capacitor (Android / iOS)
+  try {
+    const { StatusBar } = await import('@capacitor/status-bar');
+    await StatusBar.hide();
+  } catch (_) { /* web'de yok */ }
+  try {
+    const { ScreenOrientation } = await import('@capacitor/screen-orientation');
+    await ScreenOrientation.lock({ orientation: 'landscape' });
+  } catch (_) { /* web'de eklenti yok; yoksay */ }
+}
+
+window.addEventListener('resize', applyOrientationState);
+window.addEventListener('orientationchange', () => setTimeout(applyOrientationState, 150));
+
+// İlk dokunuşta tam ekran + yatay kilidi dene (tarayıcılar kullanıcı hareketi ister)
+window.addEventListener(
+  'pointerdown',
+  () => {
+    lockLandscape();
+  },
+  { once: true }
+);
+
+lockLandscape();
+applyOrientationState();
+boot();

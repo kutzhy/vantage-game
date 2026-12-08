@@ -1,0 +1,137 @@
+// =====================================================================
+// VANTAGE: World PvP - js/utils/Transitions.js
+// Sahneler arası yumuşak solma (fade) geçişleri.
+//
+//   fadeIn(scene)             : sahne create() başında çağrılır (dıştan içe açılır)
+//   fadeTo(scene, key, data)  : mevcut sahneyi söndürüp hedef sahneyi başlatır
+//   shutterTo(scene, key, data): Revizyon 36 - GİRİŞ geçişi: iki koyu çelik kapak alt / üstten kapanır, hedef sahne
+//                                { entry: true } ile başlar; hedef sahne openShutters() ile kapakları açar (menü yerine oturur)
+//   openShutters(scene)       : kapalı kapaklı açılış: kapaklar ayrılır + kamera hafifçe yerine yerleşir
+//
+// Hem ana kamera hem (varsa) UI kamerası (scene.uiCam) birlikte solar.
+// Geçiş çift tetiklemeye karşı korunur; kamera olayı gelmezse zamanlayıcı
+// yedeği geçişi yine tamamlar. Geçiş sırasında dokunmatik girdi kapatılır.
+// =====================================================================
+import { runtime } from '../ui/UiRuntime.js';
+
+export const FADE_MS = 220;
+const FADE_RGB = Object.freeze([11, 29, 51]); // arka plan rengiyle aynı (0x0b1d33)
+
+function cameras(scene) {
+  const list = [];
+  if (scene.cameras && scene.cameras.main) list.push(scene.cameras.main);
+  if (scene.uiCam) list.push(scene.uiCam);
+  return list;
+}
+
+/** Sahne açılırken siyaha/lacivert perdeyi kaldır. */
+/** Geçiş süresi: kalite / Hareketi azalt ayarına göre kısalır (en az 60 ms). */
+const dur = (ms) => Math.max(60, Math.round(ms * runtime.profile.uiAnim));
+
+export function fadeIn(scene, ms = FADE_MS) {
+  scene._leaving = false;
+  ms = dur(ms);
+  try {
+    for (const cam of cameras(scene)) cam.fadeIn(ms, FADE_RGB[0], FADE_RGB[1], FADE_RGB[2]);
+  } catch (_) { /* kamera yoksa geç */ }
+}
+
+/**
+ * Sahneyi söndür, ardından `key` sahnesini başlat.
+ * @returns {boolean} geçiş başlatıldıysa true (zaten geçiş varsa false)
+ */
+export function fadeTo(scene, key, data, ms = FADE_MS) {
+  if (scene._leaving) return false;
+  ms = dur(ms);
+  scene._leaving = true;
+  if (scene.input) scene.input.enabled = false;
+
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    scene.scene.start(key, data);
+  };
+
+  try {
+    const cams = cameras(scene);
+    cams.forEach((cam) => cam.fadeOut(ms, FADE_RGB[0], FADE_RGB[1], FADE_RGB[2]));
+    if (cams[0] && typeof cams[0].once === 'function') cams[0].once('camerafadeoutcomplete', go);
+  } catch (_) { /* aşağıdaki yedek devreye girer */ }
+
+  if (scene.time && typeof scene.time.delayedCall === 'function') scene.time.delayedCall(ms + 150, go);
+  else go();
+  return true;
+}
+
+// ---------------------------------------------------------------------
+// GİRİŞ GEÇİŞİ (Revizyon 36): "çelik kapak" - düz solma yerine, giriş yapınca menüye efektli geçiş
+// ---------------------------------------------------------------------
+export const SHUTTER_CLOSE_MS = 260;
+export const SHUTTER_OPEN_MS = 380;
+const SHUTTER_FILL = 0x0d100b;
+const SHUTTER_EDGE = 0x6b7280;
+const SHUTTER_DEPTH = 1000;
+
+function makeShutters(scene, closed) {
+  const W = scene.scale.width;
+  const H = scene.scale.height;
+  const half = Math.ceil(H / 2);
+  const mk = (y) => {
+    const r = scene.add.rectangle(0, y, W, half, SHUTTER_FILL, 1).setOrigin(0, 0).setDepth(SHUTTER_DEPTH);
+    r.setStrokeStyle(3, SHUTTER_EDGE, 1);
+    return r;
+  };
+  const top = mk(closed ? 0 : -half);
+  const bottom = mk(closed ? half : H);
+  scene._shutters = [top, bottom];
+  return { top, bottom, W, H, half };
+}
+
+/**
+ * Sahneyi çelik kapaklarla kapatıp `key` sahnesini { ...data, entry: true } ile başlatır.
+ * Kalite / "Hareketi azalt" ayarıyla kısalır; kamera olayı ya da tween gelmezse zamanlayıcı yedeği geçişi tamamlar.
+ * @returns {boolean} geçiş başlatıldıysa true
+ */
+export function shutterTo(scene, key, data) {
+  if (scene._leaving) return false;
+  scene._leaving = true;
+  if (scene.input) scene.input.enabled = false;
+  const payload = { ...(data || {}), entry: true };
+  const ms = dur(SHUTTER_CLOSE_MS);
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    scene.scene.start(key, payload);
+  };
+  try {
+    const { top, bottom, half } = makeShutters(scene, false);
+    if (scene.tweens && typeof scene.tweens.add === 'function') {
+      scene.tweens.add({ targets: top, y: 0, duration: ms, ease: 'Cubic.easeIn' });
+      scene.tweens.add({ targets: bottom, y: half, duration: ms, ease: 'Cubic.easeIn', onComplete: go });
+    }
+  } catch (_) { /* yedek aşağıda */ }
+  if (scene.time && typeof scene.time.delayedCall === 'function') scene.time.delayedCall(ms + 150, go);
+  else go();
+  return true;
+}
+
+/** Kapalı kapaklı sahne açılışı: kapaklar ayrılır, kamera 1,06 -> 1 yerine oturur. */
+export function openShutters(scene) {
+  if (!scene || !scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return false;
+  const ms = dur(SHUTTER_OPEN_MS);
+  const { top, bottom, H, half } = makeShutters(scene, true);
+  const finish = () => {
+    for (const r of scene._shutters || []) if (r && r.destroy) r.destroy();
+    scene._shutters = null;
+  };
+  scene.tweens.add({ targets: top, y: -half, duration: ms, delay: dur(70), ease: 'Cubic.easeOut' });
+  scene.tweens.add({ targets: bottom, y: H, duration: ms, delay: dur(70), ease: 'Cubic.easeOut', onComplete: finish });
+  const cam = scene.cameras && scene.cameras.main;
+  if (cam && typeof cam.setZoom === 'function') {
+    cam.setZoom(1.06);
+    scene.tweens.add({ targets: cam, zoom: 1, duration: ms + 140, ease: 'Cubic.easeOut' });
+  }
+  return true;
+}

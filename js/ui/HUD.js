@@ -1,0 +1,2864 @@
+// =====================================================================
+// VANTAGE: World PvP - js/ui/HUD.js
+// Arayüz katmanı. Ayrı bir UI kamerasında (zoom/pan'dan etkilenmez) çizilir.
+//
+//   TASARIM: "Savaş Odası" - mat, opak, keskin köşeli metal plakalar (js/ui/Plates.js, js/ui/Theme.js)
+//
+//   - Üst çubuk: Seviye/Rütbe, Asker, Altın, Jeton, Fetih yüzdesi, SES / MÜZ / AYRIL
+//   - Seçili karo paneli: Saldır / Deniz Çıkarması / İttifak / İnşa
+//   - Saldırı yüzdesi butonları: %10 %25 %35 %50 %75
+//   - Bina kurma menüsü (6 ikonlu kart, sürükle-bırak)
+//   - AYRIL onay penceresi (maçtan temiz çıkış)
+//   - Lobi (Ranked/Casual), maç sonu (sıralama + LP), ittifak teklifi, toast
+//   - Mareşal isimleri alevli çerçeveyle gösterilir (lobi listesi)
+//
+// Oyun içinde SAYAÇ gösterilmez; yalnızca lobi geri sayımı vardır.
+// =====================================================================
+import { BUILDINGS, BOMBS, MILITARY_RANKS, GAME_RULES, RANKED, getRankedInfo, rankedLeavePenalty, buildTimeMs } from '../config.js';
+import { COMBAT_CONFIG, defensePostMultiplierAt } from '../systems/Combat.js';
+import { BUILDING_IDS, BUILDING_SIZE, OWNER, isPlayerOwner, isTribeOwner } from '../systems/Map.js';
+import { NET_STATUS } from '../systems/Emitter.js';
+import { formatNumber, formatGold } from '../systems/ClientWorld.js';
+import { TR, t } from '../i18n/tr.js';
+import { pressFeedback } from './Widgets.js';
+import { Haptics } from '../utils/Haptics.js';
+import { VolumePanel } from './VolumePanel.js';
+import { plate, PAL, PAL_CSS, accentFor, flagGlyph, cssColor } from './Plates.js';
+import { drawFlameFrame } from './Neon.js';
+import { flameTick, runtime } from './UiRuntime.js';
+import { drawEmblemBadge, drawCardBackdrop } from './CosmeticArt.js';
+import { getFlag, drawFlag } from '../data/flags.js';
+import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
+import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, weightFor, onFill } from './Theme.js';
+import { playStorm } from './Storm.js';
+import { makeIcon, setIcon, BOMB_ICON, rankIconId } from './Icons.js';
+import { ADS_REASON_TEXT } from '../utils/Ads.js';
+import { MatchReportPanel } from './MatchReport.js';
+import { reportYouLine } from '../data/social.js';
+import { EMOTES, getEmote, emotePrice } from '../data/emotes.js';
+import { TOUCH, SAFE, readSafeInsets, dockRowLayout, hitPadFor } from './Layout.js';
+
+const FONT = FONT_FAMILY; // Rajdhani (askeri / teknik); emoji YOK, ikonlar js/ui/Icons.js
+const RES = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+const TOP_BASE = 54;          // üst çubuk yüksekliği (güvenli alan payı layout()'ta eklenir)
+let TOP_H = TOP_BASE;         // = TOP_BASE + SAFE.top (her layout'ta güncellenir)
+
+const COLOR = Object.freeze({
+  panel: THEME.panel,          // metal paneller: mat antrasit, opak
+  card: THEME.card,
+  panelStroke: THEME.ice,
+  btn: THEME.btn,
+  btnActive: THEME.iceDeep,
+  btnDanger: THEME.redDeep,
+  btnGood: THEME.greenDeep,
+  bar: THEME.bar,
+  troops: THEME.green,
+  xp: THEME.gold,
+  conquest: THEME.orange,
+  dim: 0x000000,
+});
+
+const TOAST_COLORS = Object.freeze({
+  info: THEME_CSS.text,
+  good: THEME_CSS.greenSoft,
+  warn: THEME_CSS.redSoft,
+});
+
+const DOCK_BASE = 128; // alt şerit: 4 + 56 (bina kartları) + 8 + 56 (yüzde / geri çek / işaret / bomba) + 4
+let DOCK_H = DOCK_BASE; // = DOCK_BASE + alt güvenli boşluk (her layout'ta güncellenir)
+const LB_W = 400;
+const LB_H = 300;
+const LB_ROWS = 5;
+const LB_ROW_H = 18;
+const EN_W = 380;
+const EN_BTN_W = 172; // bitiş ekranı: iki düğme yan yana
+const LV_W = 380;
+const LV_H = 196;
+const EL_W = 400; // elenme paneli
+const EL_H = 188;
+let RK_W = 150; // canlı sıralama kutusu (dar ekranda layout()'ta daralır)
+const RK_ROWS = 6; // ilk 5 + (ilk 5 dışındaysam) ben
+const RK_ROW_H = 17;
+const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
+
+const BOMB_IDS = Object.keys(BOMBS);
+
+const SEL_W = 236; // seçili karo kartı genişliği
+const SEL_PANEL_H = 140;
+const SEL_BTN_W = 160; // kartın yanındaki eylem düğmeleri
+const SEL_BTN_H = 44;
+const SEL_BTN_STEP = 48;
+
+// Alt şeritteki bina kartları (hepsi açıkta, yan yana)
+const STRIP_H = 56; // alt şerit bina kartı yüksekliği (dokunma: en az 56)
+const BB_COL_W = 92;   // bomba menüsü: her bomba bir SÜTUN (ikon + ad + ALTIN düğmesi + JETON düğmesi alt alta)
+const BB_COL_GAP = 6;
+const BB_PAD = 6;
+const BB_HEAD = 34;   // başlık yüksekliği
+const BB_TOP = 32;    // sütun içinde ikon / ad satırı yüksekliği
+let BB_BTN_H = 40;    // dar ekranda layout()'ta azalır (en az 32); dokunma alanı yine 44'e tamamlanır
+let BB_BTN_GAP = 4;   // ALTIN ile JETON arası: düğme küçüldükçe açılır (44 px'lik dokunma alanları kesişmesin)
+const BB_W = BOMB_IDS.length * BB_COL_W + (BOMB_IDS.length - 1) * BB_COL_GAP + 2 * BB_PAD + 4;
+let BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
+// Askeri İşaret seçici (5 sütun x 2 satır; 640x360'ta panel alt şeridin üstünde kalır)
+const EM_COLS = 5;
+let EM_CELL_H = 56;      // dar ekranda layout()'ta azalır (en az 46)
+const EM_CELL_W = 64;
+const EM_GAP = 8;
+const EM_HEAD = 40;
+const EM_PAD = 8;
+const EM_W = EM_COLS * EM_CELL_W + (EM_COLS - 1) * EM_GAP + 2 * EM_PAD;
+let EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
+const EMOTE_FAIL = Object.freeze({
+  offline: 'Sunucuya bağlı değilsiniz.',
+  not_in_match: 'Maçta değilsiniz.',
+  attacker_dead: 'Elendiniz.',
+  emote_not_owned: 'Bu işarete sahip değilsiniz.',
+  invalid_payload: 'Geçersiz işaret.',
+});
+const STRIP_GAP = TOUCH.gap;
+const STRIP_MAX_W = 112;
+
+const DRAG_HINT = Object.freeze({
+  out_of_bounds: 'harita dışına taşıyor',
+  water: 'suya taşıyor',
+  not_owner: 'tüm alan senin toprağın olmalı',
+  occupied: 'alan dolu',
+  ruins: 'bomba krateri (süreli yasak)',
+  not_coastal: 'kıyıya kurulmalı',
+  not_enough_gold: 'yeterli altın yok',
+});
+
+// Taktiksel gösterge renkleri
+const TACTIC = Object.freeze({
+  easy: { label: 'KOLAY', css: THEME_CSS.greenDeep, fill: THEME.greenDeep },
+  balanced: { label: 'DENGELİ', css: '#6f4d1c', fill: 0x6f4d1c },
+  risky: { label: 'RİSKLİ', css: THEME_CSS.redDeep, fill: THEME.redDeep },
+  info: { label: '', css: THEME_CSS.card, fill: null },
+});
+
+const shortGold = (n) => (n >= 1000 ? `${n / 1000}K` : String(n));
+
+const TERRAIN_NAMES = ['Deniz', 'Ova', 'Yüksek Plato (yavaş)', 'Boğaz Geçidi'];
+
+export class HUD {
+  /**
+   * @param {Phaser.Scene} scene
+   * @param {import('../systems/ClientWorld.js').ClientWorld} world
+   * @param {(obj:any)=>void} register  Nesneyi ana kameradan gizler (sadece UI kamerası çizer)
+   */
+  constructor(scene, world, register) {
+    this.scene = scene;
+    this.world = world;
+    this._register = register;
+
+    this.w = scene.scale.width;
+    this.h = scene.scale.height;
+
+    this.objs = new Set();
+    this.toasts = [];
+    this.selectedPercent = COMBAT_CONFIG.attackPercents.includes(runtime.defaultAttack) ? runtime.defaultAttack : 25; // Ayarlar: varsayılan saldırı %
+    this.selTile = null;
+    this.bombMenuOpen = false;
+    this.emoteMenuOpen = false;
+    this._emBox = null;
+    this.audio = scene.registry.get('audio') || null;
+    this._tacticFill = null;
+    this._dGold = 0;
+    this._dTokens = 0;
+
+    this._accTop = 0;
+    this._accSel = 0;
+    this._cache = {};
+    this._unsubs = [];
+    this.incoming = new Map(); // bana yönelen füzeler: id -> arriveAt
+    this._hitUntil = 0;
+    this._alarmOn = false;
+    this._lastTime = 0;
+    this.leaveOpen = false;
+    this._marshalRows = [];
+    this._flameDrawn = false;
+
+    this._touch = [];
+    this._buildTopBar();
+    this._buildSelectionPanel();
+    this._buildPercentBar();
+    this._buildBuildMenu();
+    this._buildBombMenu();
+    this._buildEmotes();
+    this._buildTargeting();
+    this._buildMisc();
+    this._buildAlarm();
+    this._buildVolume();
+    this._buildProposal();
+    this._buildLobby();
+    this._buildEnd();
+    this._buildLeave();
+    this._buildElim();
+    this._buildRank();
+
+    this._bindWorld();
+    this.layout(this.w, this.h);
+    this._syncPhase();
+    this._refreshTop(true);
+    this._refreshSelection();
+  }
+
+  // -------------------------------------------------------------------
+  // NESNE ÜRETİCİLER
+  // -------------------------------------------------------------------
+  _reg(obj, depth = 10) {
+    obj.setDepth(depth);
+    this.objs.add(obj);
+    this._register(obj);
+    return obj;
+  }
+
+  _text(str, size = 13, color = THEME_CSS.text, bold = false, depth = 12) {
+    return this._reg(
+      this.scene.add.text(0, 0, str, {
+        fontFamily: FONT,
+        fontSize: `${fs(size * runtime.hudScale)}px`, // HUD boyutu (Ayarlar): düğme ve panel yazıları
+        color,
+        fontStyle: weightFor(size, bold),
+        resolution: runtime.textRes || RES,
+      }),
+      depth
+    );
+  }
+
+  /** Stencil başlık (Black Ops One; yüklenemezse Rajdhani kalın). Gölge / parlama YOK. */
+  _title(str, size = 18, color = THEME_CSS.text, depth = 12) {
+    return this._reg(
+      this.scene.add.text(0, 0, str, {
+        fontFamily: FONT_DISPLAY,
+        fontSize: `${fsd(size * runtime.hudScale)}px`,
+        color,
+        fontStyle: displayWeight(),
+        resolution: runtime.textRes || RES,
+      }),
+      depth
+    );
+  }
+
+  /** Tek renkli vektör ikon (Image). size = ekran px, merkez orijinli. */
+  _icon(id, size, color = THEME.text, depth = 12) {
+    return this._reg(makeIcon(this.scene, id, 0, 0, size, color), depth);
+  }
+
+  _rect(w, h, fill, alpha = 1, depth = 10, stroke = null) {
+    const r = this._reg(this.scene.add.rectangle(0, 0, w, h, fill, alpha).setOrigin(0, 0), depth);
+    if (stroke !== null) r.setStrokeStyle(2, stroke, 1);
+    return r;
+  }
+
+  /** Tıklamayı alttaki haritaya geçirmeyen METAL panel (opak antrasit + paslı kenar + perçin). */
+  _panel(w, h, depth = 10, accent = PAL.info) {
+    const r = this._rect(w, h, COLOR.panel, 1, depth, null);
+    r.setInteractive();
+    r.deco = plate(this.scene, r, {
+      style: 'panel',
+      accent,
+      register: (g) => this._reg(g, depth + 0.5),
+    });
+    return r;
+  }
+
+  /** Dikdörtgenin hem görünümünü hem dokunma alanını yeniden boyutlandırır. */
+  _resizeRect(rect, w, h) {
+    rect.setSize(w, h);
+    if (rect.input && rect.input.hitArea && rect.input.hitArea.setSize) {
+      rect.input.hitArea.setSize(w, h);
+    }
+  }
+
+  /** Tuş takımı düğmesi (mat, içe gömülür). opts: { fill, size, color, depth, silent, accent } */
+  _button(label, w, h, onTap, opts = {}) {
+    const depth = opts.depth ?? 12;
+    const fill = opts.fill ?? COLOR.btn;
+    const bg = this._rect(w, h, fill, 1, depth, null);
+    bg.setInteractive({ useHandCursor: true });
+    const deco = plate(this.scene, bg, {
+      style: 'btn',
+      accent: opts.accent ?? accentFor(fill),
+      register: (g) => this._reg(g, depth + 0.5),
+    });
+    const autoColor = opts.color === undefined;
+    const txt = opts.display
+      ? this._title(label, opts.size ?? 14, opts.color ?? onFill(fill), depth + 1)
+      : this._text(label, opts.size ?? 14, opts.color ?? onFill(fill), true, depth + 1);
+    txt.setOrigin(0.5);
+
+    const btn = {
+      bg, txt, w, h, fill, enabled: true, pad: { x: 0, y: 0 },
+      setPos(x, y) {
+        bg.setPosition(x, y);
+        txt.setPosition(x + btn.w / 2, y + btn.h / 2);
+      },
+      /** Düğmenin hem görünümünü hem dokunma alanını yeniden boyutlandırır (konumu setPos ile verilir). */
+      resize(nw, nh) {
+        btn.w = nw;
+        btn.h = nh;
+        bg.setSize(nw, nh);
+        btn.applyHit();
+        return btn;
+      },
+      /** Dokunma alanı: görsel boyut ne olursa olsun en az 44x44 (görsel küçükse parmak payı çevreye taşar). */
+      applyHit() {
+        btn.pad = opts.hitPad === false ? { x: 0, y: 0 } : hitPadFor(btn.w, btn.h);
+        const ha = bg.input && bg.input.hitArea;
+        if (ha && typeof ha.setTo === 'function') ha.setTo(-btn.pad.x, -btn.pad.y, btn.w + 2 * btn.pad.x, btn.h + 2 * btn.pad.y);
+        else if (ha && ha.setSize) ha.setSize(btn.w, btn.h);
+      },
+      /** Ekran koordinatında dokunma dikdörtgeni (yerleşim testleri ve hata ayıklama için). */
+      hitRect() {
+        return { x: bg.x - btn.pad.x, y: bg.y - btn.pad.y, w: btn.w + 2 * btn.pad.x, h: btn.h + 2 * btn.pad.y };
+      },
+      setLabel(s) { if (txt.text !== s) txt.setText(s); },
+      setFill(c) { btn.fill = c; bg.setFillStyle(c, 1); deco.setAccent(accentFor(c)); if (autoColor) txt.setColor(onFill(c)); },
+      setEnabled(v) {
+        btn.enabled = v;
+        bg.setAlpha(v ? 1 : 0.45);
+        txt.setAlpha(v ? 1 : 0.55);
+      },
+      setVisible(v) { bg.setVisible(v); txt.setVisible(v); },
+    };
+    btn.applyHit();
+    bg.on('pointerdown', () => {
+      if (!btn.enabled) return;
+      if (this.audio && opts.silent !== true) this.audio.play('click');
+      Haptics.impact('light', 40);
+      pressFeedback(this.scene, bg, txt);
+      onTap();
+    });
+    this._touch.push({ name: opts.name || label || 'btn', rect: () => btn.hitRect(), visible: () => bg.visible, bar: !!opts.bar });
+    return btn;
+  }
+
+  /** Düğme olmayan dokunma hedefleri (bina kartı, işaret hücresi): yerleşim testi için kayıt. */
+  _trackTouch(name, rect, visible, bar = false) {
+    this._touch.push({ name, rect, visible, bar });
+  }
+
+  /** Şu an görünen tüm dokunma hedefleri: [{name, x, y, w, h, bar}] */
+  touchRects() {
+    const out = [];
+    for (const t of this._touch) {
+      if (!t.visible()) continue;
+      out.push({ name: t.name, bar: t.bar, ...t.rect() });
+    }
+    return out;
+  }
+
+  _bar(w, h, fill, depth = 11) {
+    let bw = w;
+    let ratio = 0;
+    const bg = this._rect(w, h, COLOR.bar, 1, depth);
+    const fg = this._rect(1, h, fill, 1, depth + 1);
+    const api = {
+      bg, fg,
+      get w() { return bw; },
+      setPos(x, y) { bg.setPosition(x, y); fg.setPosition(x, y); },
+      setWidth(nw) { bw = Math.max(4, Math.round(nw)); bg.setSize(bw, h); api.setRatio(ratio); },
+      setRatio(r) {
+        ratio = Math.max(0, Math.min(1, r));
+        fg.setSize(Math.max(1, Math.round(bw * ratio)), h);
+      },
+      setVisible(v) { bg.setVisible(v); fg.setVisible(v); },
+    };
+    return api;
+  }
+
+  // -------------------------------------------------------------------
+  // ÜST ÇUBUK
+  // -------------------------------------------------------------------
+  _buildTopBar() {
+    this.topBg = this._rect(this.w, TOP_H, COLOR.panel, 1, 9);
+    this.topBg.setInteractive(); // dokunmayı haritaya geçirme
+    this.topDeco = this._reg(this.scene.add.graphics(), 9.4);
+
+    const chip = (accent) => {
+      const r = this._rect(10, 10, COLOR.card, 1, 9.6);
+      r.deco = plate(this.scene, r, { style: 'chip', accent, register: (g) => this._reg(g, 9.8) });
+      return r;
+    };
+    this.troopChip = chip(PAL.ok);
+    this.goldChip = chip(PAL.gold);
+    this.tokenChip = chip(PAL.info);
+    this.conqChip = chip(PAL.warn);
+
+    // Rütbe rozeti
+    this.rankCircle = this._reg(this.scene.add.circle(0, 0, 16, THEME.cardHi), 11);
+    this.rankCircle.setStrokeStyle(2, PAL.info, 1);
+    // Rütbe rozeti: daire içinde rütbe İKONU (rakam yerine); seviye menüde görünür
+    this.rankIcon = this._icon('rank_0', 22, THEME.text, 12);
+    this.rankNum = this._text('1', 10, THEME_CSS.text, true, 12).setVisible(false); // geriye uyum: gizli
+    this.rankName = this._text('Er', 14, THEME_CSS.text, true);
+    this.xpBar = this._bar(84, 5, COLOR.xp);
+
+    this.troopIc = this._icon('soldier', 13, THEME.green, 12);
+    this.troopLbl = this._text('ASKER', 10, PAL_CSS.dim, true);
+    this.troopVal = this._text('0 / 0', 14, THEME_CSS.text, true);
+    this.troopBar = this._bar(130, 5, COLOR.troops);
+
+    this.goldIc = this._icon('gold', 13, THEME.gold, 12);
+    this.goldLbl = this._text('ALTIN', 10, PAL_CSS.dim, true);
+    this.goldVal = this._text('0', 14, PAL_CSS.gold, true);
+    this.incomeVal = this._text('', 10, PAL_CSS.ok, true);
+
+    this.tokenIc = this._icon('token', 13, THEME.ice, 12);
+    this.tokenLbl = this._text('JETON', 10, PAL_CSS.dim, true);
+    this.tokenVal = this._text('0', 14, PAL_CSS.info, true);
+
+    this.conqIc = this._icon('globe', 13, THEME.orange, 12);
+    this.conqLbl = this._text('FETİH', 10, PAL_CSS.dim, true);
+    this.conqVal = this._text('%0.0 / %80', 13, THEME_CSS.text, true);
+    this.conqBar = this._bar(100, 5, COLOR.conquest);
+
+    // Ses aç/kapa (sağ üst)
+    this.muteBtn = this._button('SES', 44, 44, () => { if (this.audio) this.audio.toggleMute(); }, {
+      size: 11,
+      depth: 13,
+      silent: true,
+    });
+    this._refreshMute();
+
+    // AYRIL: maç içinde sağ üst köşe (onay penceresi açar)
+    this.leaveBtn = this._button('AYRIL', 76, 44, () => this.openLeave(), {
+      name: 'leave-top',
+      size: 12,
+      depth: 13,
+      fill: COLOR.btnDanger,
+    });
+    this.leaveBtn.setVisible(false);
+  }
+
+  // -------------------------------------------------------------------
+  // SES AYARLARI (Müzik / Efekt kaydırıcıları)
+  // -------------------------------------------------------------------
+  _buildVolume() {
+    this.volPanel = null;
+    if (!this.audio) return;
+    this.volBtn = this._button('MÜZ', 44, 44, () => this.volPanel.toggle(), {
+      size: 10,
+      depth: 13,
+      silent: true,
+    });
+    this.volPanel = new VolumePanel(this.scene, this.audio, {
+      depth: 90,
+      reg: (obj, depth) => this._reg(obj, depth),
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // "FÜZE GELİYOR!" UYARISI (kırmızı kenar parlaması + başlık)
+  // -------------------------------------------------------------------
+  _buildAlarm() {
+    this.alarmGfx = this._reg(this.scene.add.graphics(), 50);
+    this.alarmTxt = this._reg(
+      this.scene.add.text(0, 0, 'FÜZE GELİYOR!', {
+        fontFamily: FONT_DISPLAY,
+        fontSize: `${fsd(22)}px`,
+        fontStyle: displayWeight(),
+        color: THEME_CSS.text,
+        backgroundColor: THEME_CSS.redDeep,
+        padding: { x: 16, y: 6 },
+        resolution: RES,
+        align: 'center',
+      }),
+      55
+    );
+    this.alarmTxt.setOrigin(0.5, 0).setVisible(false);
+  }
+
+  /** Bana yönelen füze var mı? Yoksa / bittiyse kenar parlamasını kapatır. */
+  _refreshAlarm(time) {
+    const w = this.world;
+    const now = w.gameNow();
+    for (const [id, arriveAt] of this.incoming) {
+      if (arriveAt < now - 3000) this.incoming.delete(id); // kaçırılan olaylara karşı
+    }
+    const hit = time < this._hitUntil;
+    const on = w.phase === 'playing' && (this.incoming.size > 0 || hit);
+
+    if (!on) {
+      if (this._alarmOn) {
+        this._alarmOn = false;
+        this.alarmGfx.clear();
+        this.alarmTxt.setVisible(false);
+      }
+      return;
+    }
+    this._alarmOn = true;
+
+    const pulse = 0.5 + 0.5 * Math.sin(time / 110);
+    const strength = hit ? 0.85 * ((this._hitUntil - time) / 700) + 0.15 : 0.28 + 0.42 * pulse;
+
+    // Kenar parlaması: içe doğru sönen 8 kırmızı şerit
+    const g = this.alarmGfx;
+    const W = this.w;
+    const H = this.h;
+    g.clear();
+    for (let i = 0; i < 8; i++) {
+      const k = 1 - i / 8;
+      g.fillStyle(0xb02a2a, strength * k * k);
+      const t = i * 6;
+      g.fillRect(0, t, W, 6);
+      g.fillRect(0, H - t - 6, W, 6);
+      g.fillRect(t, t + 6, 6, Math.max(0, H - 2 * t - 12));
+      g.fillRect(W - t - 6, t + 6, 6, Math.max(0, H - 2 * t - 12));
+    }
+
+    if (this.incoming.size > 0) {
+      let soon = Infinity;
+      for (const a of this.incoming.values()) soon = Math.min(soon, a);
+      const sec = Math.max(0, Math.ceil((soon - now) / 1000));
+      const multi = this.incoming.size > 1 ? ` x${this.incoming.size}` : '';
+      const label = `FÜZE GELİYOR!${multi}  ${sec}s`;
+      if (this.alarmTxt.text !== label) this.alarmTxt.setText(label);
+      this.alarmTxt.setVisible(true);
+      this.alarmTxt.setAlpha(0.8 + 0.2 * pulse);
+      this.alarmTxt.setScale(1 + 0.04 * pulse);
+      const y = TOP_H + 44 + (this.suddenBanner.visible ? 28 : 0) + (this.connBanner.visible ? 34 : 0) + (this.protBanner && this.protBanner.visible ? 28 : 0);
+      this.alarmTxt.setPosition(this.w / 2, y);
+    } else {
+      this.alarmTxt.setVisible(false);
+    }
+  }
+
+  _refreshMute() {
+    const muted = !!(this.audio && this.audio.isMuted());
+    this.muteBtn.setLabel(muted ? 'SES X' : 'SES');
+    this.muteBtn.setFill(muted ? COLOR.btnDanger : COLOR.btnGood);
+  }
+
+  // -------------------------------------------------------------------
+  // SEÇİLİ KARO PANELİ
+  // -------------------------------------------------------------------
+  _buildSelectionPanel() {
+    this.selPanel = this._panel(SEL_W, 100, 10);
+    this.selCardG = this._reg(this.scene.add.graphics(), 10.4); // kart zemini (kozmetik)
+    this._selCardItem = null;
+    this.selBadge = this._reg(this.scene.add.graphics(), 11);
+    this.selBadgeTxt = this._text('', 18, THEME_CSS.text, false, 12).setOrigin(0.5); // yalnızca kozmetik amblem karakteri
+    this.selBadgeIcon = this._icon('rank_0', 20, THEME.text, 12);                 // rütbe / kabile / bayrak ikonu
+    this.selTroopsIc = this._icon('soldier', 14, THEME.green, 12);
+    this.selTitle = this._text('', 15, THEME_CSS.text, true);
+    this.selRank = this._text('', 11, THEME_CSS.textSoft, true);
+    this.selFlagG = this._reg(this.scene.add.graphics(), 11);
+    this.selTroops = this._text('', 13, THEME_CSS.text, true).setOrigin(0, 0.5);
+    this.selLines = [this._text('', 12), this._text('', 12), this._text('', 10, PAL_CSS.dim)];
+    this.selTags = this._text('', 12, THEME_CSS.redSoft, true);
+    this.selBtns = [0, 1, 2].map(() => this._button('', SEL_BTN_W, SEL_BTN_H, () => {}, { name: 'sel' }));
+    this.selActions = [null, null, null];
+    this.selBtns.forEach((b, i) => {
+      b.bg.removeAllListeners('pointerdown');
+      b.bg.on('pointerdown', () => {
+        const a = this.selActions[i];
+        if (a && b.enabled) a();
+      });
+    });
+    this._selExtras = [this.selBadge, this.selBadgeTxt, this.selBadgeIcon, this.selTroopsIc, this.selRank, this.selFlagG, this.selTroops];
+  }
+
+  /** Oyuncu kartı: amblem/rütbe rozeti + rütbe + bayrak (yan yana, sabit konum). */
+  _drawSelectionIdentity(o) {
+    const w = this.world;
+    const x = 10;
+    const y = TOP_H + 8;
+    const rank = w.ownerRank(o);
+    const emblem = w.ownerCosmetic(o, 'emblem');
+    const f = getFlag(w.ownerFlag(o));
+
+    this.selBadge.clear();
+    const bx = x + 26;
+    const by = y + 28;
+    this.selBadgeTxt.setVisible(false);
+    this.selBadgeIcon.setVisible(false);
+    if (emblem) {
+      // Kozmetik amblem (satın alınan karakter) - ikon seti 2. turda vektöre çevrilecek
+      drawEmblemBadge(this.selBadge, bx, by, 16, emblem.color, isPrestigeItem(emblem));
+      this.selBadgeTxt.setText(emblem.icon).setPosition(bx, by + 1).setVisible(true);
+    } else if (rank) {
+      drawEmblemBadge(this.selBadge, bx, by, 16, rank.color);
+      setIcon(this.selBadgeIcon, rank.icon, rank.color);
+      this.selBadgeIcon.setPosition(bx, by).setVisible(true);
+    } else {
+      const info = w.ownerInfo(o);
+      drawEmblemBadge(this.selBadge, bx, by, 16, THEME.textDim);
+      setIcon(this.selBadgeIcon, info && info.isTribe ? 'tribe' : 'flag', THEME.textSoft);
+      this.selBadgeIcon.setPosition(bx, by).setVisible(true);
+    }
+    this.selBadge.setVisible(true);
+
+    const ttl = w.ownerCosmetic(o, 'title');
+    if (rank) {
+      this.selRank.setText(`${rank.label}${rank.ranked ? '  •  DERECELİ' : ''}${ttl ? `  ·  ${ttl.name}` : ''}`).setColor(rank.ranked ? cssColor(rank.color) : THEME_CSS.textSoft);
+    } else {
+      this.selRank.setText('Kabile');
+      this.selRank.setColor(THEME_CSS.textSoft);
+    }
+    this.selRank.setPosition(x + 50, y + 29).setVisible(true);
+
+    // Bayrak (sağ üst köşe)
+    this.selFlagG.clear();
+    if (f && f.spec) {
+      const fx = x + SEL_W - 40;
+      drawFlag(this.selFlagG, fx, y + 10, 28, 18, f.spec); // ülke dahil tüm bayraklar kodla çizilir
+      this.selFlagG.lineStyle(1, THEME.line, 1);
+      this.selFlagG.strokeRect(fx, y + 10, 28, 18);
+      this.selFlagG.setVisible(true);
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // SALDIRI YÜZDESİ BUTONLARI (%10 %25 %35 %50 %75)
+  // -------------------------------------------------------------------
+  _buildPercentBar() {
+    this.pctIc = this._icon('target', 13, THEME.textDim, 12);
+    this.pctLabel = this._text('SALDIRI GÜCÜ', 10, PAL_CSS.dim, true);
+    // Alt kontrol "dock"u: opak metal şerit
+    this.dock = this._rect(10, DOCK_H, COLOR.panel, 1, 8, null);
+    this.dock.setInteractive();
+    this.dock.deco = plate(this.scene, this.dock, {
+      style: 'panel',
+      accent: PAL.steel,
+      register: (g) => this._reg(g, 8.5),
+    });
+    this.pctBtns = COMBAT_CONFIG.attackPercents.map((p) =>
+      this._button(`%${p}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 16, name: `pct${p}`, bar: true })
+    );
+    this.attackChip = this._button('GERİ ÇEK', 96, TOUCH.bar, () => this.world.requestRetreatAll(), {
+      fill: COLOR.btnDanger,
+      size: 13,
+      display: true,
+      name: 'retreat',
+      bar: true,
+    });
+    this.bombToggle = this._button('BOMBA AT', 96, TOUCH.bar, () => this._toggleBombMenu(), {
+      fill: COLOR.btnDanger,
+      size: 13,
+      display: true,
+      name: 'bomb',
+      bar: true,
+    });
+    // Bomba bekleme süresi çubuğu (BOMBA AT düğmesinin alt kenarına biner) + havadaki füze sayacı
+    this.bombCdBar = this._bar(96, 5, THEME.orange, 14);
+    this.bombFlightTxt = this._text('', 11, THEME_CSS.goldSoft, true, 14);
+    // Taktiksel Gösterge: seçili hedef + seçili yüzdeye göre Kolay / Dengeli / Riskli
+    this.tacticTxt = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(12)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: TACTIC.info.css,
+        padding: { x: 8, y: 2 },
+        resolution: RES,
+      }),
+      13
+    ).setOrigin(1, 0);
+    this._refreshPercentButtons();
+  }
+
+  /**
+   * Taktiksel Gösterge (TAHMİN): gönderilecek asker / hedefin toplam askeri.
+   * Bu oran, saldırının hedefin toprağının ne kadarını alabileceğini verir
+   * (karo kaybı = savunan yoğunluğu). Savunma Karakolu menzili x3, yüksek
+   * plato x1.4, [HAİN] hedef /2 olarak hesaba katılır.
+   */
+  _computeTactic() {
+    const w = this.world;
+    const map = w.map;
+    const t = this.selTile;
+    const o = t === null ? OWNER.NONE : map.owner[t];
+    // Rakip / kabile saldırısında yüzde seçilmez: evdeki askerin %75'i gider. Boş toprakta seçili yüzde geçerli.
+    const pctUsed = t !== null && !w.isMine(o) ? w.attackPercentFor(o, this.selectedPercent) : this.selectedPercent;
+    const committed = Math.floor((w.getDisplayTroops() * pctUsed) / 100);
+    const power = `${formatNumber(committed)} asker`;
+    if (t === null || w.phase !== 'playing') return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+
+    if (w.isMine(o)) return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+    if (committed < COMBAT_CONFIG.minAttackTroops) {
+      return { ...TACTIC.risky, text: `YETERSİZ ASKER (${power})` };
+    }
+    if (w.isRuin(t)) return { ...TACTIC.risky, text: 'HARABE • alınamaz' };
+    if (o === OWNER.NONE) return { ...TACTIC.easy, text: `KOLAY • sahipsiz • ${power}` };
+
+    let mult = 1;
+    if (w.isTraitor(o)) mult *= 0.5;
+    if (map.terrain[t] === 2) mult *= COMBAT_CONFIG.highlandLossMultiplier;
+    mult *= defensePostMultiplierAt(map, t, o); // menzildeki karakol (3x; yığındaki karakol sayısı etkiyi artırmaz)
+    // Gereken asker ~ hedefin askeri x saldıran kayıp faktörü; kabilede karo başı maliyet tavanlıdır (Combat.js)
+    let need = w.ownerTroops(o) * mult * COMBAT_CONFIG.attackerLossFactor;
+    if (isTribeOwner(o)) need = Math.min(need, map.tileCount[o] * COMBAT_CONFIG.tribeTileCostCap * mult);
+    const ratio = committed / Math.max(1, need);
+    const pct = Math.min(999, Math.round(ratio * 100));
+    const level = ratio >= 1.2 ? TACTIC.easy : ratio >= 0.5 ? TACTIC.balanced : TACTIC.risky;
+    return { ...level, text: `${level.label} • hedefin ~%${pct}'i` };
+  }
+
+  _refreshTactic() {
+    if (!this.tacticTxt) return;
+    const tac = this._computeTactic();
+    if (this.tacticTxt.text !== tac.text) this.tacticTxt.setText(tac.text);
+    if (this._tacticCss !== tac.css) {
+      this._tacticCss = tac.css;
+      this.tacticTxt.setBackgroundColor(tac.css);
+    }
+    const fill = tac.fill ?? null;
+    if (fill !== this._tacticFill) {
+      this._tacticFill = fill;
+      this._refreshPercentButtons();
+    }
+  }
+
+  setPercent(p) {
+    this.selectedPercent = p;
+    this._refreshPercentButtons();
+    this._refreshSelection();
+    this._refreshTactic();
+  }
+
+  _refreshPercentButtons() {
+    COMBAT_CONFIG.attackPercents.forEach((p, i) => {
+      this.pctBtns[i].setFill(
+        p === this.selectedPercent ? (this._tacticFill ?? COLOR.btnActive) : COLOR.btn
+      );
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // BİNA ŞERİDİ (altta açıkta kartlar) + SÜRÜKLE & BIRAK
+  //   Menü yok: 6 bina kartı alt şeritte hep görünür. Karta basılı tut,
+  //   haritaya sürükle, bırak.
+  // -------------------------------------------------------------------
+  _buildBuildMenu() {
+    this.bmCards = BUILDING_IDS.map((id) => this._makeBuildCard(id));
+    this.dragging = null;
+
+    // Sürükleme sırasında parmağı / imleci izleyen simge ve ipucu bandı
+    this.dgIcon = this._icon('b_city', 44, THEME.text, 85);
+    this.dgBanner = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(13)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: THEME_CSS.card,
+        padding: { x: 10, y: 5 },
+        resolution: RES,
+        align: 'center',
+      }),
+      86
+    ).setOrigin(0.5, 0);
+    this.dgIcon.setVisible(false);
+    this.dgBanner.setVisible(false);
+    this._setBuildStripVisible(false);
+  }
+
+  _makeBuildCard(id) {
+    const def = BUILDINGS[id];
+    const bg = this._rect(STRIP_MAX_W, STRIP_H, COLOR.card, 1, 14, null);
+    bg.setInteractive({ useHandCursor: true });
+    plate(this.scene, bg, {
+      style: 'btn',
+      accent: def.color,
+      register: (g) => this._reg(g, 14.5),
+    });
+    // İkonun arkasında mat, köşeli ikon plakası (parlama yok)
+    const glow = this._reg(this.scene.add.rectangle(0, 0, 25, 25, THEME.panel, 1).setOrigin(0.5), 14.2);
+    glow.setStrokeStyle(1, THEME.line, 1);
+    const icon = this._icon(def.icon, 19, def.color, 15);
+    const name = this._text(def.name, 10, THEME_CSS.text, true, 15).setOrigin(0.5, 0);
+    const cost = this._text(formatNumber(def.goldCost), 10, PAL_CSS.gold, true, 15).setOrigin(0.5, 0);
+    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]}`, 8, PAL_CSS.dim, false, 15).setOrigin(1, 0);
+    const card = {
+      id, bg, icon, name, cost, size, glow, affordable: true, w: STRIP_MAX_W,
+      setPos: (x, y, cw = STRIP_MAX_W) => {
+        card.w = cw;
+        bg.setPosition(x, y);
+        this._resizeRect(bg, cw, STRIP_H);
+        glow.setPosition(x + cw / 2, y + 15);
+        icon.setPosition(x + cw / 2, y + 15);
+        // Uzun adlar dar karta sığsın diye küçültülür
+        name.setScale(1);
+        if (name.width > cw - 8) name.setScale((cw - 8) / name.width);
+        name.setPosition(x + cw / 2, y + 28);
+        cost.setPosition(x + cw / 2, y + 41);
+        size.setPosition(x + cw - 4, y + 2);
+      },
+      setVisible: (v) => {
+        bg.setVisible(v); glow.setVisible(v); icon.setVisible(v);
+        name.setVisible(v); cost.setVisible(v); size.setVisible(v);
+      },
+      setAffordable: (v) => {
+        card.affordable = v;
+        bg.setAlpha(v ? 1 : 0.6);
+        glow.setAlpha(v ? 1 : 0.5);
+        icon.setAlpha(v ? 1 : 0.55);
+        cost.setColor(v ? PAL_CSS.gold : PAL_CSS.danger);
+      },
+    };
+    // Basınca sürükleme başlar; kısa dokunuş = ipucu
+    bg.on('pointerdown', (pointer) => {
+      if (this.audio) this.audio.play('click');
+      Haptics.impact('light', 40);
+      this._beginBuildDrag(id, pointer);
+    });
+    this._trackTouch(`card-${id}`, () => ({ x: bg.x, y: bg.y, w: card.w, h: STRIP_H }), () => bg.visible, true);
+    return card;
+  }
+
+  _beginBuildDrag(id, pointer) {
+    if (this.world.phase !== 'playing') return;
+    if (!this.scene.beginBuildDrag(id, pointer)) return;
+    this.dragging = { id, startX: pointer.x, startY: pointer.y, at: this.scene.time.now };
+    setIcon(this.dgIcon, BUILDINGS[id].icon, BUILDINGS[id].color);
+    this.dgIcon.setVisible(true);
+    this.dgBanner.setVisible(true);
+  }
+
+  /** Sahne, sürükleme durumunu her harekette bildirir. */
+  updateBuildDrag(d) {
+    if (!this.dragging) return;
+    const lift = d.touch ? 28 : 0;
+    this.dgIcon.setPosition(d.sx, d.sy - lift);
+    let txt;
+    let bg = THEME_CSS.card;
+    let color = THEME_CSS.text;
+    const name = BUILDINGS[d.id].name;
+    if (d.overUi) {
+      txt = `${name}  •  burada bırakırsan İPTAL`;
+      color = THEME_CSS.textDim;
+    } else if (d.valid) {
+      // süre: taban x (1 + %10 x aynı türden mevcut bina), en çok 25 sn (inşa sistemi, Revizyon 29)
+      const secs = Math.round(buildTimeMs(d.id, this.world.youOwner ? this.world.map.countBuildings(this.world.youOwner, d.id) : 0) / 1000);
+      txt = d.stacked
+        ? `${name}  •  bırak: YIĞINA EKLE x${d.count} (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`
+        : `${name}  •  bırak: İNŞA ET (${formatNumber(this.world.buildingCostNow(d.id))}, ${secs} sn)`;
+      bg = THEME_CSS.greenDeep;
+    } else {
+      txt = `${name}  •  ${DRAG_HINT[d.reason] || 'buraya kurulamaz'}`;
+      bg = THEME_CSS.redDeep;
+    }
+    if (this.dgBanner.text !== txt) this.dgBanner.setText(txt);
+    if (this._dgBg !== bg) { this._dgBg = bg; this.dgBanner.setBackgroundColor(bg); }
+    this.dgBanner.setColor(color);
+    this.dgBanner.setPosition(this.w / 2, TOP_H + 8);
+  }
+
+  /** Sürükleme bitti. sent: inşa isteği gönderildi mi? */
+  endBuildDrag(sent) {
+    const was = this.dragging;
+    this.dragging = null;
+    this.dgIcon.setVisible(false);
+    this.dgBanner.setVisible(false);
+    if (!was) return;
+    const tapped = this.scene.time.now - was.at < 220;
+    if (!sent && tapped) this._toast('Binayı basılı tutup haritaya sürükleyin, bırakın.', 'info');
+  }
+
+  /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt şerit: bina kartları + düğmeler) */
+  blocksMap(x, y) {
+    if (this.leaveOpen) return true;
+    if (y < TOP_H) return true;
+    if (y > this.h - DOCK_H) return true;
+    const b = this._emBox;
+    if (this.emoteMenuOpen && b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return true;
+    return false;
+  }
+
+  /** Etkin bir bina sürüklemesi varsa iptal eder (menü yok; eski adı korundu). */
+  _closeBuildMenu() {
+    if (this.dragging) this.scene.cancelBuildDrag();
+  }
+
+  _setBuildStripVisible(v) {
+    this.bmCards.forEach((c) => c.setVisible(v));
+  }
+
+  /** Kartlar: sıradaki (güncel) fiyat + altın yetiyor mu. */
+  _refreshBuildStrip() {
+    if (this.world.phase !== 'playing' || this.world.eliminated) return;
+    const gold = this.world.stats.gold;
+    this.bmCards.forEach((c) => {
+      // Bina fiyat merdiveni: kart, sıradaki (güncel) fiyatı gösterir
+      const price = this.world.buildingCostNow(c.id);
+      const label = formatNumber(price);
+      if (c._priceLabel !== label) {
+        c._priceLabel = label;
+        c.cost.setText(label);
+      }
+      c.setAffordable(gold >= price);
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // BOMBA MENÜSÜ + HEDEFLEME
+  // -------------------------------------------------------------------
+  _buildBombMenu() {
+    this.bbPanel = this._panel(BB_W, BB_H, 20, PAL.danger);
+    this.bbTitle = this._title('BOMBA AT', 15, PAL_CSS.danger, 22);
+    this.bbClose = this._button('X', 40, 28, () => this._closeBombMenu(), {
+      depth: 22,
+      fill: COLOR.btnDanger,
+      size: 14,
+      name: 'bomb-close',
+    });
+    // Her bomba bir SÜTUN: renk şeridi + ikon plakası + ad, altında ALTIN ve JETON düğmeleri (Napalm kırmızı,
+    // Kimyasal yeşil, Nükleer sarı, Hidrojen mor). Sütunlar yan yana: dar ekranda yükseklik tasarrufu + büyük düğmeler.
+    this.bbRows = BOMB_IDS.map((id) => {
+      const st = BOMB_ICON[id];
+      const iconPlate = this._rect(28, 28, THEME.panel, 1, 22, st.color);
+      return {
+        id,
+        stripe: this._rect(BB_COL_W, 3, st.color, 1, 22),
+        plate: iconPlate,
+        icon: this._icon(st.icon, 21, st.color, 23),
+        name: this._text(BOMBS[id].name, 12, st.soft, true, 22).setOrigin(0, 0.5),
+        gold: this._button(`${shortGold(BOMBS[id].goldCost)} ALTIN`, BB_COL_W, BB_BTN_H, () => this._pickBomb(id, 'gold'), {
+          depth: 22,
+          size: 11,
+          accent: st.color,
+          name: `bomb-${id}-gold`,
+        }),
+        tok: this._button(`${BOMBS[id].tokenCost} JETON`, BB_COL_W, BB_BTN_H, () => this._pickBomb(id, 'tokens'), {
+          depth: 22,
+          size: 11,
+          fill: THEME.iceDeep,
+          accent: st.color,
+          name: `bomb-${id}-tok`,
+        }),
+      };
+    });
+    this._setBombMenuVisible(false);
+  }
+
+  /** ÜSSÜM düğmesi yalnızca maçta, elenmemişken ve bomba / işaret menüsü kapalıyken görünür (menü altında kalıp yanlış basılmasın). */
+  _syncHomeButton() {
+    if (!this.homeBtn) return;
+    const w = this.world;
+    const v = !!w && w.phase === 'playing' && !w.eliminated && !this.bombMenuOpen && !this.emoteMenuOpen;
+    this.homeBtn.setVisible(v);
+    this.homeIc.setVisible(v);
+  }
+
+  _setBombMenuVisible(v) {
+    this.bbPanel.setVisible(v);
+    this.bbTitle.setVisible(v);
+    this.bbClose.setVisible(v);
+    for (const r of this.bbRows) {
+      r.stripe.setVisible(v);
+      r.plate.setVisible(v);
+      r.icon.setVisible(v);
+      r.name.setVisible(v);
+      r.gold.setVisible(v);
+      r.tok.setVisible(v);
+    }
+    this._syncHomeButton();
+  }
+
+  _toggleBombMenu() {
+    if (this.bombMenuOpen) {
+      this._closeBombMenu();
+      return;
+    }
+    if (!this.world.hasSilo()) {
+      this._toast('Bomba atmak için önce bir Füze Silosu inşa edin.', 'warn');
+      return;
+    }
+    const block = this.world.bombBlockReason();
+    if (block === 'cooldown') {
+      this._toast(`Bomba ${Math.ceil(this.world.bombCooldownLeftMs() / 1000)} sn sonra hazır.`, 'warn');
+      return;
+    }
+    if (block === 'max_in_flight') {
+      this._toast(`Aynı anda en fazla ${COMBAT_CONFIG.bombs.maxInFlight} füze havada olabilir.`, 'warn');
+      return;
+    }
+    this._closeBuildMenu();
+    this._closeEmoteMenu();
+    this.scene.cancelBombTargeting();
+    this.bombMenuOpen = true;
+    this._setBombMenuVisible(true);
+    this._refreshBombMenu();
+  }
+
+  _closeBombMenu() {
+    this.bombMenuOpen = false;
+    this._setBombMenuVisible(false);
+  }
+
+  _pickBomb(id, payWith) {
+    this._closeBombMenu();
+    this.scene.beginBombTargeting(id, payWith);
+  }
+
+  _refreshBombMenu() {
+    if (!this.bombMenuOpen) return;
+    const w = this.world;
+    const silo = w.hasSilo();
+    const ready = silo && w.bombBlockReason() === null;
+    for (const r of this.bbRows) {
+      const b = BOMBS[r.id];
+      r.gold.setEnabled(ready && w.stats.gold >= b.goldCost);
+      r.tok.setEnabled(ready && w.profile.tokens >= b.tokenCost);
+    }
+    this.bbTitle.setText(silo ? 'BOMBA AT' : 'BOMBA AT (Füze Silosu gerekli)');
+  }
+
+  // -------------------------------------------------------------------
+  // ASKERİ İŞARET (emote): düğme + seçici
+  // -------------------------------------------------------------------
+  _buildEmotes() {
+    // Alt şeritte bomba düğmesinin solunda 44x44 kare düğme: bayrak simgesi + "İŞARET" / kalan saniye
+    this.emoteBtn = this._button('İŞARET', TOUCH.bar, TOUCH.bar, () => this._toggleEmoteMenu(), { size: 10, name: 'emote', bar: true });
+    this.emoteIc = this._icon('flag', 22, THEME.text, 13.5);
+
+    // ÜSSÜME DÖN (Revizyon 28): sağ kenarda, üst çubuğun hemen altında 44x44 kare düğme; kamera kendi bölgeme kayar
+    this.homeBtn = this._button('ÜSSÜM', 48, 48, () => this._onHome(), { size: 9, depth: 13, name: 'home' });
+    this.homeIc = this._icon('land', 22, THEME.text, 13.5);
+    this.homeBtn.setVisible(false);
+    this.homeIc.setVisible(false);
+
+    this.emPanel = this._panel(EM_W, EM_H, 20, PAL.info);
+    this.emTitle = this._title('ASKERİ İŞARET', 15, THEME_CSS.text, 22);
+    this.emSub = this._text('', 11, PAL_CSS.dim, false, 22).setOrigin(1, 0);
+    this.emClose = this._button('X', 40, 28, () => this._closeEmoteMenu(), {
+      depth: 22,
+      fill: COLOR.btnDanger,
+      size: 14,
+    });
+    // Her işaret: işaret renginde çerçeveli mat plaka + vektör ikon + ad; kilitli olanda kilit simgesi
+    this.emCells = EMOTES.map((def) => {
+      const plateR = this._rect(EM_CELL_W, EM_CELL_H, THEME.panel, 1, 22, def.color);
+      plateR.setInteractive({ useHandCursor: true });
+      plateR.on('pointerdown', () => this._pickEmote(def.id));
+      return {
+        id: def.id,
+        def,
+        plate: plateR,
+        icon: this._icon(def.icon, 26, def.color, 23),
+        name: this._text(def.name, 10, PAL_CSS.text, true, 22).setOrigin(0.5, 0),
+        lock: this._icon('lock', 12, THEME.textDim, 24),
+        owned: true,
+      };
+    });
+    this.emCells.forEach((c) => {
+      this._trackTouch(`emote-${c.id}`, () => ({ x: c.plate.x, y: c.plate.y, w: EM_CELL_W, h: EM_CELL_H }), () => c.plate.visible);
+    });
+    this._setEmoteMenuVisible(false);
+  }
+
+  /** ÜSSÜM düğmesi: oyun sahnesi kamerayı kendi toprağıma götürür; toprak yoksa uyarı verir. */
+  _onHome() {
+    const scene = this.scene;
+    const ok = scene && typeof scene.focusOnBase === 'function' ? scene.focusOnBase() : false;
+    if (!ok) this._toast('Toprağın kalmadı.', 'warn');
+  }
+
+  _setEmoteMenuVisible(v) {
+    this.emPanel.setVisible(v);
+    this.emTitle.setVisible(v);
+    this.emSub.setVisible(v);
+    this.emClose.setVisible(v);
+    for (const c of this.emCells) {
+      c.plate.setVisible(v);
+      c.icon.setVisible(v);
+      c.name.setVisible(v);
+      c.lock.setVisible(v && !c.owned);
+    }
+    this._syncHomeButton();
+  }
+
+  _layoutEmoteMenu() {
+    const w = this.w;
+    const dockTop = this.h - DOCK_H;
+    // Dar / kısa ekranda hücre yüksekliği azalır (en az 46): menü alt şeride binmesin
+    const room = dockTop - 6 - (TOP_H + 4);
+    EM_CELL_H = Math.max(46, Math.min(56, Math.floor((room - EM_HEAD - EM_GAP - 10) / 2)));
+    EM_H = EM_HEAD + 2 * EM_CELL_H + EM_GAP + 10;
+    const x = w - SAFE.right - 8 - EM_W;
+    const y = TOP_H + 4;
+    this._emBox = { x, y, w: EM_W, h: EM_H };
+    this._resizeRect(this.emPanel, EM_W, EM_H);
+    this.emPanel.setPosition(x, y);
+    this.emTitle.setPosition(x + 12, y + 6);
+    this.emSub.setPosition(x + EM_W - 58, y + 11);
+    this.emClose.setPos(x + EM_W - 8 - 40, y + 3);
+    this.emCells.forEach((c, i) => {
+      const cx = x + EM_PAD + (i % EM_COLS) * (EM_CELL_W + EM_GAP);
+      const cy = y + EM_HEAD + Math.floor(i / EM_COLS) * (EM_CELL_H + EM_GAP);
+      this._resizeRect(c.plate, EM_CELL_W, EM_CELL_H);
+      c.plate.setPosition(cx, cy);
+      c.icon.setPosition(cx + EM_CELL_W / 2, cy + Math.round(EM_CELL_H * 0.38));
+      c.name.setPosition(cx + EM_CELL_W / 2, cy + EM_CELL_H - 16);
+      c.lock.setPosition(cx + EM_CELL_W - 9, cy + 9);
+    });
+  }
+
+  _toggleEmoteMenu() {
+    if (this.emoteMenuOpen) {
+      this._closeEmoteMenu();
+      return;
+    }
+    if (this.world.phase !== 'playing' || this.world.eliminated) return;
+    this._closeBuildMenu();
+    this._closeBombMenu();
+    this.scene.cancelBombTargeting();
+    this.emoteMenuOpen = true;
+    this._refreshEmoteMenu(true);
+    this._setEmoteMenuVisible(true);
+  }
+
+  _closeEmoteMenu() {
+    if (!this.emoteMenuOpen && !this.emPanel.visible) return;
+    this.emoteMenuOpen = false;
+    this._setEmoteMenuVisible(false);
+  }
+
+  /** Bir işarete dokunuldu: kilitliyse mağaza ipucu, bekleme varsa uyarı, değilse sunucuya gönder. */
+  _pickEmote(id) {
+    const def = getEmote(id);
+    if (!def) return;
+    const w = this.world;
+    if (!w.ownsEmote(id)) {
+      this._toast(`${def.name} kilitli: ${emotePrice(id)} Jeton. Mağaza > İŞARET.`, 'warn');
+      return;
+    }
+    const res = w.sendEmote(id);
+    if (res.ok) {
+      this._closeEmoteMenu();
+      return;
+    }
+    if (res.reason === 'emote_cooldown') this._toast(`İşaret beklemede: ${Math.ceil(res.leftMs / 1000)} sn`, 'warn');
+    else this._toast(EMOTE_FAIL[res.reason] || 'İşaret gönderilemedi.', 'warn');
+  }
+
+  /** Seçici açıkken: kilit durumları + bekleme yazısı (önbellekli, her karede ucuz). */
+  _refreshEmoteMenu(force = false) {
+    if (!this.emoteMenuOpen) return;
+    const w = this.world;
+    const left = w.emoteCooldownLeftMs();
+    const sub = left > 0 ? `Bekleme: ${Math.ceil(left / 1000)} sn` : 'Hazır';
+    this._setCached('emSub', this.emSub, sub);
+    for (const c of this.emCells) {
+      const owned = w.ownsEmote(c.id);
+      if (!force && c.owned === owned && c._cool === (left > 0)) continue;
+      c.owned = owned;
+      c._cool = left > 0;
+      const dim = !owned ? 0.5 : left > 0 ? 0.7 : 1;
+      c.plate.setAlpha(dim);
+      c.icon.setAlpha(dim);
+      c.name.setAlpha(owned ? 1 : 0.7);
+      c.lock.setVisible(!owned && this.emPanel.visible);
+    }
+  }
+
+  /** Alt şerit düğmesi: bekleme sırasında kalan saniye, simge soluklaşır. Her karede çalışır (önbellekli). */
+  _refreshEmoteButton() {
+    const w = this.world;
+    const left = w.phase === 'playing' ? w.emoteCooldownLeftMs() : 0;
+    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'İŞARET');
+    this.emoteIc.setAlpha(left > 0 ? 0.35 : 1);
+    this._refreshEmoteMenu();
+  }
+
+  _buildTargeting() {
+    this.tgBanner = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(13)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: THEME_CSS.redDeep,
+        padding: { x: 10, y: 4 },
+        resolution: RES,
+      }),
+      35
+    ).setOrigin(0.5, 0).setVisible(false);
+    this.tgFire = this._button('ATEŞLE', 130, TOUCH.bar, () => this.scene.confirmBombTargeting(), {
+      depth: 36,
+      fill: COLOR.btnDanger,
+      size: 16,
+    });
+    this.tgCancel = this._button('İPTAL', 110, TOUCH.bar, () => this.scene.cancelBombTargeting(), {
+      depth: 36,
+      fill: COLOR.btn,
+      size: 14,
+    });
+    this.tgFire.setVisible(false);
+    this.tgCancel.setVisible(false);
+  }
+
+  _refreshTargeting() {
+    const tg = this.scene.bombTargeting;
+    const show = !!tg && this.world.phase === 'playing';
+    this.tgBanner.setVisible(show);
+    this.tgFire.setVisible(show);
+    this.tgCancel.setVisible(show);
+    if (!show) return;
+    const how = tg.payWith === 'gold' ? 'Altın' : 'Jeton';
+    const hint = tg.tile === null ? 'haritaya dokunarak hedef seç' : tg.valid ? 'tekrar dokun veya ATEŞLE' : 'geçersiz hedef';
+    const txt = `${BOMBS[tg.bomb].name.toLocaleUpperCase('tr-TR')} (${how})  •  ${hint}`;
+    if (this.tgBanner.text !== txt) this.tgBanner.setText(txt);
+    this.tgFire.setEnabled(tg.tile !== null && tg.valid);
+  }
+
+  // -------------------------------------------------------------------
+  // DİĞER: toast, bağlantı bandı, Ani Ölüm bandı, saldırı çipi
+  // -------------------------------------------------------------------
+  _buildMisc() {
+    this.connBanner = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(14)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.panel,
+        backgroundColor: THEME_CSS.gold,
+        padding: { x: 12, y: 6 },
+        resolution: RES,
+      }),
+      40
+    );
+    this.connBanner.setOrigin(0.5, 0).setVisible(false);
+
+    this.suddenBanner = this._reg(
+      this.scene.add.text(0, 0, 'ANİ ÖLÜM  •  2x ASKER  •  1,5x ALTIN', {
+        fontFamily: FONT,
+        fontSize: `${fs(13)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: THEME_CSS.redDeep,
+        padding: { x: 10, y: 4 },
+        resolution: RES,
+      }),
+      30
+    );
+    this.suddenBanner.setOrigin(0.5, 0).setVisible(false);
+
+    // DOĞUŞ KORUMASI (Revizyon 29): maçın ilk 45 sn'sinde kalan süre; saldırınca / bomba atınca biter
+    this.protBanner = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(13)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: THEME_CSS.iceDeep,
+        padding: { x: 10, y: 4 },
+        resolution: RES,
+      }),
+      30
+    );
+    this.protBanner.setOrigin(0.5, 0).setVisible(false);
+  }
+
+  /** Doğuş koruması bandı: kalan saniye; bitince gizlenir. Diğer bantların altına dizilir. */
+  _refreshProtection() {
+    const w = this.world;
+    const ms = w.phase === 'playing' ? w.protectionLeftMs() : 0;
+    const on = ms > 0;
+    if (on) {
+      const label = `DOĞUŞ KORUMASI  •  ${Math.ceil(ms / 1000)} sn  •  saldırırsan biter`;
+      if (this.protBanner.text !== label) this.protBanner.setText(label);
+      const y = TOP_H + 6 + (this.connBanner.visible ? 34 : 0) + (this.suddenBanner.visible ? 28 : 0) + (this.clBanner && this.clBanner.visible ? 30 : 0);
+      this.protBanner.setPosition(this.w / 2, y);
+    }
+    if (this.protBanner.visible !== on) this.protBanner.setVisible(on);
+  }
+
+  _toast(text, kind = 'info') {
+    const obj = this._reg(
+      this.scene.add.text(0, 0, text, {
+        fontFamily: FONT,
+        fontSize: `${fs(14)}px`,
+        fontStyle: '600',
+        color: TOAST_COLORS[kind] || TOAST_COLORS.info,
+        backgroundColor: THEME_CSS.card,
+        padding: { x: 12, y: 6 },
+        resolution: RES,
+        wordWrap: { width: Math.max(220, this.w * 0.6) },
+        align: 'center',
+      }),
+      60
+    );
+    obj.setOrigin(0.5, 0);
+    this.toasts.push({ obj, born: this.scene.time.now });
+    while (this.toasts.length > 4) this._dropToast(this.toasts.shift());
+  }
+
+  /** Toast nesnesini sahneden VE kayıt listesinden kaldırır (bellek sızıntısı önlemi). */
+  _dropToast(t) {
+    this.objs.delete(t.obj);
+    t.obj.destroy();
+  }
+
+  // -------------------------------------------------------------------
+  // İTTİFAK TEKLİFİ POPUP
+  // -------------------------------------------------------------------
+  _buildProposal() {
+    this.prPanel = this._panel(340, 104, 45, PAL.gold);
+    this.prText = this._text('', 14, THEME_CSS.text, true, 46);
+    this.prAccept = this._button('KABUL', 150, 44, () => this._answerProposal(true), {
+      depth: 46,
+      fill: COLOR.btnGood,
+    });
+    this.prReject = this._button('REDDET', 150, 44, () => this._answerProposal(false), {
+      depth: 46,
+      fill: COLOR.btnDanger,
+    });
+    this._setProposalVisible(false);
+  }
+
+  _setProposalVisible(v) {
+    this.prPanel.setVisible(v);
+    this.prText.setVisible(v);
+    this.prAccept.setVisible(v);
+    this.prReject.setVisible(v);
+  }
+
+  _answerProposal(accept) {
+    const from = this.world.proposalsIn[0];
+    if (from === undefined) return;
+    this.world.requestAlliance(accept ? 'accept' : 'reject', from);
+    this._refreshProposal();
+  }
+
+  _refreshProposal() {
+    const from = this.world.proposalsIn[0];
+    const show = from !== undefined && this.world.phase === 'playing';
+    this._setProposalVisible(show);
+    if (show) this.prText.setText(`${this.world.ownerName(from)} ittifak (ateşkes) teklif ediyor`);
+  }
+
+  // -------------------------------------------------------------------
+  // LOBİ EKRANI
+  // -------------------------------------------------------------------
+  _buildLobby() {
+    this.lbDim = this._rect(this.w, this.h, COLOR.dim, 0.68, 50);
+    this.lbDim.setInteractive();
+    this.lbPanel = this._panel(LB_W, LB_H, 51);
+    this.lbTitle = this._title('LOBİ', 19, PAL_CSS.info, 52);
+    this.lbCount = this._title('', 34, PAL_CSS.gold, 52);
+    this.lbSub = this._text('', 13, THEME_CSS.text, true, 52);
+    this.lbFlame = this._reg(this.scene.add.graphics(), 52.2); // Mareşal alev çerçeveleri
+    this.lbCardG = this._reg(this.scene.add.graphics(), 52.1); // satır zeminleri (kart kozmetiği)
+    this._lbCards = [];
+    this.lbRows = Array.from({ length: LB_ROWS }, () => this._text('', 12, THEME_CSS.textSoft, false, 52.5));
+    this.lbMore = this._text('', 12, PAL_CSS.dim, false, 52.5);
+    this.lbHint = this._text('', 12, PAL_CSS.dim, false, 52);
+    this.lbLeave = this._button('LOBİDEN ÇIK', 180, 44, () => this.scene.returnToMenu(), {
+      depth: 52,
+      fill: COLOR.btnDanger,
+      size: 13,
+    });
+    this.lbCount.setOrigin(0.5, 0);
+    this.lbTitle.setOrigin(0.5, 0);
+    this.lbSub.setOrigin(0.5, 0);
+    this.lbHint.setOrigin(0.5, 0);
+  }
+
+  _setLobbyVisible(v) {
+    [this.lbDim, this.lbPanel, this.lbTitle, this.lbCount, this.lbSub, this.lbMore, this.lbHint, this.lbFlame, this.lbCardG].forEach((o) =>
+      o.setVisible(v)
+    );
+    this.lbRows.forEach((r) => r.setVisible(v));
+    this.lbLeave.setVisible(v);
+    if (!v) { this.lbFlame.clear(); this.lbCardG.clear(); this._marshalRows = []; }
+  }
+
+  _refreshLobby() {
+    const w = this.world;
+    const connected = w.network.status === NET_STATUS.CONNECTED;
+    const lobby = w.lobby;
+    const ranked = w.mode === 'ranked';
+
+    this.lbTitle.setText(ranked ? 'DERECELİ LOBİ' : 'LOBİ');
+    this.lbTitle.setColor(ranked ? PAL_CSS.gold : PAL_CSS.info);
+    if (this.lbPanel.deco) this.lbPanel.deco.setAccent(ranked ? PAL.gold : PAL.info);
+
+    this.lbCount.setText(lobby.countdown === null || lobby.countdown === undefined ? '--' : String(Math.max(0, lobby.countdown)));
+    this.lbSub.setText(
+      connected
+        ? `Oyuncular: ${lobby.players.length} / ${lobby.maxPlayers || '?'}`
+        : 'Sunucuya bağlanılıyor…'
+    );
+
+    this._marshalRows = [];
+    this._lbCards = [];
+    this.lbRows.forEach((row, i) => {
+      const p = lobby.players[i];
+      if (!p) { row.setText(''); return; }
+      this._lbCards[i] = p.cos ? getCosmetic(p.cos.card) : null;
+      const marshal = typeof p.lp === 'number' && getRankedInfo(p.lp).isMarshal;
+      const glyph = flagGlyph(p.flag);
+      let tag;
+      if (p.isAI) tag = '';
+      else if (ranked && typeof p.lp === 'number') tag = `  ${getRankedInfo(p.lp).label}`;
+      else tag = `  (${MILITARY_RANKS[p.rankIndex || 0]})`;
+      const ttl = p.cos && getCosmetic(p.cos.title);
+      row.setText(`${i + 1}. ${glyph ? `[${glyph}] ` : ''}${p.name}${tag}${ttl ? `  ·  ${ttl.name}` : ''}`);
+      row.setColor(marshal ? PAL_CSS.warn : THEME_CSS.textSoft);
+      if (marshal) this._marshalRows.push(i);
+    });
+    const extra = lobby.players.length - LB_ROWS;
+    this.lbMore.setText(extra > 0 ? `+ ${extra} oyuncu daha` : '');
+    this.lbHint.setText(
+      ranked
+        ? '60 kişilik FFA: 1. +50 LP · ilk 10 +20 LP · son 20 −15 LP'
+        : 'Süre dolunca boş slotlar Aktif AI Komutanlarla dolar.'
+    );
+    this._layoutLobbyRows();
+  }
+
+  _layoutLobbyRows() {
+    const lx = Math.round((this.w - LB_W) / 2);
+    const ly = this._lobbyY();
+    this.lbRows.forEach((row, i) => row.setPosition(lx + 26, ly + 114 + i * LB_ROW_H));
+    this.lbMore.setPosition(lx + 26, ly + 114 + LB_ROWS * LB_ROW_H);
+    this.lbCardG.clear();
+    this._lbCards.forEach((ci, i) => {
+      if (ci) drawCardBackdrop(this.lbCardG, lx + 18, ly + 112 + i * LB_ROW_H, LB_W - 36, LB_ROW_H, ci.kind, ci.c1, ci.c2);
+    });
+  }
+
+  _lobbyY() {
+    return Math.round(Math.max(TOP_H - 8, (this.h - LB_H) / 2));
+  }
+
+  // -------------------------------------------------------------------
+  // MAÇ SONU EKRANI (sıralama + LP)
+  // -------------------------------------------------------------------
+  _buildEnd() {
+    this.enDim = this._rect(this.w, this.h, COLOR.dim, 0.72, 70);
+    this.enDim.setInteractive();
+    this.enPanel = this._panel(EN_W, 222, 71);
+    this.enTitle = this._title('', 28, THEME_CSS.text, 72).setOrigin(0.5, 0);
+    this.enDetail = this._text('', 13, THEME_CSS.text, false, 72).setOrigin(0.5, 0);
+    this.enDetail.setAlign('center');
+    this.enXp = this._text('', 13, PAL_CSS.gold, true, 72).setOrigin(0.5, 0);
+    this.enRank = this._text('', 16, THEME_CSS.text, true, 72).setOrigin(0.5, 0);
+    this.enLp = this._text('', 24, PAL_CSS.ok, true, 72).setOrigin(0.5, 0);
+    this.enLeague = this._text('', 13, THEME_CSS.text, true, 72).setOrigin(0.5, 0);
+    this.enLpBar = this._bar(240, 8, PAL.info, 72);
+    this.enBonus = this._text('', 12, PAL_CSS.ok, true, 72).setOrigin(0.5, 0); // maç Jetonu / hediyeler
+    this.enProg = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // görev / başarım durumu
+    this.enXpBtn = this._button('REKLAM İZLE: XP x2', 220, 44, () => this._watchXpAd(), {
+      depth: 72,
+      fill: COLOR.btnGood,
+      size: 13,
+    });
+    this.enSelf = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // "Sen: 500 Karo, 3 Bomba, 12 Eleme"
+    this.enReportBtn = this._button('MAÇ RAPORU', EN_BTN_W, 48, () => this._openReport(), {
+      depth: 72,
+      fill: THEME.goldDeep,
+      size: 13,
+    });
+    this.enBtn = this._button('YENİDEN OYNA', EN_BTN_W, 48, () => this.world.joinLobby(), {
+      depth: 72,
+      fill: COLOR.btnActive,
+      size: 14,
+    });
+    this.enMenuBtn = this._button('ANA MENÜYE DÖN', EN_BTN_W, 48, () => this.scene.returnToMenu(), {
+      depth: 72,
+      fill: COLOR.btn,
+      size: 13,
+    });
+    this._endRanked = false;
+    this._xpBtnShown = false;
+    this._xpState = { e: null, bonus: 0, busy: false };
+    this._reportAvail = false; // sunucu bu maç için rapor gönderdi mi
+    this._selfLine = '';       // "Sen: ..." satırı (ekrana sığarsa gösterilir)
+    this.report = new MatchReportPanel(this); // Maç Raporu paneli (js/ui/MatchReport.js)
+  }
+
+  /** Maç sonu "MAÇ RAPORU" düğmesi: tablo + maçın yıldızları. */
+  _openReport() {
+    const e = this.world.ended;
+    if (!e || !this.report) return;
+    this.report.show(e.report || null, this.world.youOwner);
+  }
+
+  /**
+   * Zafer teması kutlaması (ekran uzayı, ~4-5 sn): storm | rain | firework | bolt | flame | crown.
+   * Yalnızca süs: tıklamaları engellemez, en çok ~110 nesne (storm), diğerleri ~70.
+   */
+  _playVictory(skin) {
+    const sc = this.scene;
+    if (!skin || !sc.tweens || typeof sc.tweens.add !== 'function') return;
+    const W = this.w;
+    const H = this.h;
+    const pal = skin.palette && skin.palette.length ? skin.palette : [0xffffff];
+    const rnd = Math.random;
+    const D = 73.5; // bitiş paneli (71-72) üstünde, ama tıklama almaz
+    const spawn = (obj, cfg) => {
+      this._reg(obj, D);
+      sc.tweens.add({
+        targets: obj,
+        ...cfg,
+        onComplete: () => { this.objs.delete(obj); obj.destroy(); },
+      });
+    };
+    switch (skin.shape) {
+      case 'storm': // ZAFER FIRTINASI (prestij): şimşek + rüzgâr çizgileri + parçacık fırtınası + sarsıntı (ui/Storm.js)
+        playStorm(sc, W, H, pal, (o) => this._reg(o, D), (o) => this.objs.delete(o));
+        break;
+      case 'rain':
+        for (let i = 0; i < 70; i++) {
+          const c = sc.add.circle(rnd() * W, -8, 2 + rnd() * 2.4, pal[i % pal.length], 1);
+          spawn(c, { y: H + 8, duration: 1200 + rnd() * 1000, delay: rnd() * 1600, ease: 'Quad.easeIn' });
+        }
+        break;
+      case 'firework':
+        for (let b = 0; b < 5; b++) {
+          const bx = W * (0.15 + rnd() * 0.7);
+          const by = H * (0.12 + rnd() * 0.4);
+          for (let i = 0; i < 14; i++) {
+            const a = (i / 14) * Math.PI * 2;
+            const c = sc.add.circle(bx, by, 2.4, pal[(i + b) % pal.length], 1);
+            spawn(c, { x: bx + Math.cos(a) * (50 + rnd() * 40), y: by + Math.sin(a) * (50 + rnd() * 40) + 14, alpha: 0, duration: 900 + rnd() * 400, delay: b * 280, ease: 'Cubic.easeOut' });
+          }
+        }
+        break;
+      case 'bolt':
+        for (let k = 0; k < 3; k++) {
+          const f = sc.add.rectangle(0, 0, W, H, 0xffffff, 0.32).setOrigin(0, 0);
+          spawn(f, { alpha: 0, duration: 420, delay: k * 380, ease: 'Quad.easeOut' });
+        }
+        for (let i = 0; i < 18; i++) {
+          const s2 = sc.add.rectangle(rnd() * W, rnd() * H * 0.7, 2, 14 + rnd() * 22, pal[i % pal.length], 1);
+          s2.setRotation((rnd() - 0.5) * 0.9);
+          spawn(s2, { alpha: 0, y: s2.y + 40, duration: 500 + rnd() * 400, delay: rnd() * 1100, ease: 'Quad.easeOut' });
+        }
+        break;
+      case 'flame':
+        for (let i = 0; i < 56; i++) {
+          const c = sc.add.circle(rnd() * W, H + 10, 4 + rnd() * 7, pal[i % pal.length], 0.8);
+          spawn(c, { y: H * (0.25 + rnd() * 0.35), scale: 0.3, alpha: 0, duration: 1400 + rnd() * 1400, delay: rnd() * 1400, ease: 'Sine.easeOut' });
+        }
+        break;
+      case 'crown': {
+        const crown = this._icon('crown', 64, THEME.gold, D);
+        crown.setPosition(W / 2, H * 0.2).setScale(0.1);
+        sc.tweens.add({
+          targets: crown, scale: 1.4, duration: 650, ease: 'Back.easeOut',
+          onComplete: () => sc.tweens.add({ targets: crown, alpha: 0, duration: 1600, delay: 1400, onComplete: () => { this.objs.delete(crown); crown.destroy(); } }),
+        });
+        for (let i = 0; i < 28; i++) {
+          const a = rnd() * Math.PI * 2;
+          const c = sc.add.circle(W / 2, H * 0.2, 2.2, pal[i % pal.length], 1);
+          spawn(c, { x: W / 2 + Math.cos(a) * (60 + rnd() * 90), y: H * 0.2 + Math.sin(a) * (40 + rnd() * 70), alpha: 0, duration: 1200 + rnd() * 700, delay: 500 + rnd() * 400, ease: 'Cubic.easeOut' });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _setEndVisible(v) {
+    [this.enDim, this.enPanel, this.enTitle, this.enDetail, this.enXp].forEach((o) => o.setVisible(v));
+    this.enBonus.setVisible(v && this.enBonus.text !== '');
+    this.enProg.setVisible(v && this.enProg.text !== '');
+    this.enXpBtn.setVisible(v && this._xpBtnShown);
+    const showRanked = v && this._endRanked;
+    [this.enRank, this.enLp, this.enLeague].forEach((o) => o.setVisible(showRanked));
+    this.enLpBar.setVisible(showRanked);
+    this.enBtn.setVisible(v);
+    this.enMenuBtn.setVisible(v);
+    this.enReportBtn.setVisible(v && this._reportAvail);
+    this.enSelf.setVisible(v && this.enSelf.text !== '');
+    if (!v && this.report) this.report.hide(); // maç bitiş ekranından çıkınca (yeni lobi / maç) rapor kapanır
+  }
+
+  _refreshEnd() {
+    const e = this.world.ended;
+    if (!e) return;
+    const w = this.world;
+    const title = e.youWon
+      ? TR.matchEndTitle.win
+      : e.reason === 'eliminated'
+        ? TR.matchEndTitle.eliminated
+        : TR.matchEndTitle.over;
+    this.enTitle.setText(title);
+    this.enTitle.setColor(e.youWon ? PAL_CSS.ok : PAL_CSS.danger);
+    if (this.enPanel.deco) this.enPanel.deco.setAccent(e.youWon ? PAL.gold : PAL.info);
+    const winner = e.winnerId ? `Kazanan: ${w.ownerName(e.winnerId)}` : 'Kazanan yok';
+    this.enDetail.setText(`${winner}\n${t(`matchEnd.${e.reason}`, TR.matchEnd.unknown)}`);
+
+    // XP + Ranked kilidi
+    const rw = e.reward;
+    if (this._xpState.e !== e) this._xpState = { e, bonus: 0, busy: false };
+    const adXp = this._xpState.bonus;
+    let xpLine = rw && rw.xp > 0 ? `+${rw.xp + adXp} XP` : '';
+    if (rw && rw.xpBonus > 0) xpLine += '  (Destekçi x2)';
+    else if (adXp > 0) xpLine += '  (reklam x2)';
+    if (rw && typeof rw.prevRankIndex === 'number' && rw.rankIndex > rw.prevRankIndex) {
+      xpLine += `${xpLine ? '  •  ' : ''}SEVİYE ${rw.rankIndex + 1}`;
+      if (rw.rankIndex + 1 >= RANKED.unlockLevel && rw.prevRankIndex + 1 < RANKED.unlockLevel) {
+        xpLine += '  •  DERECELİ AÇILDI!';
+      }
+    }
+    this.enXp.setText(xpLine);
+
+    // Ücretsiz Jeton: maç ödülü + tek seferlik hediyeler
+    const bits = [];
+    if (rw && rw.matchTokens > 0) bits.push(`+${rw.matchTokens} Jeton (maç)`);
+    const gf = rw && rw.gifts;
+    if (gf) {
+      if (gf.level > 0) bits.push(`Seviye +${gf.level}`);
+      if (gf.league > 0) bits.push(`Lig +${gf.league}`);
+      if (gf.firstWin > 0) bits.push(`İlk zafer +${gf.firstWin}`);
+    }
+    this.enBonus.setText(bits.join('  •  '));
+    this.enProg.setText(this._progressLine(rw && rw.progress));
+
+    // XP x2 reklamı (isteğe bağlı): XP kazanıldıysa, Destekçi değilse, hak kaldıysa
+    const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
+    this._xpBtnShown = !!(rw && rw.xp > 0 && !(rw.xpBonus > 0) && adXp === 0 && ads && ads.canWatchXp && ads.canWatchXp());
+    this.enXpBtn.setLabel(`REKLAM İZLE: XP x2  (+${rw && rw.xp > 0 ? rw.xp : 0})`);
+
+    // Ranked sonucu
+    const rk = rw && rw.ranked;
+    this._endRanked = !!rk;
+    if (rk) {
+      const before = getRankedInfo(rk.lpBefore);
+      const after = getRankedInfo(rk.lp);
+      this.enRank.setText(rk.left ? 'MAÇTAN AYRILDIN' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
+      const d = rk.delta;
+      this.enLp.setText(d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP');
+      this.enLp.setColor(d > 0 ? PAL_CSS.ok : d < 0 ? PAL_CSS.danger : PAL_CSS.dim);
+      if (after.index > before.index) {
+        this.enLeague.setText(`TERFİ: ${before.label}  >>  ${after.label}`);
+        this.enLeague.setColor(PAL_CSS.ok);
+      } else if (after.index < before.index) {
+        this.enLeague.setText(`DÜŞTÜN: ${before.label}  >>  ${after.label}`);
+        this.enLeague.setColor(PAL_CSS.danger);
+      } else {
+        this.enLeague.setText(
+          after.isTop
+            ? `${after.label}  •  ${after.lp} LP`
+            : `${after.label}  •  ${after.lpIntoTier}/${after.lpForTier} LP`
+        );
+        this.enLeague.setColor(THEME_CSS.text);
+      }
+      this.enLpBar.fg.setFillStyle(after.color, 1);
+      this.enLpBar.setRatio(after.progress);
+    }
+    // Maç Raporu: sunucu gönderdiyse düğme + "Sen: ..." satırı
+    const rp = e.report;
+    this._reportAvail = !!(rp && Array.isArray(rp.rows) && rp.rows.length > 0);
+    this._selfLine = this._reportAvail && rp.me ? reportYouLine(rp.me) : '';
+    this._setEndVisible(this.world.phase === 'ended');
+    this._layoutEnd();
+    if (this.report && this.report.isOpen()) this._openReport(); // açıkken veri yenilenirse tazele
+    // Kazananın ZAFER TEMASI: bitiş ekranını açan herkese bir kez oynar
+    if (e !== this._victoryFor && e.winnerId && this.world.phase === 'ended') {
+      this._victoryFor = e;
+      this._playVictory(w.ownerCosmetic(e.winnerId, 'victory'));
+    }
+  }
+
+  /** Maç sonu görev / başarım satırı (sunucunun reward.progress sonucu). Boş metin = gösterme. */
+  _progressLine(pr) {
+    if (!pr || typeof pr !== 'object') return '';
+    if (!pr.counted) return TR.progress.skipped[pr.reason] || '';
+    const done = Array.isArray(pr.completedQuests) ? pr.completedQuests.length : 0;
+    const ach = Array.isArray(pr.newAchievements) ? pr.newAchievements.length : 0;
+    const bits = [];
+    if (done > 0) bits.push(done > 1 ? `${done} görev tamamlandı!` : TR.progress.questDone);
+    if (ach > 0) bits.push(ach > 1 ? `${ach} başarım tamamlandı!` : TR.progress.achievementDone);
+    if (bits.length === 0) bits.push(TR.progress.counted);
+    // Sezon XP'si (normal XP'den bağımsız): kazanılan miktar, yeni kademe veya günlük sınır
+    const se = pr.season;
+    if (se && typeof se === 'object') {
+      if (se.gained > 0) bits.push(`${TR.progress.seasonXp}${se.gained}` + (se.bonus > 0 ? ` (${TR.progress.seasonBonus}${se.bonus})` : ''));
+      else if (se.capped) bits.push(TR.progress.seasonCapped);
+      if (se.tierUps > 0) bits.push(TR.progress.seasonTier);
+    }
+    return bits.join('  •  ');
+  }
+
+  _layoutEnd() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.enDim, w, h);
+    const ranked = this._endRanked;
+    const bonusOn = this.enBonus.text !== '';
+    const progOn = this.enProg.text !== '';
+    const boostOn = this._xpBtnShown;
+    const pd = bonusOn ? 20 : 0;
+    const gd = progOn ? 18 : 0;
+    const base = (ranked ? 292 : 194) + pd + gd + (boostOn ? 44 : 0); // bonus + görev satırı + XP x2 düğmesi için ek yükseklik
+    // "Sen: 500 Karo, 3 Bomba, 12 Eleme" satırı yalnızca ekrana sığıyorsa (küçük ekranda Maç Raporu panelinde görünür)
+    const selfOn = this._selfLine !== '' && base + 18 <= h - 8;
+    const sd = selfOn ? 18 : 0;
+    this.enSelf.setText(selfOn ? this._selfLine : '');
+    this.enSelf.setVisible(selfOn && this.world.phase === 'ended');
+    const d = pd + gd + sd + (boostOn ? 44 : 0);
+    const EH = (ranked ? 292 : 194) + d;
+    const b1 = (ranked ? 240 : 142) + d;
+    this._resizeRect(this.enPanel, EN_W, EH);
+    const ex = Math.round((w - EN_W) / 2);
+    const ey = Math.round(Math.max(4, (h - EH) / 2));
+    this.enPanel.setPosition(ex, ey);
+    this.enTitle.setPosition(w / 2, ey + 14);
+    this.enDetail.setPosition(w / 2, ey + 60);
+    this.enSelf.setPosition(w / 2, ey + 98);
+    this.enXp.setPosition(w / 2, ey + 102 + sd);
+    this.enBonus.setPosition(w / 2, ey + 122 + sd);
+    this.enProg.setPosition(w / 2, ey + 122 + pd + sd);
+    this.enXpBtn.setPos(Math.round((w - 220) / 2), ey + 122 + pd + gd + sd + 4);
+    this.enRank.setPosition(w / 2, ey + 124 + d);
+    this.enLp.setPosition(w / 2, ey + 148 + d);
+    this.enLeague.setPosition(w / 2, ey + 186 + d);
+    this.enLpBar.setPos(Math.round((w - 240) / 2), ey + 214 + d);
+    // Alt düğmeler: rapor varsa üç (YENİDEN OYNA | MAÇ RAPORU | ANA MENÜ), yoksa iki
+    if (this._reportAvail) {
+      const bw = Math.floor((EN_W - 32 - 12) / 3);
+      this.enBtn.resize(bw, 40);
+      this.enReportBtn.resize(bw, 40);
+      this.enMenuBtn.resize(bw, 40);
+      this.enMenuBtn.setLabel('ANA MENÜ');
+      this.enBtn.setPos(ex + 16, ey + b1);
+      this.enReportBtn.setPos(ex + 16 + bw + 6, ey + b1);
+      this.enMenuBtn.setPos(ex + 16 + (bw + 6) * 2, ey + b1);
+    } else {
+      this.enBtn.resize(EN_BTN_W, 40);
+      this.enMenuBtn.resize(EN_BTN_W, 40);
+      this.enMenuBtn.setLabel('ANA MENÜYE DÖN');
+      this.enBtn.setPos(ex + 16, ey + b1);
+      this.enMenuBtn.setPos(ex + EN_W - 16 - EN_BTN_W, ey + b1);
+    }
+    if (this.report) this.report.layout(w, h);
+  }
+
+  /** Maç sonu "REKLAM İZLE: XP x2": sunucu son maçın XP'sini bir kez ikiye katlar. */
+  async _watchXpAd() {
+    const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
+    const st = this._xpState;
+    if (!ads || !st || st.busy) return;
+    st.busy = true;
+    try {
+      const res = await ads.showRewarded({ placement: 'xp2' });
+      if (res && res.ok) {
+        st.bonus = res.xp || 0;
+        this._toast(`+${res.xp} XP kazandın!`, 'good');
+        if (res.gifts && res.gifts.total > 0) this._toast(`+${res.gifts.total} Jeton hediye!`, 'good');
+        this._refreshEnd();
+      } else {
+        this._toast(ADS_REASON_TEXT[res && res.reason] || ADS_REASON_TEXT.error, 'warn');
+        this._refreshEnd();
+      }
+    } finally {
+      st.busy = false;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // AYRIL (maçtan çık) ONAY PENCERESİ
+  // -------------------------------------------------------------------
+  _buildLeave() {
+    this.lvDim = this._rect(this.w, this.h, COLOR.dim, 0.66, 95);
+    this.lvDim.setInteractive();
+    this.lvPanel = this._panel(LV_W, LV_H, 96, PAL.danger);
+    this.lvTitle = this._title('MAÇTAN AYRIL?', 20, PAL_CSS.danger, 97).setOrigin(0.5, 0);
+    this.lvBody = this._text('', 13, THEME_CSS.text, false, 97).setOrigin(0.5, 0);
+    this.lvBody.setAlign('center');
+    this.lvBody.setWordWrapWidth(LV_W - 40);
+    this.lvStay = this._button('DEVAM ET', 160, 48, () => this.closeLeave(), {
+      depth: 97,
+      fill: COLOR.btnGood,
+      size: 14,
+    });
+    this.lvLeave = this._button('AYRIL', 160, 48, () => this._confirmLeave(), {
+      name: 'leave-confirm',
+      depth: 97,
+      fill: COLOR.btnDanger,
+      size: 14,
+    });
+    this._setLeaveVisible(false);
+  }
+
+  // -------------------------------------------------------------------
+  // ELENME PANELİ: İZLE / ÇIK / YENİDEN OYNA, sonra "İZLİYORSUN" çubuğu
+  // -------------------------------------------------------------------
+  _buildElim() {
+    this.elState = 'none'; // 'none' | 'modal' | 'spectate'
+    this._elTimer = null;
+    this.elDim = this._rect(this.w, this.h, COLOR.dim, 0.6, 90);
+    this.elDim.setInteractive();
+    this.elPanel = this._panel(EL_W, EL_H, 91, PAL.danger);
+    this.elTitle = this._title('ELENDİN', 24, PAL_CSS.danger, 92).setOrigin(0.5, 0);
+    this.elBody = this._text('', 13, THEME_CSS.text, false, 92).setOrigin(0.5, 0);
+    this.elBody.setAlign('center');
+    this.elBody.setWordWrapWidth(EL_W - 40);
+    const bw = Math.floor((EL_W - 16 * 2 - 8 * 2) / 3);
+    this._elBtnW = bw;
+    this.elWatch = this._button('İZLE', bw, 48, () => this._startSpectate(), { depth: 92, fill: COLOR.btn, size: 14 });
+    this.elAgain = this._button('YENİDEN OYNA', bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
+    this.elExit = this._button('ÇIK', bw, 48, () => this._elExit(), { depth: 92, fill: COLOR.btnDanger, size: 14 });
+    // izleme çubuğu (üstte, haritayı kapatmaz)
+    this.spBar = this._rect(10, 52, COLOR.panel, 0.82, 60, null);
+    this.spIc = this._icon('eye', 16, THEME.gold, 61);
+    this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
+    this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
+    this.spAgain = this._button('YENİDEN OYNA', 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
+    this.spExit = this._button('ÇIK', 60, 44, () => this._elExit(), { depth: 61, fill: COLOR.btnDanger, size: 12 });
+    this._setElimView('none');
+    this._unsubs.push(
+      this.world.on('youEliminated', () => { this._refreshActionDock(); this._scheduleElim(); }),
+      this.world.on('matchStart', () => this._setElimView('none')),
+    );
+  }
+
+  _scheduleElim() {
+    this._cancelElimTimer();
+    const fire = () => {
+      this._elTimer = null;
+      // Maç bu arada bittiyse (tüm insanlar elendi) bitiş ekranı zaten gelir
+      if (this.world.phase === 'playing' && this.world.eliminated) this._setElimView('modal');
+    };
+    if (this.scene.time && typeof this.scene.time.delayedCall === 'function') {
+      this._elTimer = this.scene.time.delayedCall(EL_DELAY_MS, fire);
+    } else {
+      fire();
+    }
+  }
+
+  _cancelElimTimer() {
+    if (this._elTimer && typeof this._elTimer.remove === 'function') this._elTimer.remove(false);
+    this._elTimer = null;
+  }
+
+  _setElimView(state) {
+    this.elState = state;
+    const modal = state === 'modal';
+    const spec = state === 'spectate';
+    [this.elDim, this.elPanel, this.elTitle, this.elBody].forEach((o) => o.setVisible(modal));
+    [this.elWatch, this.elAgain, this.elExit].forEach((b) => b.setVisible(modal));
+    [this.spBar, this.spIc, this.spText].forEach((o) => o.setVisible(spec));
+    [this.spFollow, this.spAgain, this.spExit].forEach((b) => b.setVisible(spec));
+    if (spec) this.setFollowLabel(this.scene.followLeader !== false);
+    if (modal) {
+      const ranked = this.world.mode === 'ranked';
+      this.elBody.setText(ranked
+        ? 'Çıkarsan ceza almazsın: sıralamana göre LP işlenir\nve maç ödülün hesabına yazılır.'
+        : 'Çıkarsan ceza almazsın: maç ödülün (XP / Jeton)\nhesabına yazılır. Maçı izleyebilirsin de.');
+      this.elPanel.deco && this.elPanel.deco.setAccent(PAL.danger);
+      this._layoutElim();
+    }
+    if (spec) this._layoutElim();
+    this._refreshActionDock();
+  }
+
+  _startSpectate() {
+    if (this.elState === 'modal') this._setElimView('spectate');
+  }
+
+  _elRejoin() {
+    this._setElimView('none');
+    this.scene.rejoinLobby();
+  }
+
+  _elExit() {
+    this._setElimView('none');
+    this.scene.returnToMenu();
+  }
+
+  _layoutElim() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.elDim, w, h);
+    const x = Math.round((w - EL_W) / 2);
+    const y = Math.round(Math.max(4, (h - EL_H) / 2));
+    this.elPanel.setPosition(x, y);
+    this.elTitle.setPosition(w / 2, y + 18);
+    this.elBody.setPosition(w / 2, y + 62);
+    const bw = this._elBtnW;
+    const by = y + EL_H - 62;
+    this.elWatch.setPos(x + 16, by);
+    this.elAgain.setPos(x + 16 + bw + 8, by);
+    this.elExit.setPos(x + 16 + (bw + 8) * 2, by);
+    // izleme çubuğu: altta ortada (eylem şeridi izlerken gizli olduğu için boş)
+    const SW = 460;
+    const sx = Math.round((w - SW) / 2);
+    const sy = h - 52 - Math.max(TOUCH.edgePad, SAFE.bottom);
+    this._resizeRect(this.spBar, SW, 52);
+    this.spBar.setPosition(sx, sy);
+    this.spIc.setPosition(sx + 20, sy + 26);
+    this.spText.setPosition(sx + 34, sy + 26);
+    this.spExit.setPos(sx + SW - 8 - 60, sy + 4);
+    this.spAgain.setPos(sx + SW - 8 - 60 - 10 - 118, sy + 4);
+    this.spFollow.setPos(sx + SW - 8 - 60 - 10 - 118 - 10 - 112, sy + 4);
+  }
+
+  /** İzleme çubuğundaki TAKİP düğmesinin yazısı. */
+  setFollowLabel(on) {
+    this.spFollow.setLabel(on ? 'TAKİP: AÇIK' : 'TAKİP: KAPALI');
+    this.spFollow.setFill(on ? COLOR.btnActive : COLOR.btn);
+  }
+
+  // -------------------------------------------------------------------
+  // CANLI SIRALAMA + MAÇ SAATİ + SON DAKİKA BANDI
+  // -------------------------------------------------------------------
+  _buildRank() {
+    this.rkPanel = this._panel(RK_W, 10, 14, PAL.info);
+    this.rkPanel.disableInteractive && this.rkPanel.disableInteractive();
+    this.rkClockIc = this._icon('clock', 13, THEME.gold, 16);
+    this.rkClock = this._text('--:--', 12, PAL_CSS.gold, true, 16).setOrigin(0, 0);
+    this.rkLabel = this._text('SIRALAMA', 9, PAL_CSS.dim, true, 16).setOrigin(1, 0);
+    this.rkSwatch = [];
+    this.rkName = [];
+    this.rkPct = [];
+    for (let i = 0; i < RK_ROWS; i++) {
+      this.rkSwatch.push(this._rect(4, 11, THEME.text, 1, 16, null));
+      this.rkName.push(this._text('', 10, THEME_CSS.text, false, 16).setOrigin(0, 0));
+      this.rkPct.push(this._text('', 10, THEME_CSS.text, true, 16).setOrigin(1, 0));
+    }
+    this.clBanner = this._reg(
+      this.scene.add.text(0, 0, '', {
+        fontFamily: FONT,
+        fontSize: `${fs(14)}px`,
+        fontStyle: '600',
+        color: THEME_CSS.text,
+        backgroundColor: '#6f4d1c',
+        align: 'center',
+        padding: { x: 12, y: 5 },
+        resolution: RES,
+      }),
+      31
+    );
+    this.clBanner.setOrigin(0.5, 0).setVisible(false);
+    this._rkAcc = 0;
+    this._rkKey = '';
+    this._rkRows = 0;
+    this._setRankVisible(false);
+  }
+
+  _setRankVisible(v) {
+    this.rkPanel.setVisible(v);
+    this.rkClock.setVisible(v);
+    this.rkClockIc.setVisible(v);
+    this.rkLabel.setVisible(v);
+    for (let i = 0; i < RK_ROWS; i++) {
+      const on = v && i < this._rkRows;
+      this.rkSwatch[i].setVisible(on);
+      this.rkName[i].setVisible(on);
+      this.rkPct[i].setVisible(on);
+    }
+    if (!v) this.clBanner.setVisible(false);
+  }
+
+  _fmtClock(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** Yarım saniyede bir: sıralama satırları + kalan süre + son dakika bandı. */
+  _refreshRank(time) {
+    const w = this.world;
+    const playing = w.phase === 'playing';
+    if (!playing) {
+      if (this.rkPanel.visible) this._setRankVisible(false);
+      return;
+    }
+    const list = w.getTopOwners(5);
+    const rem = w.matchRemainingMs();
+    const key = `${this._fmtClock(rem === null ? 0 : rem)}|${list.map((r) => `${r.owner}:${r.pct.toFixed(1)}`).join(',')}`;
+    const rowsChanged = this._rkRows !== list.length;
+    if (key === this._rkKey && !rowsChanged && this.rkPanel.visible) {
+      this._pulseClock(time, rem);
+      return;
+    }
+    this._rkKey = key;
+    this._rkRows = list.length;
+    this.rkPanel.setVisible(true);
+    this.rkClock.setVisible(true);
+    this.rkClockIc.setVisible(true);
+    this.rkLabel.setVisible(true);
+    this._resizeRect(this.rkPanel, RK_W, 26 + list.length * RK_ROW_H + 4);
+    if (this.rkPanel.deco) this.rkPanel.deco.setAccent(rem !== null && rem <= 60000 ? PAL.danger : PAL.info);
+    this.rkClock.setText(rem === null ? '--:--' : this._fmtClock(rem));
+    this.rkClockIc.setTint(rem !== null && rem <= 60000 ? THEME.red : THEME.gold);
+    this.rkClock.setColor(rem !== null && rem <= 60000 ? PAL_CSS.danger : PAL_CSS.gold);
+    for (let i = 0; i < RK_ROWS; i++) {
+      const r = list[i];
+      const on = !!r;
+      this.rkSwatch[i].setVisible(on);
+      this.rkName[i].setVisible(on);
+      this.rkPct[i].setVisible(on);
+      if (!on) continue;
+      const nm = r.name.length > 11 ? `${r.name.slice(0, 10)}…` : r.name;
+      this.rkName[i].setText(`${r.rank}. ${nm}`);
+      this.rkName[i].setColor(r.isMe ? PAL_CSS.gold : THEME_CSS.text);
+      this.rkPct[i].setText(`%${r.pct.toFixed(1)}`);
+      this.rkPct[i].setColor(r.isMe ? PAL_CSS.gold : THEME_CSS.text);
+      this.rkSwatch[i].setFillStyle(r.color, 1);
+    }
+    this._layoutRank();
+    this._pulseClock(time, rem);
+  }
+
+  /** Son 60 sn: banner (lider + süre); son 10 sn: kırmızı yanıp söner. */
+  _pulseClock(time, rem) {
+    const last = rem !== null && rem <= 60000 && this.world.phase === 'playing';
+    if (!last) {
+      if (this.clBanner.visible) { this.clBanner.setVisible(false); this._layoutTop(); }
+      return;
+    }
+    const top = this.world.getTopOwners(1)[0];
+    const lead = top ? `${top.isMe ? 'SEN' : top.name} %${top.pct.toFixed(1)}` : '';
+    const sec = Math.ceil(rem / 1000);
+    this.clBanner.setText(`SON ${sec} SANİYE  •  ÖNDE: ${lead}`);
+    const hot = sec <= 10;
+    this.clBanner.setBackgroundColor(hot && Math.floor(time / 300) % 2 === 0 ? '#b23a34' : hot ? THEME_CSS.redDeep : '#6f4d1c');
+    if (!this.clBanner.visible) { this.clBanner.setVisible(true); this._layoutTop(); }
+  }
+
+  _layoutRank() {
+    const w = this.w;
+    // ÜSSÜM düğmesi (48x48) sağ kenarda, SIRALAMA kutusu hemen soluna: ikisi ASLA üst üste binmez
+    const x = w - SAFE.right - 8 - 48 - 8 - RK_W;
+    const y = TOP_H + 8;
+    this._resizeRect(this.rkPanel, RK_W, this._rkRows ? 26 + this._rkRows * RK_ROW_H + 4 : 26);
+    this.rkPanel.setPosition(x, y);
+    this.rkClockIc.setPosition(x + 16, y + 14);
+    this.rkClock.setPosition(x + 28, y + 5);
+    this.rkLabel.setPosition(x + RK_W - 8, y + 8);
+    for (let i = 0; i < RK_ROWS; i++) {
+      const ry = y + 27 + i * RK_ROW_H;
+      this.rkSwatch[i].setPosition(x + 8, ry + 1);
+      this.rkName[i].setPosition(x + 16, ry);
+      this.rkPct[i].setPosition(x + RK_W - 8, ry);
+    }
+    this.clBanner.setPosition(w / 2, TOP_H + 6 + (this.connBanner.visible ? 34 : 0) + (this.suddenBanner.visible ? 28 : 0));
+  }
+
+  /** Banner görünürlüğü değişince üstteki yığını (toast'lar) yeniden hizalar. */
+  _layoutTop() {
+    this._layoutRank();
+    this._layoutToasts();
+  }
+
+  /** Elenmiş (izleyen) oyuncuda alt kontroller / seçim işlemleri gizlenir. */
+  _refreshActionDock() {
+    if (this.world.phase !== 'playing') return;
+    const show = !this.world.eliminated;
+    this.dock.setVisible(show);
+    this.pctLabel.setVisible(false);
+    this.pctIc.setVisible(false);
+    this.pctBtns.forEach((b) => b.setVisible(show));
+    this._setBuildStripVisible(show);
+    this.bombToggle.setVisible(show);
+    this.emoteBtn.setVisible(show);
+    this.emoteIc.setVisible(show);
+    this._syncHomeButton();
+    this.tacticTxt.setVisible(show);
+    if (!show) {
+      this._closeBuildMenu();
+      this._closeBombMenu();
+      this._closeEmoteMenu();
+      this.scene.cancelBombTargeting();
+    }
+  }
+
+  _setLeaveVisible(v) {
+    [this.lvDim, this.lvPanel, this.lvTitle, this.lvBody].forEach((o) => o.setVisible(v));
+    this.lvStay.setVisible(v);
+    this.lvLeave.setVisible(v);
+  }
+
+  /** AYRIL düğmesi / Esc: onay penceresini açar (sadece maç sırasında). */
+  openLeave() {
+    if (this.leaveOpen || this.world.phase !== 'playing') return false;
+    this.scene.cancelBuildDrag();
+    this.scene.cancelBombTargeting();
+    this._closeBuildMenu();
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    if (this.volPanel) this.volPanel.setOpen(false);
+
+    const w = this.world;
+    const me = w.youOwner;
+    const alive = me !== 0 && w.isAlive(me);
+    let body;
+    if (w.mode === 'ranked') {
+      body = alive
+        ? `DERECELİ: elenmeden ayrılırsan ${rankedLeavePenalty(w.profile.lp || 0)} LP kaybedersin!\nToprakların Aktif AI Komutana devredilir.`
+        : 'Elendin. Ayrılırsan sıralamana göre LP işlenir.';
+    } else {
+      body = alive
+        ? 'Toprakların Aktif AI Komutana devredilir.\nBu maçtan XP kazanamazsın.'
+        : 'Elendin. Ana menüye dönebilirsin.';
+    }
+    this.lvBody.setText(body);
+    this.lvPanel.deco && this.lvPanel.deco.setAccent(w.mode === 'ranked' && alive ? PAL.gold : PAL.danger);
+    this.leaveOpen = true;
+    this._setLeaveVisible(true);
+    this._layoutLeave();
+    return true;
+  }
+
+  closeLeave() {
+    this.leaveOpen = false;
+    this._setLeaveVisible(false);
+  }
+
+  _confirmLeave() {
+    this.closeLeave();
+    this.scene.returnToMenu(); // sunucudan temiz ayrılır + ana menü
+  }
+
+  _layoutLeave() {
+    const w = this.w;
+    const h = this.h;
+    this._resizeRect(this.lvDim, w, h);
+    const x = Math.round((w - LV_W) / 2);
+    const y = Math.round(Math.max(4, (h - LV_H) / 2));
+    this.lvPanel.setPosition(x, y);
+    this.lvTitle.setPosition(w / 2, y + 18);
+    this.lvBody.setPosition(w / 2, y + 58);
+    this.lvStay.setPos(x + 18, y + LV_H - 58);
+    this.lvLeave.setPos(x + LV_W - 18 - 160, y + LV_H - 58);
+  }
+
+  // -------------------------------------------------------------------
+  // ALEV ÇERÇEVELERİ (lobi listesindeki Mareşaller)
+  // -------------------------------------------------------------------
+  _animateFlames(time) {
+    const show = this.lbPanel.visible && this._marshalRows.length > 0;
+    if (!show) {
+      if (this._flameDrawn) { this.lbFlame.clear(); this._flameDrawn = false; }
+      return;
+    }
+    const ft = flameTick(this, time);
+    if (ft === null) return;
+    time = ft;
+    this._flameDrawn = true;
+    this.lbFlame.clear();
+    for (const i of this._marshalRows) {
+      const row = this.lbRows[i];
+      if (!row || !row.text) continue;
+      const rw = Math.max(40, row.width || 120);
+      drawFlameFrame(this.lbFlame, row.x - 5, row.y - 2, rw + 10, LB_ROW_H, time, { flameHeight: 8, spacing: 11 });
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // DÜNYA OLAYLARI
+  // -------------------------------------------------------------------
+  _bindWorld() {
+    const w = this.world;
+    const on = (evt, fn) => this._unsubs.push(w.on(evt, fn));
+
+    on('phase', () => this._syncPhase());
+    on('lobby', () => this._refreshLobby());
+    on('toast', (t) => this._toast(t.text, t.kind));
+    on('proposal', () => this._refreshProposal());
+    on('combat', (e) => {
+      const me = this.world.youOwner;
+      if ((e.type === 'bomb:warning' || e.type === 'bomb:launch') && e.target === me && e.attacker !== me) {
+        this.incoming.set(e.id, e.arriveAt); // uyarı olayı yalnızca hedefe gider (siren + FÜZE GELİYOR!)
+      } else if (e.type === 'bomb:explode' || e.type === 'bomb:intercepted') {
+        this.incoming.delete(e.id);
+        if (e.type === 'bomb:explode' && Array.isArray(e.victims) && e.victims.includes(me)) {
+          this._hitUntil = this.scene.time.now + 700; // isabet: kısa kırmızı flaş
+        }
+      }
+      if (e.type === 'alliance:formed' || e.type === 'alliance:rejected' || e.type === 'betrayal') {
+        this._refreshProposal();
+        this._refreshSelection();
+      }
+    });
+    on('suddenDeath', () => this.suddenBanner.setVisible(true));
+    on('matchStart', () => {
+      this.suddenBanner.setVisible(false);
+      this.incoming.clear();
+      this._hitUntil = 0;
+    });
+    on('matchEnd', () => {
+      this._refreshEnd();
+      this._syncPhase();
+    });
+    on('connection', () => this._refreshConnection());
+    on('profile', () => this._refreshTop(true));
+    if (this.audio) this._unsubs.push(this.audio.on('change', () => this._refreshMute()));
+    on('stats', () => this._refreshTop());
+    // Bina düştü / yığın değişti: seçili bina kartı (ad, getiri, YIK) hemen yenilenir
+    on('buildings', () => { if (this.selTile !== null) this._refreshSelection(); });
+    // Savaş gemisi konuşlandı / battı: seçili liman kartı güncellenir
+    on('warships', () => { if (this.selTile !== null) this._refreshSelection(); });
+    on('cityRecruits', () => { this._troopFlashUntil = performance.now() + 1800; this._troopFlash = null; this._refreshTop(true); });
+  }
+
+  _syncPhase() {
+    const p = this.world.phase;
+    // AYRIL yalnızca maçta (sağ üst köşe); görünürlük değişince sağ kontroller yeniden hizalanır
+    const inMatch = p === 'playing';
+    if (this.leaveBtn.bg.visible !== inMatch) {
+      this.leaveBtn.setVisible(inMatch);
+      this.layout(this.w, this.h);
+    }
+    this._setLobbyVisible(p === 'lobby' || p === 'idle');
+    this._setEndVisible(p === 'ended');
+    if (p === 'lobby' || p === 'idle') this._refreshLobby();
+    if (p === 'ended') this._refreshEnd();
+    if (p !== 'playing') {
+      this._setRankVisible(false);
+      this._cancelElimTimer();
+      if (this.elState !== 'none') this._setElimView('none');
+      if (this.leaveOpen) this.closeLeave();
+      this.scene.cancelBuildDrag();
+      this._closeBuildMenu();
+      this._closeBombMenu();
+      this._closeEmoteMenu();
+      this.scene.cancelBombTargeting();
+      this.suddenBanner.setVisible(false);
+    } else {
+      this.suddenBanner.setVisible(this.world.suddenDeath);
+    }
+    this._refreshProposal();
+  }
+
+  _refreshConnection() {
+    const s = this.world.network.status;
+    let text = '';
+    if (s === NET_STATUS.RECONNECTING) text = 'Bağlantı koptu. Yeniden bağlanılıyor…';
+    else if (s === NET_STATUS.OFFLINE) text = 'Çevrimdışı. Bağlantı yeniden deneniyor…';
+    else if (s === NET_STATUS.RESUMING) text = 'Maça yeniden bağlanılıyor…';
+    else if (s === NET_STATUS.CONNECTING && this.world.phase !== 'idle') text = 'Sunucuya bağlanılıyor…';
+    const diag = text && this.world.network.diagText ? this.world.network.diagText() : '';
+    if (diag) text += ` (${diag})`;
+    this.connBanner.setText(text);
+    this.connBanner.setVisible(text !== '');
+    this._refreshLobby();
+  }
+
+  // -------------------------------------------------------------------
+  // SEÇİM
+  // -------------------------------------------------------------------
+  /** Sahne, haritada dokunulan karoyu bildirir (null = seçimi kaldır). */
+  setSelectedTile(tile) {
+    this.selTile = tile;
+    this._demolishArm = null; // yeni seçim: YIK onayı sıfırlanır
+    this._refreshSelection();
+  }
+
+  /** İNŞAYI İPTAL ET: ilk dokunuş onay ister, ikincisi iptal eder (altının %50'si iade). */
+  _cancelBuildTap(root, tile) {
+    if (this._demolishArm !== root) {
+      this._demolishArm = root;
+      this._refreshSelection();
+      return;
+    }
+    this._demolishArm = null;
+    this.world.requestCancelBuild(tile);
+    this._refreshSelection();
+  }
+
+  /** YIK düğmesi: ilk dokunuş onay ister, aynı yığına ikinci dokunuş yıkar (yığından BİR bina). */
+  _demolishTap(root, tile) {
+    if (this._demolishArm !== root) {
+      this._demolishArm = root;
+      this._refreshSelection();
+      return;
+    }
+    this._demolishArm = null;
+    this.world.requestDemolish(tile);
+    this._refreshSelection();
+  }
+
+  _refreshSelection() {
+    const w = this.world;
+    const t = this.selTile;
+    const show = t !== null && w.phase === 'playing';
+
+    this.selPanel.setVisible(show);
+    this.selCardG.setVisible(show);
+    if (!show) this._selCardItem = null;
+    this.selTitle.setVisible(show);
+    this.selTags.setVisible(show);
+    this.selLines.forEach((l) => l.setVisible(show));
+    this._selExtras.forEach((o) => o.setVisible(false));
+    this.selBtns.forEach((b) => b.setVisible(false));
+    this.selActions = [null, null, null];
+    if (!show) return;
+
+    const map = w.map;
+    const o = map.owner[t];
+    const mine = w.isMine(o);
+    const me = w.youOwner;
+    const alive = me !== 0 && w.isAlive(me);
+
+    // ---- Başlık ve bilgi satırları ----
+    this.selTitle.setText(mine ? 'Senin Toprağın' : o === OWNER.NONE ? 'Sahipsiz Toprak' : w.ownerName(o));
+    this._selHasId = o !== OWNER.NONE;
+    if (o !== OWNER.NONE) {
+      this._drawSelectionIdentity(o);
+      this._selCardItem = w.ownerCosmetic(o, 'card');
+      this.selTroops.setText(`${formatNumber(w.ownerTroops(o))} asker  •  ${map.tileCount[o]} karo`).setVisible(true);
+      this.selTroopsIc.setVisible(true);
+    }
+    const terrain = TERRAIN_NAMES[map.terrain[t]] + (map.isCoastal(t) ? '  •  Kıyı' : '');
+    const code = map.building[t];
+    const binfo = code ? w.buildingCardInfo(t) : null;
+    const bName = binfo ? binfo.label : null;
+
+    const ruin = w.isRuin(t);
+    const ruinLeft = ruin ? Math.ceil((map.ruinUntil[t] - w.gameNow()) / 1000) : 0;
+    const hint = mine || ruin
+      ? ''
+      : o === OWNER.NONE
+        ? 'Çift dokun: GENİŞLE'
+        : w.needsNaval(t) ? 'Çift dokun: ÇIKARMA' : 'Çift dokun veya SALDIR';
+    const lines = [terrain, ruin ? `HARABE (bomba krateri) • ${ruinLeft} sn` : bName ? `Bina: ${bName}` : '', hint];
+
+    // Kendi binam (Revizyon 27): kart YALNIZCA bina adı, şu anki getirisi ve YIK içerir (seviye / yükseltme yok)
+    const buildingCard = !!(mine && binfo);
+    this.selTags.setColor(THEME_CSS.redSoft);
+    if (buildingCard) {
+      this.selTitle.setText(binfo.constructing ? `${binfo.label}  (İSKELE)` : binfo.label);
+      lines[0] = binfo.yield;
+      // Yığında hem bitmiş hem inşa halinde bina varsa: hangisinin ne durumda olduğunu söyle
+      lines[1] = binfo.pending > 0 && binfo.built > 0 ? `${binfo.built} hazır, ${binfo.pending} inşada` : binfo.pending > 0 ? 'İptalde altının %50\'si iade edilir' : '';
+      lines[2] = '';
+      if (binfo.id === 'PORT' && binfo.built > 0) {
+        // Liman: savaş gemisi (gümrük) durumu
+        const wst = w.warshipState(t);
+        lines[2] = wst.has ? 'Savaş gemisi konuşlu: gümrük açık' : '';
+      }
+    }
+    this.selLines.forEach((l, i) => l.setText(lines[i]));
+
+    const tags = [];
+    if (o !== OWNER.NONE && w.isTraitor(o)) tags.push('[HAİN]');
+    if (o !== OWNER.NONE && w.isAllied(o)) tags.push('İTTİFAK');
+    const info = w.ownerInfo(o);
+    if (info && info.isTribe) tags.push('KABİLE');
+    else if (info && info.isAI) tags.push('AI KOMUTAN');
+    this.selTags.setText(tags.join('  '));
+
+    // ---- Eylemler ----
+    const actions = [];
+    const pct = this.selectedPercent;
+    if (buildingCard) {
+      if (binfo.id === 'PORT' && binfo.built > 0) {
+        // SAVAŞ GEMİSİ (Revizyon 35): menzilinden geçen yabancı ticaret gemilerini limanımıza yönlendirir, gümrük alır
+        const wst = w.warshipState(t);
+        actions.push({
+          label: wst.has ? 'SAVAŞ GEMİSİ HAZIR' : `SAVAŞ GEMİSİ ${formatGold(wst.cost)}`,
+          enabled: alive && !wst.has,
+          fill: COLOR.btnActive,
+          fn: () => w.requestWarship(t),
+        });
+      }
+      // YIK iki adımlıdır (yanlışlıkla dokunuş 65K'lık binayı silmesin): ilk dokunuş onay ister, ikincisi yıkar.
+      const armed = !!this._demolishArm && this._demolishArm === binfo.root;
+      if (binfo.pending > 0) {
+        // İSKELE: "İNŞAYI İPTAL ET" altının %50'sini iade eder (aynı iki adımlı onay)
+        actions.push({
+          label: armed ? 'EMİN MİSİN? DOKUN' : 'İNŞAYI İPTAL ET',
+          enabled: alive,
+          fill: COLOR.btnDanger,
+          fn: () => this._cancelBuildTap(binfo.root, t),
+        });
+      }
+      if (binfo.built > 0) {
+        actions.push({
+          label: armed && binfo.pending === 0 ? 'EMİN MİSİN? DOKUN' : 'YIK',
+          enabled: alive,
+          fill: COLOR.btnDanger,
+          fn: () => this._demolishTap(binfo.root, t),
+        });
+      }
+    }
+    if (!mine) {
+      const allied = o !== OWNER.NONE && w.isAllied(o);
+      const targetAlive = o === OWNER.NONE || w.isAlive(o);
+      const border = w.getBorderOwners().has(o);
+      actions.push({
+        label: ruin ? 'HARABE (ALINAMAZ)' : o === OWNER.NONE ? `GENİŞLE %${pct}` : border ? 'SALDIR' : w.needsNaval(t) ? 'ADA: ÇIKARMA GEREKİR' : 'SINIR YOK',
+        enabled: alive && targetAlive && border && !allied && !ruin,
+        fill: COLOR.btnDanger,
+        fn: () => w.requestAttack(o, pct, t),
+      });
+      if ((map.isCoastal(t) || w.needsNaval(t)) && !ruin) {
+        actions.push({
+          label: o === OWNER.NONE ? `DENİZ ÇIKARMASI %${pct}` : 'ÇIKARMA',
+          enabled: alive && targetAlive && !allied && w.hasPort(),
+          fill: COLOR.btnActive,
+          fn: () => w.requestNaval(t, pct),
+        });
+      }
+      if (isPlayerOwner(o) && !isTribeOwner(o)) {
+        actions.push(
+          allied
+            ? { label: 'İTTİFAKI BOZ (İHANET)', enabled: alive, fill: COLOR.btnDanger, fn: () => w.requestAlliance('break', o) }
+            : { label: 'İTTİFAK TEKLİF ET', enabled: alive && targetAlive, fill: COLOR.btn, fn: () => w.requestAlliance('propose', o) }
+        );
+      }
+    }
+    actions.slice(0, 3).forEach((a, i) => {
+      const b = this.selBtns[i];
+      b.setVisible(true);
+      b.setLabel(a.label);
+      b.setFill(a.fill);
+      b.setEnabled(a.enabled);
+      this.selActions[i] = a.fn;
+    });
+
+    // Kart sabit boyutlu; eylem düğmeleri yanında durur
+    this._resizeRect(this.selPanel, SEL_W, SEL_PANEL_H);
+    this._layoutSelection();
+  }
+
+  // -------------------------------------------------------------------
+  // YERLEŞİM (landscape + yeniden boyutlandırma)
+  // -------------------------------------------------------------------
+  layout(w, h) {
+    this.w = w;
+    this.h = h;
+
+    // Güvenli alan (çentik / gezinme çubuğu): yön değişiminde de bu metot çağrılır, değerler yeniden okunur.
+    readSafeInsets();
+    const T0 = SAFE.top;
+    const L = SAFE.left;
+    const R = SAFE.right;
+    TOP_H = TOP_BASE + T0;
+    DOCK_H = DOCK_BASE - 4 + Math.max(TOUCH.edgePad, SAFE.bottom); // alt kenardan en az 6 px (veya gezinme çubuğu payı) içeride
+    RK_W = Math.max(116, Math.min(150, Math.floor(w * 0.19)));
+
+    // Üst çubuk (opak metal şerit + paslı alt kenar)
+    this._resizeRect(this.topBg, w, TOP_H);
+    this.topDeco.clear();
+    this.topDeco.fillStyle(THEME.bevelHi, 0.3);
+    this.topDeco.fillRect(0, 0, w, 1);
+    this.topDeco.fillStyle(THEME.line, 1);
+    this.topDeco.fillRect(0, TOP_H - 2, w, 2);
+    this.topDeco.fillStyle(THEME.shadow, 1);
+    this.topDeco.fillRect(0, TOP_H, w, 1);
+
+    const cy = T0 + TOP_BASE / 2;
+    this.rankCircle.setPosition(L + 26, cy);
+    this.rankIcon.setPosition(L + 26, cy);
+    this.rankNum.setPosition(L + 26, cy);
+    this.rankName.setPosition(L + 48, T0 + 9);
+    this.xpBar.setWidth(72);
+    this.xpBar.setPos(L + 48, T0 + 36);
+
+    const small = w < 760;
+    const chipY = T0 + 5;
+    const chipH = TOP_BASE - 10;
+    const place = (chip, x, cw) => {
+      chip.setPosition(x, chipY);
+      this._resizeRect(chip, cw, chipH);
+    };
+
+    let x = L + (small ? 128 : 140);
+    const tW = small ? 124 : 150;
+    place(this.troopChip, x, tW);
+    this.troopIc.setPosition(x + 15, T0 + 14);
+    this.troopLbl.setPosition(x + 25, T0 + 7);
+    this.troopVal.setPosition(x + 9, T0 + 19);
+    this.troopBar.setWidth(tW - 20);
+    this.troopBar.setPos(x + 9, T0 + 42);
+    x += tW + 6;
+
+    const gW = small ? 80 : 100;
+    place(this.goldChip, x, gW);
+    this.goldIc.setPosition(x + 15, T0 + 14);
+    this.goldLbl.setPosition(x + 25, T0 + 7);
+    this.goldVal.setPosition(x + 9, T0 + 19);
+    this.incomeVal.setPosition(x + 9, T0 + 36);
+    x += gW + 6;
+
+    // Sağ kontroller: [MÜZ] [SES] [AYRIL]
+    this._layoutRightControls();
+    const rightW = this._rightControlsWidth();
+
+    const kW = small ? 72 : 82;
+    const showTok = w - rightW - (x + kW + 6) >= 110;
+    this._showTokenChip = showTok;
+    this.tokenChip.setVisible(showTok);
+    if (showTok) {
+      place(this.tokenChip, x, kW);
+      this.tokenIc.setPosition(x + 15, T0 + 14);
+      this.tokenLbl.setPosition(x + 25, T0 + 7);
+      this.tokenVal.setPosition(x + 9, T0 + 19);
+      x += kW + 6;
+    }
+    this.tokenIc.setVisible(showTok);
+    this.tokenLbl.setVisible(showTok);
+    this.tokenVal.setVisible(showTok);
+
+    // Fetih çubuğu kalan genişliği alır; çok daralırsa (çentikli dar ekran) yalnızca sayı kalır, düğmelere taşmaz
+    const cW = Math.max(64, w - rightW - x - 4);
+    place(this.conqChip, x, cW);
+    this.conqIc.setPosition(x + 15, T0 + 14);
+    this.conqLbl.setPosition(x + 25, T0 + 7);
+    this.conqVal.setPosition(x + 9, T0 + 19);
+    this.conqBar.setWidth(cW - 20);
+    this.conqBar.setPos(x + 9, T0 + 42);
+    const roomy = cW >= 96;
+    this.conqLbl.setVisible(roomy);
+    this.conqIc.setVisible(roomy);
+
+    if (this.volPanel) this.volPanel.placeTopRight(w - R - 8, TOP_H + 6, w, h);
+
+    // Seçim paneli
+    this._layoutSelection();
+
+    // Alt şerit: üstte 6 bina kartı (56 px), altta [GERİ ÇEK] [yüzde x5] [İŞARET] [BOMBA AT] (56 px); aralar en az 8 px
+    const dockTop = h - DOCK_H;
+    const row1 = dockTop + 4;
+    const row2 = row1 + STRIP_H + TOUCH.gap;
+    this.dock.setPosition(-3, dockTop);
+    this._resizeRect(this.dock, w + 6, DOCK_H + 3);
+    const nCards = this.bmCards.length;
+    const cw = Math.min(STRIP_MAX_W, Math.floor((w - L - R - 16 - (nCards - 1) * STRIP_GAP) / nCards));
+    const stripW = nCards * cw + (nCards - 1) * STRIP_GAP;
+    const sx = Math.round(L + (w - L - R - stripW) / 2);
+    this.bmCards.forEach((c, i) => c.setPos(sx + i * (cw + STRIP_GAP), row1, cw));
+
+    const dr = dockRowLayout(w, L, R, this.pctBtns.length);
+    this._dockRow = dr;
+    this.pctLabel.setVisible(false);
+    this.pctIc.setVisible(false);
+    this.pctBtns.forEach((b, i) => {
+      b.resize(dr.pct[i].w, TOUCH.bar);
+      b.setPos(dr.pct[i].x, row2);
+    });
+    this.attackChip.resize(dr.retreat.w, TOUCH.bar);
+    this.attackChip.setPos(dr.retreat.x, row2);
+    this.bombToggle.resize(dr.bomb.w, TOUCH.bar);
+    this.bombToggle.setPos(dr.bomb.x, row2);
+    this.emoteBtn.setPos(dr.emote.x, row2);
+    this.emoteBtn.txt.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 42);
+    this.emoteIc.setPosition(dr.emote.x + dr.emote.w / 2, row2 + 20);
+    // ÜSSÜM: sağ kenar, üst çubuğun altı. SIRALAMA kutusu onun SOLUNDA durur (_layoutRank)
+    const hx = w - R - 8 - 48;
+    const hy = TOP_H + 8;
+    this.homeBtn.setPos(hx, hy);
+    this.homeBtn.txt.setPosition(hx + 24, hy + 38);
+    this.homeIc.setPosition(hx + 24, hy + 17);
+    this._layoutEmoteMenu();
+    // Bomba bekleme çubuğu düğmenin alt kenarında; bilgi yazıları şeridin hemen ÜSTÜNDE (haritanın üzerinde)
+    this.bombCdBar.setWidth(dr.bomb.w - 8);
+    this.bombCdBar.setPos(dr.bomb.x + 4, row2 + TOUCH.bar - 8);
+    this.bombFlightTxt.setOrigin(1, 0).setPosition(w - R - 10, dockTop - 22);
+    this.tacticTxt.setOrigin(0, 0).setPosition(L + 10, dockTop - 22);
+
+    // Bomba menüsü (sağ): sütunlar yan yana; yükseklik alt şeride binmeyecek şekilde ayarlanır
+    const room = dockTop - 6 - (TOP_H + 4);
+    BB_BTN_H = 32;
+    for (let bh = 40; bh >= 32; bh--) {
+      const gap = Math.max(4, 2 * Math.ceil((TOUCH.min - bh) / 2));
+      if (BB_HEAD + BB_TOP + 2 * bh + gap + BB_PAD <= room) { BB_BTN_H = bh; break; }
+    }
+    BB_BTN_GAP = Math.max(4, 2 * Math.ceil((TOUCH.min - BB_BTN_H) / 2)); // iki düğmenin 44 px'lik dokunma alanları kesişmez
+    BB_H = BB_HEAD + BB_TOP + 2 * BB_BTN_H + BB_BTN_GAP + BB_PAD;
+    const bbx = w - R - 8 - BB_W;
+    const bby = TOP_H + 4;
+    this._resizeRect(this.bbPanel, BB_W, BB_H);
+    this.bbPanel.setPosition(bbx, bby);
+    this.bbTitle.setPosition(bbx + 12, bby + 8);
+    this.bbClose.setPos(bbx + BB_W - 8 - 40, bby + 3);
+    this.bbRows.forEach((r, i) => {
+      const cx = bbx + BB_PAD + 2 + i * (BB_COL_W + BB_COL_GAP);
+      const top = bby + BB_HEAD;
+      r.stripe.setPosition(cx, top);
+      r.plate.setPosition(cx + 2, top + 3);
+      r.icon.setPosition(cx + 2 + 14, top + 3 + 14);
+      r.name.setScale(1);
+      if (r.name.width > BB_COL_W - 38) r.name.setScale((BB_COL_W - 38) / r.name.width);
+      r.name.setPosition(cx + 36, top + 3 + 14);
+      r.gold.resize(BB_COL_W, BB_BTN_H);
+      r.tok.resize(BB_COL_W, BB_BTN_H);
+      r.gold.setPos(cx, top + BB_TOP);
+      r.tok.setPos(cx, top + BB_TOP + BB_BTN_H + BB_BTN_GAP);
+    });
+
+    // Hedefleme düğmeleri (alt orta)
+    this.tgFire.setPos(Math.round(w / 2) - 135, dockTop - 64);
+    this.tgCancel.setPos(Math.round(w / 2) + 5, dockTop - 64);
+    this.tgBanner.setPosition(w / 2, dockTop - 100);
+
+    // Bantlar
+    this.connBanner.setPosition(w / 2, TOP_H + 6);
+    this.suddenBanner.setPosition(w / 2, TOP_H + 6 + (this.connBanner.visible ? 34 : 0));
+
+    // İttifak popup
+    const prx = Math.round((w - 340) / 2);
+    const pry = TOP_H + 48;
+    this.prPanel.setPosition(prx, pry);
+    this.prText.setPosition(prx + 14, pry + 12);
+    this.prAccept.setPos(prx + 14, pry + 44);
+    this.prReject.setPos(prx + 176, pry + 44);
+
+    // Lobi
+    this._resizeRect(this.lbDim, w, h);
+    const lx = Math.round((w - LB_W) / 2);
+    const ly = this._lobbyY();
+    this.lbPanel.setPosition(lx, ly);
+    this.lbTitle.setPosition(w / 2, ly + 10);
+    this.lbCount.setPosition(w / 2, ly + 38);
+    this.lbSub.setPosition(w / 2, ly + 90);
+    this._layoutLobbyRows();
+    this.lbHint.setPosition(w / 2, ly + 114 + LB_ROWS * LB_ROW_H + 22);
+    this.lbLeave.setPos(Math.round((w - 180) / 2), ly + LB_H - 52);
+
+    // Maç sonu + AYRIL penceresi
+    this._layoutEnd();
+    this._layoutLeave();
+    this._layoutElim();
+    this._layoutRank();
+
+    this._layoutToasts();
+  }
+
+  /** Sağ üst düğmeler: AYRIL yalnızca maçta görünür; diğerleri onun soluna kayar (düğmeler arası 10 px: yanlış basma yok). */
+  _rightControlsWidth() {
+    const leave = this.leaveBtn.bg.visible ? 76 + 10 : 0;
+    return 8 + SAFE.right + leave + 44 + (this.volBtn ? 10 + 44 : 0) + 6;
+  }
+
+  _layoutRightControls() {
+    const w = this.w;
+    const y = SAFE.top + 5;
+    let x = w - SAFE.right - 8;
+    if (this.leaveBtn.bg.visible) {
+      x -= 76;
+      this.leaveBtn.setPos(x, y);
+      x -= 10;
+    }
+    x -= 44;
+    this.muteBtn.setPos(x, y);
+    if (this.volBtn) {
+      x -= 10 + 44;
+      this.volBtn.setPos(x, y);
+    }
+  }
+
+  _layoutSelection() {
+    const x = SAFE.left + 10;
+    const y = TOP_H + 8;
+    this.selPanel.setPosition(x, y);
+    this.selCardG.clear();
+    if (this._selCardItem) {
+      const ci = this._selCardItem;
+      drawCardBackdrop(this.selCardG, x + 1, y + 1, SEL_W - 2, Math.max(40, this.selPanel.height - 2), ci.kind, ci.c1, ci.c2);
+    }
+    this.selTitle.setPosition(this._selHasId ? x + 50 : x + 10, y + 6);
+    this.selTroopsIc.setPosition(x + 18, y + 59);
+    this.selTroops.setPosition(x + 30, y + 59);
+    this.selLines[0].setPosition(x + 10, y + 71);
+    this.selLines[1].setPosition(x + 10, y + 88);
+    this.selLines[2].setPosition(x + 10, y + 105);
+    this.selTags.setPosition(x + 10, y + 120);
+    // Eylem düğmeleri kartın YANINDA (altındaki bina şeridine taşmasın)
+    this.selBtns.forEach((b, i) => b.setPos(x + SEL_W + 8, y + i * SEL_BTN_STEP));
+  }
+
+  _layoutToasts() {
+    let y = TOP_H + 8 + (this.suddenBanner.visible ? 30 : 0) + (this.connBanner.visible ? 34 : 0) + (this.clBanner && this.clBanner.visible ? 30 : 0) + 4;
+    // Popup açıkken toast'ları aşağı kaydır
+    if (this.prPanel.visible) y += 112;
+    for (const t of this.toasts) {
+      if (!t.obj.visible) continue;
+      t.obj.setPosition(this.w / 2, y);
+      y += t.obj.height + 4;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // GÜNCELLEME
+  // -------------------------------------------------------------------
+  _setCached(key, textObj, value) {
+    if (this._cache[key] !== value) {
+      this._cache[key] = value;
+      textObj.setText(value);
+    }
+  }
+
+  _refreshTop(force = false) {
+    const w = this.world;
+    const rank = w.getRank();
+    this._setCached('rankNum', this.rankNum, String(rank.rankIndex + 1));
+    this._setCached('rankName', this.rankName, rank.rankName);
+    if (this._rankIconIdx !== rank.rankIndex) {
+      this._rankIconIdx = rank.rankIndex;
+      setIcon(this.rankIcon, rankIconId(rank.rankIndex), THEME.text);
+    }
+    this.xpBar.setRatio(rank.progress);
+
+    // Ranked maçta fetih kutusu amber "RANKED" etiketi taşır
+    const ranked = w.mode === 'ranked' && w.phase === 'playing';
+    this._setCached('conqLbl', this.conqLbl, ranked ? 'DERECELİ' : 'FETİH');
+    this.conqLbl.setColor(ranked ? PAL_CSS.gold : PAL_CSS.dim);
+    if (this._conqRanked !== ranked) {
+      this._conqRanked = ranked;
+      if (this.conqChip.deco) this.conqChip.deco.setAccent(ranked ? PAL.gold : PAL.warn);
+    }
+
+    const troops = w.getDisplayTroops();
+    const max = w.stats.max;
+    this._setCached('troops', this.troopVal, `${formatNumber(troops)} / ${formatNumber(max)}`);
+    // Şehir bitince asker sayısı kısa süre yeşil yanar (Revizyon 36: etkiyi hissettir)
+    const flash = performance.now() < (this._troopFlashUntil || 0);
+    if (this._troopFlash !== flash) { this._troopFlash = flash; this.troopVal.setColor(flash ? THEME_CSS.greenSoft : THEME_CSS.text); }
+    this.troopBar.setRatio(max > 0 ? troops / max : 0);
+
+
+    const me = w.youOwner;
+    const pct = me ? w.map.getConquestPercent(me) : 0;
+    const target = w.winConquestPercent || GAME_RULES.winConquestPercent;
+    this._setCached('conq', this.conqVal, `%${pct.toFixed(1)} / %${target}`);
+    this.conqBar.setRatio(pct / target);
+
+    // Aktif saldırı çipi
+    const n = w.attacks.size;
+    const showChip = n > 0 && w.phase === 'playing';
+    this.attackChip.setVisible(showChip);
+    if (showChip) this.attackChip.setLabel(`GERİ ÇEK (${n})`);
+
+    // Alt kontroller sadece maçta
+    const playing = w.phase === 'playing';
+    const acting = playing && !w.eliminated; // elenen oyuncunun eylem şeridi gizlenir (izleme)
+    this.dock.setVisible(acting);
+    if (this.leaveBtn.bg.visible !== playing) {
+      this.leaveBtn.setVisible(playing);
+      this.layout(this.w, this.h); // sağ kontroller + kutu genişlikleri yeniden hizalanır
+    }
+    this.pctLabel.setVisible(false);
+    this.pctIc.setVisible(false);
+    this.pctBtns.forEach((b) => b.setVisible(acting));
+    this._setBuildStripVisible(acting);
+    this.bombToggle.setVisible(acting);
+    this.emoteBtn.setVisible(acting);
+    this.emoteIc.setVisible(acting);
+    this._syncHomeButton();
+    this.tacticTxt.setVisible(acting);
+    if (!acting) this._closeEmoteMenu();
+    if (!playing) this.attackChip.setVisible(false);
+
+    if (force) this._refreshPercentButtons();
+  }
+
+  /**
+   * "BOMBA AT" butonu: bekleme sırasında kalan saniye ("BOMBA 14s") ve dolan çubuk,
+   * havada 3 füze varken "FÜZE 3/3" uyarısı. Her karede çalışır (ucuz, önbellekli).
+   */
+  _refreshBombButton(time) {
+    const w = this.world;
+    const playing = w.phase === 'playing';
+    const left = playing ? w.bombCooldownLeftMs() : 0;
+    const flying = playing ? w.bombsInFlight() : 0;
+    const max = COMBAT_CONFIG.bombs.maxInFlight;
+    const total = Math.max(1, w.bombState.cooldownMs); // ortak kilit: son atılan bombanın süresi
+
+    let label = 'BOMBA AT';
+    let fill = COLOR.btnDanger;
+    if (left > 0) {
+      label = `BOMBA ${Math.ceil(left / 1000)}s`;
+      fill = COLOR.btn;
+    } else if (flying >= max) {
+      label = `FÜZE ${flying}/${max}`;
+      fill = THEME.violetDeep;
+    }
+    this.bombToggle.setLabel(label);
+    if (this._bombFill !== fill) {
+      this._bombFill = fill;
+      this.bombToggle.setFill(fill);
+    }
+
+    this.bombCdBar.setVisible(playing && left > 0);
+    if (left > 0) this.bombCdBar.setRatio(1 - left / total);
+
+    const showFlight = playing && flying > 0;
+    this.bombFlightTxt.setVisible(showFlight);
+    if (showFlight) {
+      this._setCached('flight', this.bombFlightTxt, `FÜZE ${flying}/${max} YOLDA`);
+      const full = flying >= max;
+      this.bombFlightTxt.setColor(full ? THEME_CSS.redSoft : THEME_CSS.goldSoft);
+      // Dolunca yanıp söner
+      this.bombFlightTxt.setAlpha(full ? 0.65 + 0.35 * Math.sin(time / 120) : 1);
+    }
+  }
+
+  /** Altın / Jeton sayıları sunucudan gelen değere akıcı yaklaşır (anlık sıçrama yok). */
+  _easeTop(delta) {
+    const w = this.world;
+    const k = Math.min(1, delta / 140);
+    const step = (cur, target) => (Math.abs(target - cur) < 0.5 ? target : cur + (target - cur) * k);
+
+    this._dGold = step(this._dGold, w.getDisplayGold());
+    this._dTokens = step(this._dTokens, w.profile.tokens);
+    this._setCached('gold', this.goldVal, formatNumber(this._dGold));
+    this._setCached('tokens', this.tokenVal, formatNumber(this._dTokens));
+
+    const inc = w.phase === 'playing' ? Math.floor(w.stats.income || 0) : 0;
+    this._setCached('income', this.incomeVal, inc > 0 ? `+${formatNumber(inc)}/dk` : '');
+  }
+
+  update(time, delta) {
+    this._accTop += delta;
+    this._accSel += delta;
+    this._easeTop(delta);
+    this._lastTime = time;
+    this._refreshBombButton(time);
+    this._refreshEmoteButton();
+    this._refreshAlarm(time);
+    this._refreshProtection();
+    this._refreshTargeting();
+    this._animateFlames(time);
+
+    if (this._accTop >= 120) {
+      this._accTop = 0;
+      this._refreshTop();
+    }
+    if (this._accSel >= 450) {
+      this._accSel = 0;
+      this._refreshSelection();
+      this._refreshBuildStrip();
+      this._refreshBombMenu();
+      this._refreshTactic();
+      this._refreshProposal();
+    }
+    this._rkAcc += delta;
+    if (this._rkAcc >= 500) {
+      this._rkAcc = 0;
+      this._refreshRank(time);
+    }
+
+    // Toast ömrü: 3.2 sn, son 0.6 sn'de solar
+    const now = time;
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i];
+      const age = now - t.born;
+      if (age > 3200) {
+        this._dropToast(t);
+        this.toasts.splice(i, 1);
+      } else {
+        t.obj.setAlpha(age > 2600 ? 1 - (age - 2600) / 600 : 1);
+      }
+    }
+    this._layoutToasts();
+    this.suddenBanner.setPosition(this.w / 2, TOP_H + 6 + (this.connBanner.visible ? 34 : 0));
+  }
+
+  destroy() {
+    for (const off of this._unsubs) off();
+    this._unsubs = [];
+    if (this.volPanel) this.volPanel.destroy();
+    this.volPanel = null;
+    if (this.report) this.report.destroy(); // Maç Raporu paneli
+    this.report = null;
+    for (const o of this.objs) {
+      if (o && o.destroy) o.destroy();
+    }
+    this.objs.clear();
+    this.toasts = [];
+  }
+}

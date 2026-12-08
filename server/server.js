@@ -1,0 +1,2197 @@
+// =====================================================================
+// VANTAGE: World PvP - server/server.js
+// Socket.io sunucusu: lobi, 20 sn sayaç, AI doldurma, oda mantığı ve
+// SUNUCU YETKİLİ OYUN DÖNGÜSÜ.
+//
+// PARÇA 1 (bu dosya): oyun döngüsü + başlangıç haritası + Delta Sync
+//   - Maç başlayınca Map/Troops/Combat/AI sistemleri kurulur,
+//     oyunculara başlangıç haritası (world:snapshot) gönderilir.
+//   - 100 ms'lik döngü: Troops -> Combat -> AI çalışır.
+//   - Sahibi değişen karolar (Delta Sync) world:delta ile yayınlanır.
+//   - Savaş / diplomasi olayları combat:events, asker sayıları (1 sn'de bir)
+//     world:stats ile gider.
+//
+// PARÇA 2: action:* işleyicileri (saldırı, çıkarma, inşa, ittifak, geri çekilme,
+//   bomba) SUNUCUDA doğrulanır; savaş olayları oyuncu bazında filtrelenir
+//   (server/eventFilter.js); bina değişiklikleri world:delta ile gider.
+//
+// PARÇA 3:
+//   - Sunucu cüzdanı (server/database.js): Jeton / XP / bayrak / reklam / IAP
+//     kayıtları sunucuda; istemci beyanına güvenilmez.
+//   - Ekonomi (server/economy.js): pasif + bina + fetih geliri sunucuda üretilir.
+//   - Yeniden bağlanma: kopan oyuncu 30 sn beklenir (session:resume), dönmezse
+//     Aktif AI Komutan devralır; geç dönen oyuncu da kontrolü geri alabilir.
+//   - Karo deltası ilgi alanına (chunk) göre yönlendirilir (server/interest.js).
+// =====================================================================
+import express from 'express';
+import http from 'http';
+import cors from 'cors';
+import { mountClient } from './clientHost.js';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import { Server } from 'socket.io';
+
+import {
+  GAME_RULES,
+  LOBBY,
+  AI_COMMANDERS,
+  PLAYER_COLORS,
+  PASSIVE_TRIBES,
+  NET_EVENTS,
+  SERVER_CONFIG,
+  BUILDINGS,
+  BOMBS,
+  PROGRESSION,
+  RANKED,
+  getRankFromXP,
+  getLevelFromXP,
+  rankedAccess,
+  rankedLpDelta,
+  rankedLeavePenalty,
+  getModeRules,
+  dayKey,
+  TUTORIAL,
+} from '../js/config.js';
+import {
+  GameMap,
+  OWNER,
+  ownerIdForSlot,
+  mulberry32,
+  BUILDING_CODE,
+  OWNER_ARRAY_SIZE,
+  MAP_WIDTH,
+} from '../js/systems/Map.js';
+import { TroopSystem, OWNER_KIND } from '../js/systems/Troops.js';
+import { Combat, isValidAttackPercent, COMBAT_CONFIG } from '../js/systems/Combat.js';
+import { AIManager } from '../js/systems/AI.js';
+import { OwnerBounds, filterEvents } from './eventFilter.js';
+import { EmoteHub } from './emotes.js';
+import { assignSpawnColors } from './colors.js';
+import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
+import { Economy } from './economy.js';
+import { TradeSystem } from '../js/systems/Trade.js';
+import { DeltaRouter } from './interest.js';
+import { AccountStore } from './database.js';
+import { MatchLedger, applyMatch as applyMatchProgress } from './progress.js';
+import { awardMatchSeasonXp } from './season.js';
+import { ReportLedger, buildMatchReport, reportFor, mvpCategoriesOf } from './matchReport.js';
+import { applyCareer, recordName } from './career.js';
+import { Leaderboard } from './leaderboard.js';
+import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
+import { compactEquipped } from '../js/data/cosmetics.js';
+import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
+import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
+
+// ---------------------------------------------------------------------
+// SÜREÇ DÜZEYİ KORUMA (Revizyon 31)
+// Bir zamanlayıcıda / vaatte yakalanmamış hata tüm odaları düşürmesin: hata günlüğe yazılır ve sunucu devam eder.
+// Kısa sürede (windowMs) maxHits'ten fazla hata birikirse süreç sağlıksız sayılır: yedekler diske yazılır ve süreç
+// kapanır (Render / nodemon gibi bir yönetici sunucuyu temiz olarak yeniden açar).
+// ---------------------------------------------------------------------
+const crashGuard = {
+  windowMs: 10_000,
+  maxHits: 10,
+  hits: [],
+  total: 0,
+  shuttingDown: false,
+  exit: (code) => process.exit(code), // testler değiştirebilir
+  handle(kind, err) {
+    const now = Date.now();
+    this.total++;
+    this.hits = this.hits.filter((t) => now - t < this.windowMs);
+    this.hits.push(now);
+    console.error(`[KRİTİK] ${kind}:`, err && err.stack ? err.stack : err);
+    if (this.hits.length > this.maxHits && !this.shuttingDown) {
+      this.shuttingDown = true;
+      console.error(
+        `[KRİTİK] ${this.windowMs / 1000} sn içinde ${this.hits.length} yakalanmamış hata: süreç sağlıksız, güvenli kapanış yapılıyor.`
+      );
+      try {
+        persistAll();
+      } catch (e) {
+        console.error('[KRİTİK] kapanışta kayıt hatası:', e);
+      }
+      this.exit(1);
+    }
+  },
+};
+process.on('uncaughtException', (err) => crashGuard.handle('uncaughtException', err));
+process.on('unhandledRejection', (reason) => crashGuard.handle('unhandledRejection', reason));
+
+const PORT = Number(process.env.PORT) || SERVER_CONFIG.defaultPort;
+
+// Lobi geri sayımı: varsayılan 20 sn. Yerel test için LOBBY_COUNTDOWN_SECONDS=5 verilebilir.
+const LOBBY_COUNTDOWN = Math.max(1, Number(process.env.LOBBY_COUNTDOWN_SECONDS) || LOBBY.countdownSeconds);
+
+// Sunucu cüzdanı. Mağaza makbuz doğrulaması eklenene kadar test satın alımı
+// sadece geliştirme ortamında açıktır (üretimde ALLOW_TEST_PURCHASES=1 gerekir).
+// Hesap bağlama ödülü (+10 Jeton): Google/Apple kimliği sunucuda doğrulanmadığı için üretimde kapalıdır.
+const ALLOW_AUTH_BONUS =
+  process.env.NODE_ENV !== 'production' || process.env.ALLOW_UNVERIFIED_AUTH_BONUS === '1';
+/** Hesap deposunu açar. Dosya bozuk ve yedek yoksa sessizce sıfırlamak yerine NET bir mesajla kapanır (veri kaybı olmasın). */
+function openAccountStore() {
+  try {
+    return new AccountStore({ authBonusEnabled: ALLOW_AUTH_BONUS, linkEnabled: ALLOW_AUTH_BONUS });
+  } catch (err) {
+    console.error(err && err.message ? err.message : err);
+    process.exit(1);
+    return null; // process.exit çalışmazsa (test) yine de devam etme
+  }
+}
+const store = openAccountStore();
+const leaderboard = new Leaderboard(store); // Global En İyi 100 (30 sn önbellek; server/leaderboard.js)
+const ALLOW_TEST_PURCHASES =
+  process.env.NODE_ENV !== 'production' || process.env.ALLOW_TEST_PURCHASES === '1';
+
+// ---------------------------------------------------------------------
+// GÜVENLİK (Revizyon 22): IP başına hesap sınırı, hız sınırları, bağlantı seli koruması
+//   VANTAGE_TRUST_PROXY_HOPS : önümüzdeki güvenilir proxy sayısı (üretimde varsayılan 1, aksi 0)
+//   VANTAGE_ACCOUNTS_PER_IP  : IP başına 24 saatte yeni hesap (varsayılan 5, 0 = kapalı)
+//   VANTAGE_FLOOD_PER_SEC    : bağlantı başına saniyede en çok olay (varsayılan 80)
+//   VANTAGE_LOG_IP=1         : (yalnızca kurulum doğrulaması) her bağlantının IP / X-Forwarded-For bilgisini yazar
+// ---------------------------------------------------------------------
+const envNum = (name, fallback) => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+// İlk maç eğitim odası: varsayılan AÇIK. Yerel test / yük testi için VANTAGE_TUTORIAL=0 kapatır.
+const TUTORIAL_ENABLED = process.env.VANTAGE_TUTORIAL !== '0';
+const TRUST_PROXY_HOPS = envNum('VANTAGE_TRUST_PROXY_HOPS', process.env.NODE_ENV === 'production' ? 1 : 0);
+const FLOOD_PER_SEC = envNum('VANTAGE_FLOOD_PER_SEC', GUARD.floodEventsPerSecond);
+const DATA_DIR = path.dirname(store.filePath);
+const ipGuard = new IpAccountGuard({
+  limit: envNum('VANTAGE_ACCOUNTS_PER_IP', GUARD.accountsPerIpPerDay),
+  filePath: store.persist ? path.join(DATA_DIR, 'ipguard.json') : null,
+  salt: process.env.VANTAGE_IP_SALT || undefined,
+});
+const limiter = new RateLimiter();
+
+/** Olay başına hız sınırı kuralları. scope: 'socket' (bağlantı) | 'account' (hesap; hesapsızsa bağlantı). */
+const EVENT_LIMITS = Object.freeze({
+  [NET_EVENTS.ACCOUNT_HELLO]: { scope: 'socket', max: 10, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_CLAIM]: { scope: 'account', max: 20, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_LINK]: { scope: 'socket', max: 6, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_LOGOUT]: { scope: 'socket', max: 10, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_DELETE]: { scope: 'socket', max: 3, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_FLAG]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_COSMETIC]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_COSMETIC_SET]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_EMOTE]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_SEASON_PASS]: { scope: 'account', max: 10, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_TIER_SKIP]: { scope: 'account', max: 20, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_BUY_ARCHIVE]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_RENAME]: { scope: 'account', max: 6, windowMs: 60_000 },
+  [NET_EVENTS.TUTORIAL_SKIP]: { scope: 'account', max: 6, windowMs: 60_000 },
+  [NET_EVENTS.VIEW_REPORT]: { scope: 'socket', max: 90, windowMs: 60_000 }, // kamera raporu: istemci ~1/sn gönderir
+  [NET_EVENTS.ACCOUNT_EQUIP_FLAG]: { scope: 'account', max: 60, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_EQUIP_COSMETIC]: { scope: 'account', max: 60, windowMs: 60_000 },
+  [NET_EVENTS.LEADERBOARD_GET]: { scope: 'account', max: 20, windowMs: 60_000 },
+  [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
+});
+
+/** accountId -> roomId (aynı hesap aynı anda tek maçta/lobide olabilir) */
+const accountRoom = new Map();
+
+// Oyun döngüsü ayarları
+const GAME = Object.freeze({
+  tickMs: 100,                 // oyun döngüsü aralığı
+  maxDtSeconds: 0.5,           // olay döngüsü takılırsa bir tick'te en fazla bu kadar ilerle
+  maxTickErrors: 30,           // art arda bu kadar tick hatasında (3 sn) oda kapatılır: donmuş oda sonsuza dek kalmasın
+  statsEveryTicks: 10,         // asker / istatistik yayını: 100 ms x 10 = 1 sn
+  humanSpawnDistance: 10,      // insan oyuncular arası en az karo mesafesi
+  humanClaimRadius: 4,         // insan başlangıç bölgesi yarıçapı (AI komutanlarla aynı; 5x5 silo sığar)
+  maxActionsPerSecond: 12,     // oyuncu başına eylem hız sınırı (anti-spam)
+});
+
+const app = express();
+app.use(cors());
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, rooms: rooms.size });
+});
+// Render'da tek servis: `npm run build` ile üretilen dist varsa istemci de buradan yayınlanır
+const clientHost = mountClient(app, express);
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*', methods: ['GET', 'POST'] },
+  maxHttpBufferSize: GUARD.maxHttpBufferBytes, // dev paketlerle bellek şişirme saldırısını sınırlar
+});
+
+// ---------------------------------------------------------------------
+// ODA DURUMU
+// ---------------------------------------------------------------------
+/** @type {Map<string, Room>} */
+const rooms = new Map();
+
+/**
+ * @typedef {Object} Player
+ * @property {string} id         Socket id (insan) veya "ai_xxx" (AI)
+ * @property {number} ownerId    Harita sahip kimliği (slot + 1)
+ * @property {string} name
+ * @property {boolean} isAI
+ * @property {boolean} connected
+ * @property {number} slot
+ * @property {string} color
+ * @property {number} rankIndex
+ *
+ * @typedef {Object} Game
+ * @property {GameMap} map
+ * @property {TroopSystem} troops
+ * @property {Combat} combat
+ * @property {AIManager} ai
+ * @property {NodeJS.Timeout|null} timer
+ * @property {number} lastTickAt
+ * @property {number} elapsedMs
+ * @property {number} tickCount
+ * @property {boolean} suddenDeath
+ *
+ * @typedef {Object} Room
+ * @property {string} id
+ * @property {'lobby'|'playing'|'ended'} state
+ * @property {Map<string, Player>} players
+ * @property {number} countdown
+ * @property {NodeJS.Timeout|null} lobbyInterval
+ * @property {number|null} startedAt
+ * @property {Game|null} game
+ */
+
+function createRoom(mode = 'casual', { tutorial = false } = {}) {
+  /** @type {Room} */
+  const room = {
+    id: `room_${randomUUID().slice(0, 8)}`,
+    mode, // 'casual' | 'ranked'
+    tutorial: tutorial ? new TutorialTracker() : null, // İlk maç eğitimi odası (Revizyon 28): özel, botlara karşı, güvenli
+    placements: new Map(), // ownerId -> sıra (ranked)
+    state: 'lobby',
+    players: new Map(),
+    countdown: tutorial ? TUTORIAL.lobbySeconds : LOBBY_COUNTDOWN,
+    lobbyInterval: null,
+    startedAt: null,
+    game: null,
+  };
+  rooms.set(room.id, room);
+  return room;
+}
+
+function findOpenLobby(mode = 'casual') {
+  for (const room of rooms.values()) {
+    if (room.state === 'lobby' && !room.tutorial && room.mode === mode && room.players.size < LOBBY.maxPlayers) {
+      return room;
+    }
+  }
+  return null;
+}
+
+function humanCount(room) {
+  let n = 0;
+  for (const p of room.players.values()) if (!p.isAI && p.connected) n++;
+  return n;
+}
+
+function freeSlot(room) {
+  const used = new Set([...room.players.values()].map((p) => p.slot));
+  for (let i = 0; i < LOBBY.maxPlayers; i++) if (!used.has(i)) return i;
+  return -1;
+}
+
+function sanitizeName(raw) {
+  const name = typeof raw === 'string' ? raw.trim().slice(0, LOBBY.maxNameLength) : '';
+  return name || LOBBY.defaultName;
+}
+
+function serializePlayer(p) {
+  return {
+    id: p.id,
+    ownerId: p.ownerId,
+    name: p.name,
+    isAI: p.isAI,
+    connected: p.connected,
+    slot: p.slot,
+    color: p.color,
+    rankIndex: p.rankIndex,
+    flag: p.flag || null,
+    cos: p.cos || {},
+    lp: p.isAI ? null : (p.lp || 0), // Ranked lig puanı (insanlar); Mareşal alevli çerçevesi için
+  };
+}
+
+function serializeRoom(room) {
+  return {
+    roomId: room.id,
+    mode: room.mode,
+    tutorial: !!room.tutorial,
+    state: room.state,
+    maxPlayers: room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers,
+    countdown: room.countdown,
+    players: [...room.players.values()]
+      .sort((a, b) => a.slot - b.slot)
+      .map(serializePlayer),
+  };
+}
+
+function broadcastLobby(room) {
+  io.to(room.id).emit(NET_EVENTS.LOBBY_UPDATE, serializeRoom(room));
+}
+
+// ---------------------------------------------------------------------
+// LOBİ SAYACI
+// ---------------------------------------------------------------------
+function startLobbyCountdown(room) {
+  if (room.lobbyInterval || room.state !== 'lobby') return;
+
+  room.countdown = room.tutorial ? TUTORIAL.lobbySeconds : LOBBY_COUNTDOWN;
+  try {
+    io.to(room.id).emit(NET_EVENTS.LOBBY_TICK, { countdown: room.countdown });
+  } catch (err) {
+    console.error(`[${room.id}] ilk lobi sayacı yayını hatası (sayaç yine de başlıyor):`, err); // yayın hatası sayacı ASLA engellemez
+  }
+
+  room.lobbyInterval = setInterval(() => {
+    try {
+      room.countdown -= 1;
+      io.to(room.id).emit(NET_EVENTS.LOBBY_TICK, { countdown: room.countdown });
+    } catch (err) {
+      console.error(`[${room.id}] lobi sayacı hatası:`, err);
+    }
+    // Sayaç yayını hata verse bile maç başlamalı (startMatch kendi içinde korumalıdır)
+    if (room.countdown <= 0) startMatch(room);
+  }, 1000);
+}
+
+function stopLobbyCountdown(room) {
+  if (room.lobbyInterval) {
+    clearInterval(room.lobbyInterval);
+    room.lobbyInterval = null;
+  }
+}
+
+// ---------------------------------------------------------------------
+// MAÇ KURULUMU: boş slotları Aktif AI Komutanlarla doldur
+// ---------------------------------------------------------------------
+function fillWithAI(room) {
+  const usedNames = new Set([...room.players.values()].map((p) => p.name));
+  const pool = AI_COMMANDERS.filter((n) => !usedNames.has(n));
+  let poolIdx = 0;
+
+  const target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  while (room.players.size < target) {
+    const slot = freeSlot(room);
+    if (slot === -1) break;
+
+    const name = pool[poolIdx % pool.length] || `Kmd. AI-${slot + 1}`;
+    poolIdx++;
+
+    const id = `ai_${randomUUID().slice(0, 8)}`;
+    room.players.set(id, {
+      id,
+      ownerId: ownerIdForSlot(slot),
+      name,
+      isAI: true,
+      connected: true,
+      slot,
+      color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
+      rankIndex: Math.floor(Math.random() * 6),
+    });
+  }
+}
+
+/**
+ * Haritayı, sistemleri ve başlangıç bölgelerini kurar:
+ *   1) insan oyuncular birbirinden uzak ova karolarına yerleşir
+ *   2) Aktif AI Komutanlar boş slotlara yerleşir
+ *   3) 40 pasif kabile, oyuncu slotlarından bağımsız olarak yerleşir
+ * @returns {Game}
+ */
+/** Boş (yerleştirme yapılmamış) oyun sistemleri: yeni maç da, yedekten geri yükleme de bunu kullanır. */
+function buildGameSystems(seed, opts = {}) {
+  const map = GameMap.createWorld();
+  const troops = new TroopSystem(map);
+  // Revizyon 29: doğuş koruması (45 sn), inşa süresi ve ateşkes süresi moda göre.
+  // Test / hata ayıklama anahtarları: VANTAGE_PROTECT=0 (koruma kapalı), VANTAGE_BUILD_SCALE=0 (anında inşa; 1 = gerçek süre).
+  const protect = process.env.VANTAGE_PROTECT === '0' || opts.tutorial ? 0 : COMBAT_CONFIG.spawnProtectionMs;
+  const scaleEnv = Number(process.env.VANTAGE_BUILD_SCALE);
+  const combat = new Combat(map, troops, {
+    seed: seed ^ 0x9e3779b9,
+    mode: opts.mode === 'ranked' ? 'ranked' : 'casual',
+    spawnProtectionMs: protect,
+    buildScale: process.env.VANTAGE_BUILD_SCALE !== undefined && Number.isFinite(scaleEnv) && scaleEnv >= 0 ? scaleEnv : 1,
+  });
+  // Ekonomi: sunucu yetkili altın (insanlar + AI Komutanlar)
+  const economy = new Economy({ map, troops, combat });
+  const ai = new AIManager({ map, troops, combat, seed: seed ^ 0x85ebca6b, economy });
+  // Liman sistemi (Revizyon 35): ticaret gemileri + savaş gemisi gümrüğü
+  const trade = new TradeSystem({ map, combat, economy, seed });
+  return { map, troops, combat, economy, ai, trade };
+}
+
+/** Sistemleri maç durumuyla (yönlendirici, sınır kutuları, sayaçlar) sarar. */
+function wrapGame(sys) {
+  return {
+    ...sys,
+    router: new DeltaRouter(sys.map),
+    bounds: new OwnerBounds(sys.map),
+    emotes: new EmoteHub(),    // Askeri İşaret: bekleme süresi + kamera kutuları (oyun zamanıyla)
+    timer: null,
+    lastTickAt: Date.now(),
+    elapsedMs: 0,
+    tickCount: 0,
+    suddenDeath: false,
+    ledger: new MatchLedger(), // görev / başarım sayaçları (insan oyuncu başına, sunucu tarafı)
+    report: new ReportLedger(), // maç raporu sayaçları (TÜM oyuncular: insan + AI; karo / bomba / eleme)
+    credit: null,              // owner -> bu sahibe sayaç yazılabilir mi (insan, devredilmemiş); tembel kurulur
+  };
+}
+
+/**
+ * Sayaç defterine yazma izni: yalnızca insan oyuncular ve AI'ya DEVREDİLMEMİŞ olanlar.
+ * Kopan oyuncunun toprağını AI oynarken kazandığı karo / bina sayaca yazılmaz (AFK çiftçiliği olmasın).
+ */
+function creditOf(room) {
+  const g = room.game;
+  if (!g.credit) {
+    const humans = new Map();
+    for (const p of room.players.values()) if (!p.isAI) humans.set(p.ownerId, p);
+    g.credit = (o) => {
+      const p = humans.get(o);
+      return !!p && !p.adopted && !p.left;
+    };
+  }
+  return g.credit;
+}
+
+function createGame(room) {
+  const seed = (Math.random() * 0xffffffff) >>> 0;
+  const rng = mulberry32(seed);
+
+  const sys = buildGameSystems(seed, { mode: room.mode, tutorial: !!room.tutorial });
+  const { map, troops, ai } = sys;
+
+  const humans = [...room.players.values()].filter((p) => !p.isAI);
+  const bots = [...room.players.values()].filter((p) => p.isAI);
+
+  // 1) İnsanlar
+  const humanTiles = map.findSpawnTiles(humans.length, GAME.humanSpawnDistance, rng);
+  humans.forEach((p, i) => {
+    const tile = humanTiles[i];
+    if (tile === undefined) {
+      console.warn(`[${room.id}] ${p.name} için başlangıç karosu bulunamadı.`);
+      return;
+    }
+    map.claimArea(tile, GAME.humanClaimRadius, p.ownerId);
+    troops.register(p.ownerId, OWNER_KIND.HUMAN);
+  });
+
+  // 2) AI Komutanlar  3) Pasif kabileler
+  const placed = ai.setupCommanders(bots.map((b) => b.ownerId), humanTiles);
+  ai.setupTribes([...humanTiles, ...placed.map((p) => p.tile)]);
+
+  // Oyuncu renkleri (Revizyon 32): mat palet sınırlı olduğu için birbirine YAKIN başlayanlara en uzak renkler verilir.
+  // MATCH_START henüz gönderilmedi; istemciler yalnızca bu son renkleri görür.
+  const spawnEntries = [];
+  humans.forEach((p, i) => spawnEntries.push({ key: p, tile: humanTiles[i] === undefined ? 0 : humanTiles[i], human: true, slot: p.slot }));
+  for (const b of bots) {
+    const pl = placed.find((x) => x.owner === b.ownerId);
+    spawnEntries.push({ key: b, tile: pl ? pl.tile : 0, human: false, slot: b.slot });
+  }
+  for (const [player, color] of assignSpawnColors(spawnEntries, PLAYER_COLORS, MAP_WIDTH)) player.color = color;
+
+  // İlk maç eğitimi: botlar saldırmaz (güvenli mod) + Fabrika ve Şehir için başlangıç altını artırılır
+  if (room.tutorial) {
+    ai.setSafeMode(true);
+    for (const p of humans) sys.economy.add(p.ownerId, TUTORIAL.bonusGold);
+  }
+
+  return wrapGame(sys);
+}
+
+/** Tam başlangıç haritasını gönderir (hedef: socket veya oda yayını). */
+function sendSnapshot(target, room) {
+  const g = room.game;
+  if (!g) return;
+  target.emit(NET_EVENTS.WORLD_SNAPSHOT, {
+    owner: Buffer.from(g.map.owner),       // kopya: sonraki tick'lerden etkilenmez
+    buildings: g.map.exportBuildings(),    // [kök karo, kod, ...] (çok karolu binalar)
+    ruins: g.map.exportRuins(g.combat.time), // [karo, bitiş ms, ...] aktif bomba kraterleri
+    constructions: g.combat.construction.list().map((r) => ({ id: r.id, root: r.root, owner: r.owner, building: r.building, startAt: r.startAt, endAt: r.endAt })),
+    troops: g.troops.getSnapshot(),
+    tribes: g.ai.tribes,
+    t: g.combat.time,
+  });
+}
+
+/** Her insan oyuncuya kendi asker durumunu + herkesin asker sayısını yollar. */
+function broadcastStats(room) {
+  const g = room.game;
+  if (!g) return;
+  const all = g.troops.getSnapshot();
+  const warships = g.trade ? g.trade.warshipList() : [];
+  for (const p of room.players.values()) {
+    if (p.isAI || !p.connected) continue;
+    const s = g.troops.getPublicState(p.ownerId);
+    io.to(p.id).emit(NET_EVENTS.WORLD_STATS, {
+      t: g.combat.time,
+      troops: all,
+      you: {
+        troops: s.troops,
+        max: s.max,
+        gold: Math.floor(g.economy.getGold(p.ownerId)),
+        growth: s.growthPerSecond,
+        income: Math.floor(g.economy.income[p.ownerId]), // altın / dakika
+        protectMs: g.combat.protectionLeftMs(p.ownerId), // doğuş koruması kalan süre (0 = korumasız)
+        builds: g.combat.construction.countActive(p.ownerId), // süren inşa sayısı (en çok 3)
+      },
+      warships: warships, // [[id, sahip, liman kökü, rıhtım karosu], ...] (az sayıda; tüm oyunculara)
+    });
+  }
+}
+
+/**
+ * Maçı başlatır. Başlatma sırasında herhangi bir hata olursa süreç düşmez ve oda yarım kalmaz:
+ * oyunculara hata bildirilir ve oda temizlenir (oyuncular yeniden lobiye girebilir).
+ */
+function startMatch(room) {
+  if (room.state !== 'lobby') return;
+  try {
+    beginMatch(room);
+  } catch (err) {
+    console.error(`[${room.id}] Maç başlatılamadı:`, err);
+    failRoom(room, 'Maç başlatılamadı, lütfen tekrar deneyin.');
+  }
+}
+
+/** Başlatılamayan / bozulan odayı oyunculara bildirip temizler. */
+function failRoom(room, message) {
+  try {
+    io.to(room.id).emit(NET_EVENTS.LOBBY_ERROR, { code: 'start_failed', message });
+  } catch (err) {
+    console.error(`[${room.id}] hata bildirimi gönderilemedi:`, err);
+  }
+  destroyRoom(room);
+}
+
+function beginMatch(room) {
+  stopLobbyCountdown(room);
+
+  if (humanCount(room) < LOBBY.minHumans) {
+    destroyRoom(room);
+    return;
+  }
+
+  fillWithAI(room);
+  room.state = 'playing';
+  room.startedAt = Date.now();
+  room.game = createGame(room);
+
+  io.to(room.id).emit(NET_EVENTS.MATCH_START, {
+    ...serializeRoom(room),
+    winConquestPercent: GAME_RULES.winConquestPercent,
+    passiveTribeCount: PASSIVE_TRIBES.count, // Slotlardan bağımsız nötr kabileler
+    startedAt: room.startedAt,
+    tutorial: !!room.tutorial,
+  });
+
+  // Başlangıç haritası + ilk istatistikler
+  sendSnapshot(io.to(room.id), room);
+  for (const p of room.players.values()) {
+    if (!p.isAI && p.connected) room.game.router.addViewer(p.id, p.ownerId);
+  }
+  broadcastStats(room);
+
+  startGameLoop(room);
+
+  console.log(
+    `[${room.id}] Maç başladı: ${humanCount(room)} insan, ` +
+    `${room.players.size - humanCount(room)} AI Komutan, ${PASSIVE_TRIBES.count} pasif kabile.`
+  );
+}
+
+// ---------------------------------------------------------------------
+// OYUN DÖNGÜSÜ (100 ms)
+// ---------------------------------------------------------------------
+function startGameLoop(room) {
+  const g = room.game;
+  g.lastTickAt = Date.now();
+  g.tickErrors = 0;
+  g.timer = setInterval(() => {
+    try {
+      tickRoom(room);
+      g.tickErrors = 0;
+    } catch (err) {
+      // Bir odadaki hata tüm sunucuyu düşürmesin
+      g.tickErrors = (g.tickErrors || 0) + 1;
+      if (g.tickErrors === 1 || g.tickErrors % 10 === 0) console.error(`[${room.id}] Oyun döngüsü hatası (art arda ${g.tickErrors}):`, err);
+      // Kalıcı hata: oda donmuş kalmasın, oyuncular serbest kalsın (ödül verilmez)
+      if (g.tickErrors >= GAME.maxTickErrors && room.state === 'playing') {
+        console.error(`[${room.id}] ${g.tickErrors} tick üst üste hata verdi: oda kapatılıyor.`);
+        try {
+          endMatch(room, null, 'abandoned');
+        } catch (e) {
+          console.error(`[${room.id}] oda kapatılamadı:`, e);
+        }
+      }
+    }
+  }, GAME.tickMs);
+}
+
+function stopGameLoop(room) {
+  if (room.game && room.game.timer) {
+    clearInterval(room.game.timer);
+    room.game.timer = null;
+  }
+}
+
+function tickRoom(room) {
+  const g = room.game;
+  if (!g || room.state !== 'playing') return;
+
+  const now = Date.now();
+  const dt = Math.max(0.001, Math.min(GAME.maxDtSeconds, (now - g.lastTickAt) / 1000));
+  g.lastTickAt = now;
+  g.elapsedMs += dt * 1000;
+  g.tickCount++;
+
+  // Ani Ölüm: oyun zamanıyla (normal 10. / ranked 15. dakika) KALICI olarak başlar (istemcide sayaç yok).
+  // Eğitim odası: kısa süre sınırı, Ani Ölüm yok
+  const rules = room.tutorial
+    ? { ...getModeRules('casual'), matchMaxMinutes: TUTORIAL.matchMaxMinutes, suddenDeathMinute: Infinity }
+    : getModeRules(room.mode);
+  if (!g.suddenDeath && g.elapsedMs >= rules.suddenDeathMinute * 60 * 1000) {
+    g.suddenDeath = true;
+    g.troops.setSuddenDeath(true);
+    g.economy.setSuddenDeath(true);
+    io.to(room.id).emit(NET_EVENTS.MATCH_SUDDEN_DEATH, {
+      goldMultiplier: GAME_RULES.suddenDeath.goldMultiplier,
+      soldierMultiplier: GAME_RULES.suddenDeath.soldierMultiplier,
+      permanent: GAME_RULES.suddenDeath.permanent,
+    });
+  }
+
+  // Sistemler: asker üretimi -> savaş -> AI kararları
+  g.troops.tick(dt);
+  g.combat.tick(dt);
+  g.economy.tick(dt);   // pasif + bina geliri, fetih geliri (combat.drainConquests)
+  g.trade.tick();       // ticaret gemileri + savaş gemisi gümrüğü (olaylar combat.events kuyruğuna yazılır)
+  g.ai.tick(dt);
+  if (room.mode === 'ranked') trackPlacements(room);
+
+  // Delta Sync: sadece sahibi değişen karolar
+  // Karo deltası: oyuncunun ilgi alanındakiler anında, uzaktakiler birleştirilip
+  // 2 sn'de bir (server/interest.js). Olaylar ayrıca filtrelenir.
+  const tiles = g.combat.drainTileChanges();         // [tile, owner, ...]
+  const buildings = g.combat.drainBuildingChanges(); // [kök karo, kod (0 = yıkıldı), ...]
+  const ruins = g.combat.drainRuinChanges();         // [karo, bitiş ms, ...]
+  g.ledger.addTiles(tiles, creditOf(room));          // görev sayacı: fethedilen karo
+  g.report.addTiles(tiles);                          // maç raporu: herkesin ele geçirdiği karo
+  for (const [viewerId, msg] of g.router.route(tiles, buildings, ruins, g.combat.time)) {
+    io.to(viewerId).emit(NET_EVENTS.WORLD_DELTA, {
+      tiles: msg.tiles, buildings: msg.buildings, ruins: msg.ruins, t: g.combat.time,
+    });
+  }
+
+  // Savaş / diplomasi olayları: oyuncu bazında filtrelenir
+  const events = g.combat.drainEvents();
+  if (events.length > 0) {
+    g.ledger.addEvents(events, creditOf(room));      // görev sayacı: isabet eden bomba, yıkılan bina
+    g.report.addEvents(events, g.elapsedMs);         // maç raporu: atılan bomba (tür), eleme, elenme anı
+    if (room.tutorial) {                             // eğitim: Fabrika / Şehir adımı bina bitince
+      for (const e of events) {
+        if (e.type !== 'build:done') continue;
+        const step = stepForBuild(e.building);
+        if (!step) continue;
+        for (const pl of room.players.values()) {
+          if (!pl.isAI && pl.ownerId === e.owner) tutorialNote({ room, player: pl }, step);
+        }
+      }
+    }
+    emitFilteredEvents(room, events);
+  }
+
+  // Fetih altını balonu: oyuncunun cebine GERÇEKTE giren tutar (oran çarpanı dahil), yalnızca sahibine
+  emitGoldGains(room, g.economy.drainConquestGains());
+
+  // Asker sayıları 1 sn'de bir
+  if (g.tickCount % GAME.statsEveryTicks === 0) {
+    broadcastStats(room);
+    markEliminations(room);
+    if (allHumansEliminated(room)) {
+      endMatch(room, null, 'eliminated');
+      return;
+    }
+  }
+
+  // Zafer: haritanın %80'i fethedildi
+  if (g.combat.winnerId !== null) {
+    endMatch(room, g.combat.winnerId, 'conquest');
+    return;
+  }
+
+  // Süre sınırı: oyun zamanıyla (normal 15 / ranked 22 dk) dolunca maç anında biter, en çok karolu kazanır
+  if (g.elapsedMs >= rules.matchMaxMinutes * 60 * 1000) {
+    endMatch(room, leaderByTiles(g), 'time');
+  }
+}
+
+/**
+ * Süre dolduğunda kazanan: en çok karoya sahip hayattaki oyuncu (kabileler sayılmaz).
+ * Eşitlikte asker sayısı, sonra düşük sahip numarası. Kimse kalmadıysa null.
+ */
+export function leaderByTiles(g) {
+  let best = null;
+  let bestTiles = -1;
+  let bestTroops = -1;
+  for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) {
+    if (!g.troops.isAlive(o)) continue;
+    const tiles = g.map.tileCount[o];
+    if (tiles <= 0) continue;
+    const troops = g.troops.getTroops(o);
+    if (tiles > bestTiles || (tiles === bestTiles && troops > bestTroops)) {
+      best = o; bestTiles = tiles; bestTroops = troops;
+    }
+  }
+  return best;
+}
+
+/** 'gold:gain' {owner, amount}: fetih altınını yalnızca kazanan insan oyuncuya yollar (AI / izleyici almaz). */
+function emitGoldGains(room, gains) {
+  for (let i = 0; i + 1 < gains.length; i += 2) {
+    const owner = gains[i];
+    const amount = gains[i + 1];
+    for (const p of room.players.values()) {
+      if (p.isAI || !p.connected || p.ownerId !== owner) continue;
+      io.to(p.id).emit(NET_EVENTS.COMBAT_EVENTS, [{ type: 'gold:gain', owner, amount }]);
+    }
+  }
+}
+
+/** Olayları her insan oyuncuya: taraf olduğu / görüş alanındaki / global olanlarla sınırlı yollar. */
+function emitFilteredEvents(room, events) {
+  const g = room.game;
+  g.bounds.update();
+  for (const p of room.players.values()) {
+    if (p.isAI || !p.connected) continue;
+    const mine = filterEvents(events, p.ownerId, g.bounds);
+    if (mine.length > 0) io.to(p.id).emit(NET_EVENTS.COMBAT_EVENTS, mine);
+  }
+}
+
+/** Elenen insan oyuncunun elenme anını (oyun zamanı) kaydeder: süre XP'si / Jeton buna göre hesaplanır. */
+function markEliminations(room) {
+  const g = room.game;
+  for (const p of room.players.values()) {
+    if (p.isAI || p.eliminatedAtMs != null) continue;
+    if (!g.troops.isAlive(p.ownerId)) p.eliminatedAtMs = g.elapsedMs;
+  }
+}
+
+function allHumansEliminated(room) {
+  const g = room.game;
+  let any = false;
+  for (const p of room.players.values()) {
+    if (p.isAI) continue;
+    any = true;
+    if (g.troops.isAlive(p.ownerId)) return false;
+  }
+  return any;
+}
+
+/** Maç sonu XP: katılım + toprak yüzdesi + zafer bonusu (config.js -> PROGRESSION). */
+function calcMatchXp(percent, won, elapsedMs = 0) {
+  const territory = Math.min(PROGRESSION.territoryXpCap, Math.floor(percent * PROGRESSION.xpPerTerritoryPercent));
+  const minutes = Math.min(PROGRESSION.timeXpCapMinutes, Math.max(0, elapsedMs) / 60000);
+  const time = Math.floor(minutes * PROGRESSION.xpPerMinute);
+  return PROGRESSION.participationXp + territory + time + (won ? PROGRESSION.winBonusXp : 0);
+}
+
+/**
+ * Maç ödülü (XP + Jeton + Destekçi bonusu), oyuncu başına EN FAZLA BİR KEZ.
+ * Süre XP'si ve "8 dk" Jeton şartı oyuncunun HAYATTA KALDIĞI süreye göre hesaplanır
+ * (elenip izleyen oyuncu maçın geri kalanından XP kazanmaz).
+ */
+function grantMatchReward(room, p, acc, won, mvpCats = []) {
+  const g = room.game;
+  p.rewarded = true;
+  const aliveMs = p.eliminatedAtMs != null ? Math.min(p.eliminatedAtMs, g.elapsedMs) : g.elapsedMs;
+  const xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
+  store.addXp(acc, xp);
+  if (room.tutorial) {
+    // Eğitim maçı (botlara karşı, güvenli): yalnızca katılım XP'si + maç sayacı. Zafer, kariyer, günlük Jeton ve XP x2 YOK.
+    store.recordMatch(acc, false);
+    return { xp, rankIndex: getRankFromXP(acc.xp).rankIndex, won, matchTokens: 0, xpBonus: 0 };
+  }
+  store.recordMatch(acc, won);
+  // Kariyer toplamları: maç sayacıyla AYNI maçlardan (ödül verilen maç). Elenip erken çıkanın sayaçları o ana kadar kesindir.
+  applyCareer(store, acc, g.report.get(p.ownerId), mvpCats);
+  // Ücretsiz Jeton (>= 8 dk hayatta) + Destekçi XP x2 + XP x2 reklamı için maçı kaydet
+  const perks = store.settleMatchPerks(acc, { xp, elapsedMs: aliveMs });
+  return {
+    xp: xp + perks.xpBonus, rankIndex: getRankFromXP(acc.xp).rankIndex, won,
+    matchTokens: perks.matchTokens, xpBonus: perks.xpBonus,
+  };
+}
+
+/**
+ * Maçın görev / başarım sayaçlarını hesaba işler (server/progress.js). Maç; 5 dk hayatta kalma,
+ * yeterli eylem ve oyuncu sayısı şartını sağlamazsa SAYILMAZ (nedeni istemciye bildirilir).
+ */
+function recordMatchProgress(room, p, acc, won) {
+  const g = room.game;
+  const aliveMs = p.eliminatedAtMs != null ? Math.min(p.eliminatedAtMs, g.elapsedMs) : g.elapsedMs;
+  let humans = 0;
+  for (const q of room.players.values()) if (!q.isAI) humans++;
+  const sample = {
+    ...g.ledger.get(p.ownerId),
+    aliveMs,
+    won,
+    percent: g.map.getConquestPercent(p.ownerId),
+    participants: room.players.size,
+    humans,
+  };
+  const res = applyMatchProgress(store, acc, sample, dayKey());
+  // Sezon XP'si (Revizyon 25): yalnızca SAYILAN maçlardan; normal XP'den bağımsız
+  if (res.counted) res.season = awardMatchSeasonXp(store, acc, { won, percent: sample.percent }, dayKey());
+  return res;
+}
+
+function pushAccount(socketOrId, acc) {
+  const target = typeof socketOrId === 'string' ? io.to(socketOrId) : socketOrId;
+  target.emit(NET_EVENTS.ACCOUNT_STATE, { ok: true, wallet: store.wallet(acc) });
+}
+
+/**
+ * Maç Raporu (server/matchReport.js): her oyuncunun karo / bomba / eleme / puanı + "Maçın MVP'leri".
+ * Puan = maçın XP formülünün temel değeri (Destekçi / reklam x2 hariç); çok kısa maçta 0.
+ */
+function makeMatchReport(room, winnerId, longEnough) {
+  const g = room.game;
+  const players = [];
+  for (const p of room.players.values()) {
+    const o = p.ownerId;
+    const elimAt = p.eliminatedAtMs != null ? p.eliminatedAtMs : g.report.eliminatedAt(o);
+    players.push({
+      ownerId: o,
+      name: p.name,
+      isAI: !!p.isAI,
+      alive: g.troops.isAlive(o),
+      tilesNow: g.map.tileCount[o],
+      percent: g.map.getConquestPercent(o),
+      aliveMs: elimAt != null ? Math.min(elimAt, g.elapsedMs) : g.elapsedMs,
+    });
+  }
+  return buildMatchReport({
+    players,
+    winnerId,
+    ledger: g.report,
+    mode: room.mode,
+    durationMs: g.elapsedMs,
+    pointsOf: (pl, won) => (longEnough ? calcMatchXp(pl.percent, won, pl.aliveMs) : 0),
+  });
+}
+
+/**
+ * Maçı bitirir. Ödül / rapor hesabında herhangi bir hata olsa bile oda HER KOŞULDA silinir (finally):
+ * oyuncular "bu hesap zaten bir maçta" kilidinde kalmaz, oda bellekte zombi olarak durmaz.
+ */
+function endMatch(room, winnerId, reason = 'conquest') {
+  if (room.state !== 'playing') return;
+  room.state = 'ended';
+  const notified = new Set(); // MATCH_END gönderilen oyuncu soket kimlikleri
+  try {
+    stopGameLoop(room);
+    settleMatch(room, winnerId, reason, notified);
+    console.log(`[${room.id}] Maç bitti. Kazanan: ${winnerId} (${reason})`);
+  } catch (err) {
+    console.error(`[${room.id}] Maç sonu işlemi hatası (oda yine de kapatılacak):`, err);
+    notifyMatchEndFallback(room, winnerId, reason, notified);
+  } finally {
+    try {
+      destroyRoom(room);
+    } catch (err) {
+      console.error(`[${room.id}] destroyRoom hatası:`, err);
+      forceRemoveRoom(room);
+    }
+    // Biten maç yedekten hemen çıkar: sunucu hemen çökerse ödüller ikinci kez verilmesin.
+    try {
+      persistSnapshots();
+    } catch (err) {
+      console.error(`[${room.id}] oda yedeği güncellenemedi:`, err);
+    }
+  }
+}
+
+/** Ödül / rapor / MATCH_END. Her oyuncu kendi try/catch'indedir: birinin hatası diğerlerini etkilemez. */
+function settleMatch(room, winnerId, reason, notified) {
+  const g = room.game;
+  const longEnough = g && g.elapsedMs >= PROGRESSION.minMatchSeconds * 1000;
+  const ranked = room.mode === 'ranked';
+  if (ranked && g) {
+    try {
+      finalizePlacements(room, winnerId);
+    } catch (err) {
+      console.error(`[${room.id}] sıralama kesinleştirilemedi:`, err);
+    }
+  }
+  // Maç Raporu + MVP'ler: tüm oyuncular (insan + AI) için bir kez hesaplanır, her oyuncuya kendi özeti gider
+  let report = null;
+  if (g && reason !== 'abandoned') {
+    try {
+      report = makeMatchReport(room, winnerId, !!longEnough);
+    } catch (err) {
+      console.error(`[${room.id}] maç raporu üretilemedi:`, err);
+    }
+  }
+
+  // Her insan oyuncuya kişisel ödül (XP / rütbe / LP) + sunucu hesabına işlenir.
+  for (const p of room.players.values()) {
+    if (p.isAI) continue;
+    let acc = null;
+    let reward = { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null };
+    try {
+      acc = store.get(p.accountId);
+      if (acc && g && !p.left && !p.adopted && !p.rewarded && longEnough && reason !== 'abandoned') {
+        const won = winnerId !== null && winnerId === p.ownerId;
+        reward = { ...reward, ...grantMatchReward(room, p, acc, won, report ? mvpCategoriesOf(report, p.ownerId) : []) };
+      }
+      if (ranked && acc) {
+        // Ayrılmış oyuncunun sonucu ayrılırken işlenmiştir; diğerleri şimdi işlenir.
+        const res = settleRanked(room, p) || p.rankedResult || null;
+        if (res) reward.ranked = res;
+      }
+      if (acc) {
+        // Tek seferlik hediyeler (yeni seviye / lig / ilk zafer); idempotent
+        const gifts = store.syncMilestones(acc);
+        if (gifts.total > 0) reward.gifts = gifts;
+      }
+      // Günlük görev + başarım sayaçları: ayrılan / AI'ya devredilen / terk edilen maçta işlenmez
+      if (acc && g && !room.tutorial && !p.left && !p.adopted && !p.progressed && reason !== 'abandoned') {
+        p.progressed = true;
+        reward.progress = recordMatchProgress(room, p, acc, winnerId !== null && winnerId === p.ownerId);
+      }
+    } catch (err) {
+      console.error(`[${room.id}] oyuncu ödülü işlenemedi (diğer oyuncular etkilenmez):`, err);
+    }
+    try {
+      if (p.connected) {
+        io.to(p.id).emit(NET_EVENTS.MATCH_END, { winnerId, reason, reward, report: report ? reportFor(report, p.ownerId) : null });
+        notified.add(p.id);
+        if (acc) pushAccount(p.id, acc);
+      }
+    } catch (err) {
+      console.error(`[${room.id}] MATCH_END gönderilemedi:`, err);
+    }
+  }
+}
+
+/** settleMatch yarıda kalırsa: henüz maç sonu paketi almayan bağlı oyunculara sade bir bitiş yollar (istemci maçta takılı kalmasın). */
+function notifyMatchEndFallback(room, winnerId, reason, notified) {
+  for (const p of room.players.values()) {
+    if (p.isAI || !p.connected || notified.has(p.id)) continue;
+    try {
+      io.to(p.id).emit(NET_EVENTS.MATCH_END, {
+        winnerId, reason, report: null,
+        reward: { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null },
+      });
+      notified.add(p.id);
+    } catch (err) {
+      console.error(`[${room.id}] yedek MATCH_END gönderilemedi:`, err);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// RANKED: sıralama takibi + LP işleme
+// ---------------------------------------------------------------------
+/** Elenen oyunculara anlık sıra verir (sıra = elenmeden önce hayatta olanların sayısı). */
+function trackPlacements(room) {
+  const g = room.game;
+  if (!g) return;
+  let aliveCount = 0;
+  const fresh = [];
+  for (const p of room.players.values()) {
+    if (room.placements.has(p.ownerId)) continue;
+    if (g.troops.isAlive(p.ownerId)) aliveCount++;
+    else fresh.push(p);
+  }
+  if (fresh.length === 0) return;
+  const place = aliveCount + fresh.length;
+  for (const p of fresh) room.placements.set(p.ownerId, place);
+}
+
+/** Maç sonunda hayatta kalanlara sıra verir: kazanan 1., diğerleri toprak miktarına göre. */
+function finalizePlacements(room, winnerId) {
+  const g = room.game;
+  trackPlacements(room);
+  const alive = [...room.players.values()].filter((p) => !room.placements.has(p.ownerId));
+  alive.sort((a, b) => {
+    const wa = a.ownerId === winnerId ? 1 : 0;
+    const wb = b.ownerId === winnerId ? 1 : 0;
+    if (wa !== wb) return wb - wa;
+    return g.map.tileCount[b.ownerId] - g.map.tileCount[a.ownerId];
+  });
+  alive.forEach((p, i) => room.placements.set(p.ownerId, i + 1));
+}
+
+/**
+ * Ranked LP'yi bir kez işler.
+ *   - leaving=true ve oyuncu henüz elenmediyse: ayrılma cezası (ligine göre; taban -25 LP)
+ *   - aksi halde sıralamasına göre ve OYUNCUNUN LİGİNE göre (config.js rankedLpDelta / rankedLeagueRates)
+ * @returns {{placement:number|null, delta:number, lp:number, lpBefore:number, left:boolean}|null}
+ */
+function settleRanked(room, player, { leaving = false } = {}) {
+  if (room.mode !== 'ranked' || player.isAI || player.rankedSettled) return null;
+  const acc = store.get(player.accountId);
+  if (!acc) return null;
+  const placement = room.placements.get(player.ownerId) ?? null;
+  let want;
+  if (placement === null) {
+    if (!leaving) return null; // sıra henüz belli değil
+    want = rankedLeavePenalty(acc.lp || 0);
+  } else {
+    want = rankedLpDelta(placement, LOBBY.maxPlayers, acc.lp || 0);
+  }
+  player.rankedSettled = true;
+  const r = store.applyLp(acc, want, { won: placement === 1 });
+  const res = { placement, delta: r.delta, lp: r.after, lpBefore: r.before, left: placement === null };
+  player.rankedResult = res;
+  return res;
+}
+
+/**
+ * Odayı bellekten tamamen siler. Her adım ayrı korunur: bir adım hata verse bile oda `rooms` tablosundan ve
+ * oyuncuların hesap kilitlerinden (`accountRoom`) HER KOŞULDA kalkar.
+ */
+function destroyRoom(room) {
+  const guarded = (what, fn) => {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`[${room.id}] destroyRoom: ${what} hatası:`, err);
+    }
+  };
+  guarded('lobi sayacı', () => stopLobbyCountdown(room));
+  guarded('oyun döngüsü', () => stopGameLoop(room));
+
+  // Oyuncuların "odadayım" işaretini temizle ki yeniden lobiye girebilsinler
+  for (const p of room.players.values()) {
+    if (p.isAI) continue;
+    guarded('bekleme zamanlayıcısı', () => { if (p.graceTimer) { clearTimeout(p.graceTimer); p.graceTimer = null; } });
+    guarded('hesap kilidi', () => { if (accountRoom.get(p.accountId) === room.id) accountRoom.delete(p.accountId); });
+    guarded('soket', () => {
+      const sock = io.sockets.sockets.get(p.id);
+      if (sock && sock.data.roomId === room.id) sock.data.roomId = null;
+    });
+  }
+  guarded('soket odası', () => io.in(room.id).socketsLeave(room.id));
+  room.game = null;
+  rooms.delete(room.id);
+}
+
+/** destroyRoom bile hata verirse son çare: odayı ve oyuncu kilitlerini düz biçimde kaldır. */
+function forceRemoveRoom(room) {
+  try {
+    for (const [accId, roomId] of [...accountRoom]) if (roomId === room.id) accountRoom.delete(accId);
+  } catch (err) {
+    console.error(`[${room.id}] hesap kilitleri temizlenemedi:`, err);
+  }
+  room.game = null;
+  rooms.delete(room.id);
+}
+
+/**
+ * Güvenlik süpürmesi: yarım kalmış (zombi) odaları ve sahipsiz hesap kilitlerini temizler. Dakikada bir çalışır.
+ *   - state 'ended' (bitiş yarıda kaldı), 'playing' ama oyun nesnesi yok, lobide insan yok
+ *   - bir odaya işaret eden ama oda artık olmayan accountRoom kayıtları (oyuncu "zaten bir maçta" kalmasın)
+ * @returns {number} temizlenen oda + kilit sayısı
+ */
+function sweepRooms() {
+  let removed = 0;
+  for (const room of [...rooms.values()]) {
+    const zombie =
+      room.state === 'ended' ||
+      (room.state === 'playing' && !room.game) ||
+      (room.state === 'lobby' && humanCount(room) === 0);
+    if (!zombie) continue;
+    console.warn(`[${room.id}] zombi oda temizleniyor (durum: ${room.state}).`);
+    try {
+      destroyRoom(room);
+    } catch (err) {
+      console.error(`[${room.id}] zombi oda temizlenemedi:`, err);
+      forceRemoveRoom(room);
+    }
+    removed++;
+  }
+  for (const [accId, roomId] of [...accountRoom]) {
+    if (!rooms.has(roomId)) {
+      accountRoom.delete(accId);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+// ---------------------------------------------------------------------
+// ODAYA GİRİŞ / ÇIKIŞ
+// ---------------------------------------------------------------------
+/**
+ * Aynı hesabın BAŞKA bir oturumunu (ölü soket, hayalet lobi / maç, kopmuş ama bekleme süresindeki oyuncu)
+ * kapatır: oyuncu bilerek ayrılmış sayılır (maçta AI devralır, lobide yer boşalır, kilit kalkar).
+ * Kural: yeni giriş eskisini devralır; hesap hiçbir zaman bir hata yüzünden kilitli kalmaz.
+ * @returns {boolean} kilit artık yok mu (giriş sürebilir)
+ */
+function evictAccount(accountId, socket) {
+  const roomId = accountRoom.get(accountId);
+  if (!roomId) return true;
+  const room = rooms.get(roomId);
+  if (!room) { accountRoom.delete(accountId); return true; }
+
+  let player = null;
+  for (const p of room.players.values()) if (!p.isAI && p.accountId === accountId) { player = p; break; }
+  if (!player) { accountRoom.delete(accountId); return true; }
+  if (player.id === socket.id) return false; // bu oturumun kendisi: devralınacak "başka" oturum yok
+
+  console.log(`[${room.id}] ${player.name}: hesap yeni bir oturumdan girdi, eski oturum kapatılıyor.`);
+  try {
+    const old = io.sockets.sockets.get(player.id);
+    if (old) {
+      old.data.roomId = null;
+      if (typeof old.leave === 'function') old.leave(room.id);
+      old.emit(NET_EVENTS.SESSION_REJECTED, { reason: 'taken_over' });
+    }
+    // Eski soketi taklit eden nesne: leaveRoom oyuncuyu kendi soket kimliğiyle bulur
+    const ghost = { id: player.id, data: { roomId: room.id }, leave() {}, emit() {} };
+    leaveRoom(ghost, { explicit: true });
+  } catch (err) {
+    console.error(`[${room.id}] eski oturum kapatılamadı:`, err);
+  }
+  // Ne olursa olsun kilit kalkar (leaveRoom hata verse bile)
+  if (accountRoom.get(accountId) === room.id) {
+    try { if (!player.adopted) adoptPlayer(room, player); } catch (e) { console.error('[evict] devir hatası:', e); }
+    if (accountRoom.get(accountId) === room.id) accountRoom.delete(accountId);
+  }
+  return !accountRoom.has(accountId);
+}
+
+function joinLobby(socket, rawPayload) {
+  if (socket.data.roomId) return; // Zaten bir odada
+  // Dışarıdan gelen veri: null / sayı / dizi gelirse sunucu çökmesin
+  const payload = rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload) ? rawPayload : {};
+
+  const acc = store.get(socket.data.accountId);
+  if (!acc) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Hesap doğrulanamadı, tekrar deneyin.' });
+    return;
+  }
+  if (accountRoom.has(acc.id) && !evictAccount(acc.id, socket)) {
+    // Eski oturum devralınamadı (oda bu sırada kapanıyor / hata): kısa süre sonra yeniden dene
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Önceki maçın kapanıyor, birkaç saniye bekleyip tekrar dene.' });
+    return;
+  }
+
+  const mode = payload && payload.mode === 'ranked' ? 'ranked' : 'casual';
+  if (mode === 'ranked' && !rankedAccess(acc)) { // kalıcı bayrak: bir kez açılan Ranked XP düşse de kapanmaz
+    socket.emit(NET_EVENTS.LOBBY_ERROR, {
+      code: 'ranked_locked',
+      message: `Ranked Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${getLevelFromXP(acc.xp)}).`,
+    });
+    return;
+  }
+
+  // İlk normal maç: eğitim tamamlanmadıysa tek insanlı, botlara karşı özel oda (Revizyon 28)
+  const tutorialRoom = TUTORIAL_ENABLED && mode === 'casual' && store.tutorialDue(acc);
+  let room = tutorialRoom ? null : findOpenLobby(mode);
+  if (!room) room = createRoom(mode, { tutorial: tutorialRoom });
+
+  const slot = freeSlot(room);
+  if (slot === -1) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Lobi dolu, tekrar deneyin.' });
+    return;
+  }
+
+  /** @type {Player} */
+  const player = {
+    id: socket.id,
+    ownerId: ownerIdForSlot(slot),
+    name: typeof acc.name === 'string' && acc.name ? acc.name : sanitizeName(payload.name), // Revizyon 35: kayıtlı ad sunucudan gelir
+    isAI: false,
+    connected: true,
+    slot,
+    color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
+    rankIndex: getRankFromXP(acc.xp).rankIndex, // sunucu hesabından (istemci beyanı DEĞİL)
+    flag: acc.equippedFlag,
+    cos: compactEquipped(acc.equippedCosmetics), // amblem / çerçeve / sınır / iz (herkes görür)
+    lp: acc.lp || 0,
+    rankedSettled: false,
+    rankedResult: null,
+    accountId: acc.id,
+    sessionId: randomUUID(),   // yeniden bağlanma anahtarı (= resumeToken)
+    graceTimer: null,
+    adopted: false,            // AI devraldı mı?
+    left: false,               // bilerek ayrıldı mı? (geri dönüş yok)
+  };
+
+  room.players.set(socket.id, player);
+  if (room.tutorial) store.beginTutorial(acc);
+  recordName(store, acc, player.name); // liderlik tablosunda görünen ad (sunucunun temizlediği ad)
+  accountRoom.set(acc.id, room.id);
+  socket.join(room.id);
+  socket.data.roomId = room.id;
+
+  socket.emit(NET_EVENTS.LOBBY_JOINED, {
+    you: serializePlayer(player),
+    resumeToken: player.sessionId,
+    sessionId: player.sessionId,
+    ...serializeRoom(room),
+  });
+  broadcastLobby(room);
+
+  console.log(`[${room.id}] ${player.name} lobiye katıldı (${humanCount(room)} insan).`);
+
+  // İlk oyuncu girince 20 sn sayaç başlar.
+  startLobbyCountdown(room);
+
+  // Tüm slotlar insanlarla dolduysa beklemeden başlat.
+  if (!room.tutorial && room.players.size >= LOBBY.maxPlayers) {
+    startMatch(room);
+  }
+}
+
+/** İnsan oyuncunun tüm bağlı/bekleyen insan sayısı (bağlantısı kopup süresi dolmamışlar dahil). */
+function humansRemaining(room) {
+  for (const p of room.players.values()) {
+    if (p.isAI || p.left || p.adopted) continue;
+    if (p.connected || p.graceTimer) return true;
+  }
+  return false;
+}
+
+/** Oyuncunun toprağını Aktif AI Komutan devralır. */
+function adoptPlayer(room, player) {
+  if (player.graceTimer) { clearTimeout(player.graceTimer); player.graceTimer = null; }
+  if (player.adopted) return;
+  player.adopted = true;
+  // Hesap kilidi AI devrinden ÖNCE kalkar: devir hata verse bile oyuncu yeni maça girebilir
+  if (accountRoom.get(player.accountId) === room.id) accountRoom.delete(player.accountId);
+  if (room.game) room.game.ai.adoptOwner(player.ownerId);
+}
+
+/** Bağlantı koptu: sunucu oyuncuyu SİLMEZ; süre dolunca AI devralır. */
+function startGrace(room, player, graceMs = SERVER_CONFIG.reconnectGraceMs) {
+  if (player.graceTimer) clearTimeout(player.graceTimer);
+  player.graceTimer = setTimeout(() => {
+    player.graceTimer = null;
+    try {
+      if (room.state !== 'playing' || player.connected) return;
+      console.log(`[${room.id}] ${player.name} süre içinde dönmedi, AI devraldı.`);
+      settleRanked(room, player, { leaving: true }); // ranked: terk cezası
+      adoptPlayer(room, player);
+      broadcastLobby(room);
+      if (!humansRemaining(room)) endMatch(room, null, 'abandoned');
+    } catch (err) {
+      console.error(`[${room.id}] bekleme süresi dolumu işlenemedi:`, err);
+      // Yedek yol: oyuncu yine de devredilmiş sayılır, odada insan kalmadıysa oda kapanır (süreç düşmez)
+      try {
+        adoptPlayer(room, player);
+      } catch (e) {
+        console.error(`[${room.id}] yedek devir hatası:`, e);
+      }
+      try {
+        if (room.state === 'playing' && !humansRemaining(room)) endMatch(room, null, 'abandoned');
+      } catch (e) {
+        console.error(`[${room.id}] yedek oda kapatma hatası:`, e);
+      }
+    }
+  }, graceMs);
+}
+
+/**
+ * @param {object} socket
+ * @param {{explicit?:boolean}} [opts] explicit: oyuncu bilerek ayrıldı (lobby:leave);
+ *   false: bağlantı koptu (yeniden bağlanma süresi tanınır).
+ */
+function leaveRoom(socket, { explicit = false } = {}) {
+  const roomId = socket.data.roomId;
+  if (!roomId) return;
+
+  const room = rooms.get(roomId);
+  socket.leave(roomId);
+  socket.data.roomId = null;
+  if (!room) return;
+
+  const player = room.players.get(socket.id);
+
+  if (room.state === 'lobby') {
+    if (player && accountRoom.get(player.accountId) === room.id) accountRoom.delete(player.accountId);
+    room.players.delete(socket.id);
+
+    if (humanCount(room) === 0) {
+      destroyRoom(room); // Lobide kimse kalmadı
+    } else {
+      broadcastLobby(room);
+    }
+  } else if (room.state === 'playing') {
+    if (player) {
+      player.connected = false;
+      if (room.game) room.game.router.removeViewer(socket.id);
+      if (explicit) {
+        const accLeft = store.get(player.accountId);
+        // Zaten ELENMİŞ oyuncu maçtan çıkarsa cezasızdır ve ödülü (XP / Jeton) yine işlenir.
+        const eliminated = room.game && !room.game.troops.isAlive(player.ownerId);
+        let rewarded = false;
+        if (eliminated && accLeft && !player.rewarded && room.game.elapsedMs >= PROGRESSION.minMatchSeconds * 1000) {
+          if (player.eliminatedAtMs == null) player.eliminatedAtMs = room.game.elapsedMs;
+          grantMatchReward(room, player, accLeft, false);
+          store.syncMilestones(accLeft);
+          rewarded = true;
+        }
+        player.left = true;       // bilerek çıktı: geri dönüş yok
+        const lpRes = settleRanked(room, player, { leaving: true }); // ranked: elenmediyse ceza
+        adoptPlayer(room, player);
+        if (accLeft && (lpRes || rewarded)) pushAccount(socket, accLeft);
+      } else {
+        startGrace(room, player); // 30 sn bekle, sonra AI devralır
+      }
+    }
+    broadcastLobby(room);
+
+    if (!humansRemaining(room)) endMatch(room, null, 'abandoned');
+  } else if (room.state === 'ended') {
+    destroyRoom(room); // bitişi yarım kalmış oda: oyuncu çıkarken temizle
+  }
+}
+
+/** session:resume — yeni socket ile aynı sessionId'ye dön. */
+function resumeSession(socket, payload = {}) {
+  const reject = (reason) => socket.emit(NET_EVENTS.SESSION_REJECTED, { reason });
+  const token = payload && (payload.resumeToken || payload.sessionId);
+  const room = payload && typeof payload.roomId === 'string' ? rooms.get(payload.roomId) : null;
+  if (!room || room.state !== 'playing' || !room.game || typeof token !== 'string') return reject('no_session');
+
+  let player = null;
+  for (const p of room.players.values()) if (!p.isAI && p.sessionId === token) { player = p; break; }
+  if (!player || player.left) return reject('no_session');
+  if (socket.data.accountId !== player.accountId) return reject('account_mismatch');
+  if (socket.data.roomId && socket.data.roomId !== room.id) return reject('busy');
+  if (player.adopted) {
+    const other = accountRoom.get(player.accountId);
+    if (other && other !== room.id) return reject('in_other_room');
+  }
+
+  // Eski bağlantı hâlâ "canlı" görünüyorsa (mobil ağ değişimi) onu devral.
+  const oldId = player.id;
+  if (oldId !== socket.id) {
+    const old = io.sockets.sockets.get(oldId);
+    if (old) {
+      old.data.roomId = null;
+      if (typeof old.disconnect === 'function') old.disconnect(true);
+    }
+    room.players.delete(oldId);
+    player.id = socket.id;
+    room.players.set(socket.id, player);
+  }
+
+  if (player.graceTimer) { clearTimeout(player.graceTimer); player.graceTimer = null; }
+  if (player.adopted) {
+    room.game.ai.releaseOwner(player.ownerId); // kontrol insana geri döner
+    player.adopted = false;
+  }
+  player.connected = true;
+  accountRoom.set(player.accountId, room.id);
+  socket.join(room.id);
+  socket.data.roomId = room.id;
+
+  const g = room.game;
+  g.router.removeViewer(oldId);
+
+  socket.emit(NET_EVENTS.SESSION_RESUMED, {
+    ...serializeRoom(room),
+    you: serializePlayer(player),
+    resumeToken: player.sessionId,
+    winConquestPercent: GAME_RULES.winConquestPercent,
+    startedAt: room.startedAt,
+    suddenDeath: g.suddenDeath,
+  });
+  sendSnapshot(socket, room);                  // tam harita: kaçırılanlar telafi edilir
+  g.router.addViewer(socket.id, player.ownerId);
+  if (g.suddenDeath) {
+    socket.emit(NET_EVENTS.MATCH_SUDDEN_DEATH, {
+      goldMultiplier: GAME_RULES.suddenDeath.goldMultiplier,
+      soldierMultiplier: GAME_RULES.suddenDeath.soldierMultiplier,
+      permanent: GAME_RULES.suddenDeath.permanent,
+    });
+  }
+  broadcastStats(room);
+  broadcastLobby(room);
+  const acc = store.get(player.accountId);
+  if (acc) pushAccount(socket, acc);
+  console.log(`[${room.id}] ${player.name} maça geri döndü.`);
+}
+
+// ---------------------------------------------------------------------
+// HESAP / CÜZDAN İŞLEYİCİLERİ (istemci beyanına güvenilmez)
+// ---------------------------------------------------------------------
+const noop = () => {};
+
+function handleAccountHello(socket, p) {
+  let acc = null;
+  let secret = null;
+  const ip = socket.data.ip || null;
+  if (p && typeof p.accountId === 'string') {
+    if (ipGuard.isAuthBlocked(ip)) {
+      socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'rate_limited' });
+      return;
+    }
+    acc = store.authenticate(p.accountId, p.secret);
+    if (!acc) {
+      if (ipGuard.recordAuthFail(ip)) console.warn('[güvenlik] çok sayıda yanlış kimlik doğrulama: IP geçici engellendi.');
+      socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'bad_credentials' });
+      return;
+    }
+  } else {
+    // Hesap üretme seli (DoS): bir bağlantı en fazla 3, bir IP 24 saatte en fazla 5 yeni hesap açabilir
+    socket.data.created = (socket.data.created || 0) + 1;
+    if (socket.data.created > 3) {
+      socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'rate_limited' });
+      return;
+    }
+    if (!ipGuard.canCreate(ip).ok) {
+      console.warn('[güvenlik] IP hesap sınırı doldu: yeni hesap reddedildi.');
+      socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'ip_limited' });
+      return;
+    }
+    const created = store.create();
+    ipGuard.recordCreate(ip);
+    acc = created.account;
+    secret = created.secret; // SADECE ilk kez döner
+  }
+  socket.data.accountId = acc.id;
+  socket.emit(NET_EVENTS.ACCOUNT_STATE, {
+    ok: true,
+    accountId: acc.id,
+    ...(secret ? { secret } : {}),
+    wallet: store.wallet(acc),
+  });
+}
+
+/** Hesap şu an gerçek bir odada (lobi / maç) mı? Böyleyken bağlama / birleştirme yapılmaz. */
+function accountBusy(accountId) {
+  const roomId = accountRoom.get(accountId);
+  return !!(roomId && rooms.get(roomId));
+}
+
+/**
+ * account:link { provider, subject, label? } (ack)
+ * Misafir hesabı Google/Apple kimliğine bağlar (veri aynen kalır) ya da kimlik zaten bir hesaptaysa o hesaba geçer / birleştirir.
+ * NOT: sağlayıcı kimliği henüz sunucuda DOĞRULANMIYOR (test sağlayıcısı); bu yüzden üretimde ALLOW_UNVERIFIED_AUTH_BONUS=1 olmadan kapalı.
+ */
+function handleAccountLink(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const ip = socket.data.ip || null;
+  if (!p || typeof p !== 'object') return done({ ok: false, reason: 'invalid_payload' });
+  if (ipGuard.isAuthBlocked(ip)) return done({ ok: false, reason: 'rate_limited' });
+  const cur = store.get(socket.data.accountId);
+  if (cur && accountBusy(cur.id)) return done({ ok: false, reason: 'in_match' });
+  const owner = store.ownerOf(p.provider, p.subject);
+  if (owner && (!cur || owner.id !== cur.id) && accountBusy(owner.id)) return done({ ok: false, reason: 'account_busy' });
+  const res = store.linkAccount(cur, p.provider, p.subject, p.label, { canCreate: () => ipGuard.canCreate(ip).ok });
+  if (!res.ok) return done({ ok: false, reason: res.reason });
+  if (res.mode === 'created') ipGuard.recordCreate(ip);
+  const acc = res.account;
+  socket.data.accountId = acc.id;
+  if (res.mode === 'merged') leaderboard.builtAt = -Infinity; // silinen misafir kaydı listeden hemen düşsün
+  console.log(`[hesap] bağlama: ${res.mode}`);
+  done({
+    ok: true,
+    mode: res.mode,
+    accountId: acc.id,
+    ...(res.secret ? { secret: res.secret } : {}),
+    ...(res.moved ? { moved: res.moved } : {}),
+    wallet: store.wallet(acc),
+  });
+  pushAccount(socket, acc);
+  return undefined;
+}
+
+/** account:logout (ack): soketin hesap bağını çözer (maçtaysa oyuncu ayrılmış sayılır). Hesap SİLİNMEZ. */
+function handleAccountLogout(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const id = socket.data.accountId;
+  if (id) {
+    if (socket.data.roomId) leaveRoom(socket, { explicit: true });
+    else evictAccount(id, socket);
+  }
+  socket.data.accountId = null;
+  done({ ok: true });
+}
+
+/**
+ * account:delete { accountId?, secret } (ack): hesabı KALICI siler. Hesap, gizli anahtarıyla yeniden doğrulanır
+ * (accountId verilmezse soketin hesabı; yanlış anahtar IP hata sayacına yazılır). Soket henüz 'hello' yapmamış olsa da
+ * kimlik bilgisiyle silinebilir. Maçtaysa önce ayrılır; hesabın tüm soketlerinin bağı çözülür; liderlik önbelleği yenilenir.
+ */
+function handleAccountDelete(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const ip = socket.data.ip || null;
+  const given = p && typeof p === 'object' ? p : {};
+  const id = typeof given.accountId === 'string' ? given.accountId : socket.data.accountId;
+  if (!store.get(id)) return done({ ok: false, reason: 'no_account' });
+  if (ipGuard.isAuthBlocked(ip)) return done({ ok: false, reason: 'rate_limited' });
+  if (typeof given.secret !== 'string' || !store.authenticate(id, given.secret)) {
+    ipGuard.recordAuthFail(ip);
+    return done({ ok: false, reason: 'bad_credentials' });
+  }
+  if (socket.data.roomId && socket.data.accountId === id) leaveRoom(socket, { explicit: true });
+  evictAccount(id, socket);
+  const res = store.deleteAccount(id);
+  if (!res.ok) return done({ ok: false, reason: res.reason });
+  for (const s of io.sockets.sockets.values()) {
+    if (!s.data || s.data.accountId !== id) continue;
+    s.data.accountId = null;
+    if (s !== socket) s.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'bad_credentials' });
+  }
+  socket.data.accountId = socket.data.accountId === id ? null : socket.data.accountId;
+  leaderboard.builtAt = -Infinity;
+  console.log('[hesap] hesap kalıcı silindi.');
+  done({ ok: true, backupClean: res.backupClean });
+  return undefined;
+}
+
+function withAccount(socket, ack, fn) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const acc = store.get(socket.data.accountId);
+  if (!acc) return done({ ok: false, reason: 'no_account' });
+  const res = fn(acc) || { ok: true };
+  done({ ...res, wallet: store.wallet(acc) });
+  if (res.ok) pushAccount(socket, acc);
+}
+
+/** leaderboard:get { category:'lp'|'xp' } -> En İyi 100 + kendi sıran (30 sn önbellek, hız sınırlı). */
+function handleLeaderboard(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const category = p && typeof p === 'object' ? p.category : undefined;
+  const acc = store.get(socket.data.accountId);
+  done(leaderboard.view(category, acc));
+}
+
+function handleAccountClaim(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.claim(acc, p, { allowTestPurchases: ALLOW_TEST_PURCHASES }));
+}
+/** account:rename { name } -> ad doğrulanır, ilk değişiklik ücretsiz, sonrası Jeton; liderlik tablosundaki ad da güncellenir. */
+function handleRename(socket, p, ack) {
+  withAccount(socket, ack, (acc) => {
+    const res = store.setName(acc, p && p.name);
+    if (res.ok) recordName(store, acc, res.name);
+    return res;
+  });
+}
+function handleBuyFlag(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.buyFlag(acc, p && p.flagId));
+}
+function handleBuyCosmetic(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.buyCosmetic(acc, p && p.id));
+}
+function handleBuyCosmeticSet(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.buyCosmeticSet(acc, p && p.setId));
+}
+function handleBuyEmote(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.buyEmote(acc, p && p.id));
+}
+function handleBuySeasonPass(socket, p, ack) {
+  // Yalnızca bilet SEVİYESİ okunur ('elit' | 'command'); fiyatı ve sezonu sunucu belirler
+  const level = p && p.level === 'command' ? 'command' : 'elit';
+  withAccount(socket, ack, (acc) => store.buySeasonPass(acc, level));
+}
+function handleBuyTierSkip(socket, p, ack) {
+  // Yalnızca kademe SAYISI okunur; fiyatı sunucu belirler
+  withAccount(socket, ack, (acc) => store.buyTierSkip(acc, p && Number.isInteger(p.count) ? p.count : 0));
+}
+function handleBuyArchive(socket, p, ack) {
+  // Yalnızca ürün KİMLİĞİ okunur; arşivde olup olmadığını ve fiyatı sunucu belirler
+  withAccount(socket, ack, (acc) => store.buyArchive(acc, p && typeof p.id === 'string' ? p.id.slice(0, 60) : ''));
+}
+function handleEquipCosmetic(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.equipCosmetic(acc, p && p.type, p && p.id !== undefined ? p.id : null));
+}
+function handleEquipFlag(socket, p, ack) {
+  withAccount(socket, ack, (acc) => store.equipFlag(acc, p && p.flagId !== undefined ? p.flagId : null));
+}
+
+// ---------------------------------------------------------------------
+// EYLEM İŞLEYİCİLERİ (istemci SADECE istek yollar; sunucu doğrular)
+// ---------------------------------------------------------------------
+const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+
+function reply(socket, action, result, extra = {}) {
+  socket.emit(NET_EVENTS.ACTION_RESULT, { action, ok: !!result.ok, reason: result.reason, ...extra });
+}
+
+/** Oyuncunun maçta, canlı ve hız sınırı içinde olduğunu doğrular. */
+function actionContext(socket, action) {
+  const room = rooms.get(socket.data.roomId);
+  if (!room || room.state !== 'playing' || !room.game) {
+    reply(socket, action, { ok: false, reason: 'not_in_match' });
+    return null;
+  }
+  const player = room.players.get(socket.id);
+  if (!player || !player.connected) {
+    reply(socket, action, { ok: false, reason: 'not_in_match' });
+    return null;
+  }
+  const g = room.game;
+  if (!g.troops.isAlive(player.ownerId)) {
+    reply(socket, action, { ok: false, reason: 'attacker_dead' });
+    return null;
+  }
+  const now = Date.now();
+  if (!socket.data.rate || now - socket.data.rate.start >= 1000) {
+    socket.data.rate = { start: now, n: 0 };
+  }
+  if (++socket.data.rate.n > GAME.maxActionsPerSecond) {
+    reply(socket, action, { ok: false, reason: 'rate_limited' });
+    return null;
+  }
+  return { room, g, player, owner: player.ownerId };
+}
+
+/**
+ * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. Dört adım da görülünce hesap bayrağı
+ * hasCompletedTutorial kapanır. Eğitim HİÇBİR ödül (Jeton vb.) vermez.
+ */
+function tutorialNote(ctx, kind) {
+  const { room, player } = ctx;
+  const t = room.tutorial;
+  if (!t || !kind || !player || !t.note(kind)) return;
+  io.to(player.id).emit(NET_EVENTS.TUTORIAL_PROGRESS, { done: t.view() });
+  if (!t.completionDue) return;
+  t.finished = true;
+  const acc = store.get(player.accountId);
+  if (!acc) return;
+  const res = store.completeTutorial(acc);
+  if (res.ok) {
+    io.to(player.id).emit(NET_EVENTS.TUTORIAL_COMPLETE, { wallet: store.wallet(acc) });
+    pushAccount(player.id, acc);
+  }
+}
+
+/** tutorial:skip (ack): eğitimi geç. Bayrak true olur; sürmekte olan eğitim odasında takip kapanır. */
+function handleTutorialSkip(socket, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const acc = store.get(socket.data.accountId);
+  if (!acc) return done({ ok: false, reason: 'no_account' });
+  const room = rooms.get(socket.data.roomId);
+  if (room && room.tutorial) room.tutorial.skipped = true;
+  const res = store.skipTutorial(acc);
+  done({ ...res, wallet: store.wallet(acc) });
+  if (res.ok) pushAccount(socket, acc);
+}
+
+function handleAttack(socket, p) {
+  const ctx = actionContext(socket, 'attack');
+  if (!ctx) return;
+  if (!p || !isInt(p.target, 0, OWNER_ARRAY_SIZE - 1) || !isValidAttackPercent(p.percent)) {
+    return reply(socket, 'attack', { ok: false, reason: 'invalid_payload' });
+  }
+  // tile: cephenin ilerleyeceği hedef karo (isteğe bağlı; geçersizse yön yok sayılır)
+  const tile = isInt(p.tile, 0, ctx.g.map.size - 1) ? p.tile : -1;
+  const res = ctx.g.combat.launchAttack(ctx.owner, p.target, p.percent, tile);
+  if (res.ok) {
+    ctx.g.ledger.note(ctx.owner, 'attack');
+    tutorialNote(ctx, stepForAttack(p.target, OWNER.NONE));
+  }
+  reply(socket, 'attack', res, { attackId: res.attackId ?? null });
+}
+
+function handleNaval(socket, p) {
+  const ctx = actionContext(socket, 'naval');
+  if (!ctx) return;
+  const size = ctx.g.map.size;
+  if (!p || !isInt(p.portTile, 0, size - 1) || !isInt(p.destTile, 0, size - 1) ||
+      !isValidAttackPercent(p.percent)) {
+    return reply(socket, 'naval', { ok: false, reason: 'invalid_payload' });
+  }
+  const map = ctx.g.map;
+  if (map.owner[p.portTile] !== ctx.owner || map.building[p.portTile] !== BUILDING_CODE.PORT) {
+    return reply(socket, 'naval', { ok: false, reason: 'no_port' });
+  }
+  const res = ctx.g.combat.launchNavalInvasion(ctx.owner, p.portTile, p.destTile, p.percent);
+  if (res.ok) ctx.g.ledger.note(ctx.owner, 'naval');
+  reply(socket, 'naval', res);
+}
+
+/** Liman'a savaş gemisi (gümrük) konuşlandır: altın düşer, en çok sahip başına 2 / liman başına 1. */
+function handleWarship(socket, p) {
+  const ctx = actionContext(socket, 'warship');
+  if (!ctx) return;
+  if (!p || !isInt(p.portTile, 0, ctx.g.map.size - 1)) return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
+  const res = ctx.g.trade.commissionWarship(ctx.owner, p.portTile);
+  if (res.ok) ctx.g.ledger.note(ctx.owner, 'warship');
+  reply(socket, 'warship', res, res.ok ? { gold: Math.floor(ctx.g.economy.getGold(ctx.owner)), cost: res.cost } : {});
+}
+
+function handleBuild(socket, p) {
+  const ctx = actionContext(socket, 'build');
+  if (!ctx) return;
+  const { g, owner } = ctx;
+  if (!p || !isInt(p.tile, 0, g.map.size - 1) || typeof p.building !== 'string') {
+    return reply(socket, 'build', { ok: false, reason: 'invalid_payload' });
+  }
+  const def = Object.prototype.hasOwnProperty.call(BUILDINGS, p.building) ? BUILDINGS[p.building] : null;
+  if (!def) return reply(socket, 'build', { ok: false, reason: 'unknown_building' });
+
+  // p.tile = tıklanan / bırakılan (merkez) karo; tüm kaplama alanı (2x2, 3x3, 5x5) doğrulanır:
+  // kara, sahiplik, doluluk, harabe (krater), kıyı (Liman)
+  // İNŞA (Revizyon 29): doğrulama + fiyat merdiveni (iskeleler dahil) + altın + iskele yerleşimi tek yerde (Economy.startBuild).
+  // Bina anında bitmez: süre dolana kadar iskele (savunmasız, getirisiz); en çok 3 eşzamanlı inşa.
+  const res = g.economy.startBuild(owner, p.building, p.tile);
+  if (!res.ok) return reply(socket, 'build', res, res.cost !== undefined ? { cost: res.cost } : {});
+  // Sonraki tick'te world:delta ile gider (kök karo + kod | yığın | iskele sayısı); süre olayı build:start ile gider.
+  g.ledger.note(owner, 'build');
+  // Eğitim adımı: bina TAMAMEN bitince (build:done, aşağıda sunucu tick'inde) sayılır; iskele sayılmaz.
+  // Anında biten inşa (VANTAGE_BUILD_SCALE=0, yalnızca test) için hemen sayılır.
+  if (res.instant) tutorialNote(ctx, stepForBuild(p.building));
+  reply(socket, 'build', { ok: true }, {
+    gold: Math.floor(g.economy.getGold(owner)), root: res.root, cost: res.cost, stacked: !!res.stacked, count: res.count,
+    constructionId: res.id ?? null, endAt: res.endAt, durationMs: res.durationMs,
+  });
+}
+
+/** İNŞAYI İPTAL ET: iskele kalkar, altının %50'si iade edilir (sahiplik sunucuda doğrulanır). */
+function handleCancelBuild(socket, p) {
+  const ctx = actionContext(socket, 'cancelBuild');
+  if (!ctx) return;
+  const { g, owner } = ctx;
+  if (!p || !isInt(p.id, 1, 0x7fffffff)) return reply(socket, 'cancelBuild', { ok: false, reason: 'invalid_payload' });
+  const res = g.economy.cancelBuild(owner, p.id);
+  if (!res.ok) return reply(socket, 'cancelBuild', res);
+  g.ledger.note(owner, 'demolish'); // eylem sayılır (AFK koruması); "inşa" sayacına eklenmez
+  reply(socket, 'cancelBuild', { ok: true }, {
+    root: res.root, building: res.building, refund: res.refund, gold: Math.floor(g.economy.getGold(owner)),
+  });
+}
+
+/** "YIK": kendi yığınından BİR bina kaldırır (Revizyon 27). Sahiplik sunucuda doğrulanır; iade yoktur. */
+function handleDemolish(socket, p) {
+  const ctx = actionContext(socket, 'demolish');
+  if (!ctx) return;
+  const { g, owner } = ctx;
+  if (!p || !isInt(p.tile, 0, g.map.size - 1)) {
+    return reply(socket, 'demolish', { ok: false, reason: 'invalid_payload' });
+  }
+  const res = g.economy.demolish(owner, p.tile);
+  if (!res.ok) return reply(socket, 'demolish', res);
+  g.ledger.note(owner, 'demolish'); // eylem sayılır (AFK koruması); "inşa" sayacına eklenmez
+  reply(socket, 'demolish', { ok: true }, {
+    root: res.root, remaining: res.remaining, building: res.id,
+    gold: Math.floor(g.economy.getGold(owner)),
+  });
+}
+
+/**
+ * action:emote { id } -> Askeri İşaret. Sunucu: kimlik + sahiplik + 8 sn bekleme (oyun zamanı).
+ * Alıcılar: gönderen + sınır komşuları + gönderenin toprağını kamerasında görenler (server/eventFilter.js).
+ * İşaret bir "eylem" SAYILMAZ (ledger.note yok): AFK koruması işaretle atlatılamaz.
+ */
+function handleEmote(socket, p) {
+  const ctx = actionContext(socket, 'emote');
+  if (!ctx) return;
+  const { room, g, owner, player } = ctx;
+  const acc = store.get(player.accountId);
+  const res = g.emotes.tryUse(owner, p && p.id, acc ? acc.ownedEmotes : [], g.combat.time);
+  if (!res.ok) return reply(socket, 'emote', res, res.leftMs !== undefined ? { leftMs: res.leftMs } : {});
+  const humans = [];
+  for (const q of room.players.values()) if (!q.isAI && q.connected) humans.push(q);
+  const targets = g.emotes.recipients(g.map, owner, humans.map((q) => q.ownerId));
+  for (const q of humans) {
+    if (targets.includes(q.ownerId)) io.to(q.id).emit(NET_EVENTS.EMOTE_SHOW, { from: owner, id: res.id });
+  }
+  reply(socket, 'emote', { ok: true }, { id: res.id, cooldownMs: EMOTE_COOLDOWN_MS });
+}
+
+/** view:report { x0,y0,x1,y1 } -> bu oyuncunun kamera kutusu (sadece insan oyuncu; sunucu doğrular + kırpar). */
+function handleViewReport(socket, p) {
+  const room = rooms.get(socket.data.roomId);
+  if (!room || room.state !== 'playing' || !room.game) return;
+  const player = room.players.get(socket.id);
+  if (!player || player.isAI) return;
+  room.game.emotes.setView(player.ownerId, p);
+}
+
+function handleAlliance(socket, p) {
+  const ctx = actionContext(socket, 'alliance');
+  if (!ctx) return;
+  if (!p || !isInt(p.other, 1, OWNER_ARRAY_SIZE - 1) || p.other === ctx.owner) {
+    return reply(socket, 'alliance', { ok: false, reason: 'invalid_payload' });
+  }
+  const c = ctx.g.combat;
+  let res;
+  switch (p.op) {
+    case 'propose': res = c.proposeAlliance(ctx.owner, p.other); break;
+    case 'accept': res = c.acceptAlliance(ctx.owner, p.other); break;
+    case 'reject': res = c.rejectAlliance(ctx.owner, p.other); break;
+    case 'break': res = c.breakAlliance(ctx.owner, p.other); break;
+    default: res = { ok: false, reason: 'invalid_payload' };
+  }
+  reply(socket, 'alliance', res || { ok: true });
+}
+
+function handleRetreat(socket, p) {
+  const ctx = actionContext(socket, 'retreat');
+  if (!ctx) return;
+  if (!p || !isInt(p.attackId, 1, 0x7fffffff)) {
+    return reply(socket, 'retreat', { ok: false, reason: 'invalid_payload' });
+  }
+  reply(socket, 'retreat', ctx.g.combat.retreat(ctx.owner, p.attackId));
+}
+
+function handleBomb(socket, p) {
+  const ctx = actionContext(socket, 'bomb');
+  if (!ctx) return;
+  const { g, owner, player } = ctx;
+  const acc = store.get(player.accountId);
+  const def = p && typeof p.bomb === 'string' && Object.prototype.hasOwnProperty.call(BOMBS, p.bomb)
+    ? BOMBS[p.bomb] : null;
+  if (!def) return reply(socket, 'bomb', { ok: false, reason: 'unknown_bomb' });
+  if (!isInt(p.tile, 0, g.map.size - 1)) return reply(socket, 'bomb', { ok: false, reason: 'invalid_tile' });
+  if (p.payWith !== 'gold' && p.payWith !== 'tokens') {
+    return reply(socket, 'bomb', { ok: false, reason: 'invalid_payment' });
+  }
+  // Ödeme gücü önce kontrol edilir; tahsilat başarılı fırlatmadan SONRA yapılır.
+  if (p.payWith === 'gold' && !g.economy.canAfford(owner, def.goldCost)) {
+    return reply(socket, 'bomb', { ok: false, reason: 'not_enough_gold' });
+  }
+  if (p.payWith === 'tokens' && (!acc || acc.tokens < def.tokenCost)) {
+    return reply(socket, 'bomb', { ok: false, reason: 'not_enough_tokens' });
+  }
+  const res = g.combat.launchBomb(owner, p.bomb, p.tile);
+  if (!res.ok) return reply(socket, 'bomb', res);
+  g.ledger.note(owner, 'bomb');
+
+  let tokensSpent = 0;
+  if (p.payWith === 'gold') g.economy.spend(owner, def.goldCost);
+  else if (store.spendTokens(acc, def.tokenCost)) tokensSpent = def.tokenCost; // sunucu defteri
+  reply(socket, 'bomb', { ok: true }, {
+    tokensSpent,
+    gold: Math.floor(g.economy.getGold(owner)),
+    tokens: acc ? acc.tokens : 0,
+    arriveAt: res.arriveAt,
+  });
+  if (tokensSpent && acc) pushAccount(socket, acc);
+}
+
+// ---------------------------------------------------------------------
+// SOCKET BAĞLANTILARI
+// ---------------------------------------------------------------------
+/** Hız sınırına takılan isteğe, olay türüne uygun bir ret yanıtı döner. */
+function rejectLimited(socket, event, args) {
+  const ack = args.find((a) => typeof a === 'function');
+  if (ack) return ack({ ok: false, reason: 'rate_limited' });
+  if (event === NET_EVENTS.ACCOUNT_HELLO) socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'rate_limited' });
+  else if (event === NET_EVENTS.LOBBY_JOIN) socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'rate_limited', message: 'Çok hızlı denediniz, biraz bekleyin.' });
+  else if (event === NET_EVENTS.SESSION_RESUME) socket.emit(NET_EVENTS.SESSION_REJECTED, { reason: 'rate_limited' });
+  return undefined;
+}
+
+/**
+ * Bu olay şimdi işlenebilir mi? Önce bağlantı seli (her tür olay), sonra olaya özgü sınır.
+ * @returns {'ok'|'limited'|'flood'}
+ */
+function checkEventRate(socket, event, now = Date.now()) {
+  if (FLOOD_PER_SEC > 0) {
+    const f = socket.data.flood;
+    if (!f || now - f.start >= 1000) socket.data.flood = { start: now, n: 1 };
+    else if (++f.n > FLOOD_PER_SEC) return 'flood';
+  }
+  const rule = EVENT_LIMITS[event];
+  if (!rule) return 'ok';
+  const who = rule.scope === 'account' && socket.data.accountId ? `a:${socket.data.accountId}` : `s:${socket.id}`;
+  return limiter.hit(`${event}|${who}`, rule.max, rule.windowMs, now) ? 'ok' : 'limited';
+}
+
+io.on('connection', (socket) => {
+  console.log(`Bağlandı: ${socket.id}`);
+  socket.data.ip = getClientIp(socket, TRUST_PROXY_HOPS);
+  if (process.env.VANTAGE_LOG_IP === '1' && socket.handshake) {
+    console.log(`[ip-doğrulama] address=${socket.handshake.address} xff=${socket.handshake.headers && socket.handshake.headers['x-forwarded-for']} -> kullanılan=${socket.data.ip || 'yok (özel / bilinmeyen adres: IP sınırı uygulanmaz)'}`);
+  }
+
+  // Her işleyici korumalı: kötü niyetli / bozuk bir paket tek bağlantıyı etkiler, sunucuyu düşüremez.
+  const on = (event, fn) => {
+    socket.on(event, (...args) => {
+      const rate = checkEventRate(socket, event);
+      if (rate === 'flood') {
+        if (!socket.data.floodWarned) {
+          socket.data.floodWarned = true;
+          console.warn(`[güvenlik] [${socket.id}] olay seli: bağlantı kesiliyor.`);
+          if (typeof socket.disconnect === 'function') socket.disconnect(true);
+        }
+        return;
+      }
+      if (rate === 'limited') {
+        rejectLimited(socket, event, args);
+        return;
+      }
+      try {
+        fn(...args);
+      } catch (err) {
+        console.error(`[${socket.id}] '${event}' işleyici hatası:`, err);
+      }
+    });
+  };
+
+  on(NET_EVENTS.LOBBY_JOIN, (payload) => joinLobby(socket, payload));
+  on(NET_EVENTS.LOBBY_LEAVE, () => {
+    if (socket.data.roomId) { leaveRoom(socket, { explicit: true }); return; }
+    // Bu soket bir odada değil ama hesabın eski oturumu kalmış olabilir (soket kopukken AYRIL denmişti)
+    if (socket.data.accountId) evictAccount(socket.data.accountId, socket);
+  });
+  on(NET_EVENTS.ACCOUNT_HELLO, (p) => handleAccountHello(socket, p));
+  on(NET_EVENTS.ACCOUNT_CLAIM, (p, ack) => handleAccountClaim(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_LINK, (p, ack) => handleAccountLink(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_LOGOUT, (p, ack) => handleAccountLogout(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.ACCOUNT_DELETE, (p, ack) => handleAccountDelete(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.LEADERBOARD_GET, (p, ack) => handleLeaderboard(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_RENAME, (p, ack) => handleRename(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_BUY_FLAG, (p, ack) => handleBuyFlag(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_EQUIP_FLAG, (p, ack) => handleEquipFlag(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_BUY_COSMETIC, (p, ack) => handleBuyCosmetic(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_EQUIP_COSMETIC, (p, ack) => handleEquipCosmetic(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_BUY_COSMETIC_SET, (p, ack) => handleBuyCosmeticSet(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_BUY_EMOTE, (p, ack) => handleBuyEmote(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_BUY_SEASON_PASS, (p, ack) => handleBuySeasonPass(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.ACCOUNT_BUY_TIER_SKIP, (p, ack) => handleBuyTierSkip(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.ACCOUNT_BUY_ARCHIVE, (p, ack) => handleBuyArchive(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.TUTORIAL_SKIP, (_p, ack) => handleTutorialSkip(socket, typeof _p === 'function' ? _p : ack));
+  on(NET_EVENTS.SESSION_RESUME, (p) => resumeSession(socket, p));
+
+  on(NET_EVENTS.ACTION_ATTACK, (p) => handleAttack(socket, p));
+  on(NET_EVENTS.ACTION_NAVAL, (p) => handleNaval(socket, p));
+  on(NET_EVENTS.ACTION_WARSHIP, (p) => handleWarship(socket, p));
+  on(NET_EVENTS.ACTION_BUILD, (p) => handleBuild(socket, p));
+  on(NET_EVENTS.ACTION_DEMOLISH, (p) => handleDemolish(socket, p));
+  on(NET_EVENTS.ACTION_CANCEL_BUILD, (p) => handleCancelBuild(socket, p));
+  on(NET_EVENTS.ACTION_EMOTE, (p) => handleEmote(socket, p));
+  on(NET_EVENTS.VIEW_REPORT, (p) => handleViewReport(socket, p));
+  on(NET_EVENTS.ACTION_ALLIANCE, (p) => handleAlliance(socket, p));
+  on(NET_EVENTS.ACTION_RETREAT, (p) => handleRetreat(socket, p));
+  on(NET_EVENTS.ACTION_BOMB, (p) => handleBomb(socket, p));
+
+  socket.on('disconnect', (reason) => {
+    try {
+      leaveRoom(socket);
+    } catch (err) {
+      console.error(`[${socket.id}] ayrılma hatası:`, err);
+    }
+    healthMon.noteDrop(reason);
+    console.log(`Ayrıldı: ${socket.id} (${reason || 'bilinmiyor'})`);
+  });
+  healthMon.noteConnect();
+});
+
+
+// ---------------------------------------------------------------------
+// SAĞLIK İZLEME (Revizyon 37): "bağlantı kopuyor / yeniden bağlanıyor" şikayetlerinin sebebini günlükten okumak için.
+//   - Olay döngüsü gecikmesi: 500 ms'lik bir sayaç gecikirse sunucu o sürede KİLİTLENMİŞ demektir (ağır hesap,
+//     yavaş işlemci). 700 ms üstü gecikme tek satırla yazılır ([sağlık] olay döngüsü X ms donmuş).
+//   - Dakikalık özet: kaç bağlantı açıldı / koptu ve kopma sebepleri (ping timeout = sunucu donması veya ağ,
+//     transport close = ağ / vekil, transport error, server namespace disconnect = sunucu kopardı, ...).
+// ---------------------------------------------------------------------
+export const healthMon = {
+  connects: 0,
+  drops: 0,
+  reasons: new Map(),
+  worstLagMs: 0,
+  noteConnect() { this.connects++; },
+  noteDrop(reason) {
+    this.drops++;
+    const r = String(reason || 'bilinmiyor');
+    this.reasons.set(r, (this.reasons.get(r) || 0) + 1);
+  },
+  noteLag(ms) { if (ms > this.worstLagMs) this.worstLagMs = ms; },
+  /** Dakikalık özet satırı (hiçbir olay yoksa null). Sayaçları sıfırlar. */
+  summary() {
+    if (!this.connects && !this.drops && this.worstLagMs < 700) return null;
+    const why = [...this.reasons.entries()].map(([k, v]) => `${k}=${v}`).join(' ') || '-';
+    const line = `[sağlık] son 60 sn: ${this.connects} bağlantı, ${this.drops} kopma (${why}), en kötü olay döngüsü gecikmesi ${Math.round(this.worstLagMs)} ms, oda ${rooms.size}`;
+    this.connects = 0; this.drops = 0; this.reasons.clear(); this.worstLagMs = 0;
+    return line;
+  },
+};
+{
+  let last = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    const lag = now - last - 500;
+    last = now;
+    if (lag > 700) {
+      healthMon.noteLag(lag);
+      console.warn(`[sağlık] olay döngüsü ${Math.round(lag)} ms donmuş (bağlantılar bu sürede kopabilir).`);
+    }
+  }, 500).unref?.();
+  setInterval(() => {
+    const line = healthMon.summary();
+    if (line) console.log(line);
+  }, 60_000).unref?.();
+}
+
+// ---------------------------------------------------------------------
+// ODA YEDEĞİ (server/roomSnapshot.js)
+//   VANTAGE_SNAPSHOTS=0     : yedeği kapatır
+//   VANTAGE_SNAPSHOT_MS     : yedek aralığı (varsayılan 10 sn)
+// ---------------------------------------------------------------------
+const SNAPSHOTS_ENABLED = process.env.VANTAGE_SNAPSHOTS !== '0' && store.persist;
+const snapshotStore = new SnapshotStore({
+  filePath: path.join(DATA_DIR, 'rooms.json'),
+  persist: SNAPSHOTS_ENABLED,
+});
+
+/** Oynanmakta olan tüm maçların yedeğini diske yazar. */
+function persistSnapshots() {
+  if (!SNAPSHOTS_ENABLED) return false;
+  const now = Date.now();
+  const list = [];
+  for (const room of rooms.values()) {
+    if (room.state !== 'playing' || !room.game || room.tutorial) continue; // eğitim odası yedeklenmez (özel, tek insanlı)
+    try {
+      list.push(captureRoom(room, now));
+    } catch (err) {
+      console.error(`[${room.id}] oda yedeği alınamadı:`, err);
+    }
+  }
+  return snapshotStore.write(list, now);
+}
+
+/**
+ * Yedekten bir maçı geri kurar. Oyuncular bağlı DEĞİL sayılır: `session:resume` ile dönerler; dönmeyenin
+ * toprağını geri yükleme süresi (restoreGraceMs) dolunca Aktif AI Komutan devralır.
+ * @returns {{room:object, info:object}|null}
+ */
+function restoreRoom(snap, now = Date.now()) {
+  if (!isRestorable(snap, now)) return null;
+  const meta = snap.room;
+  if (rooms.has(meta.id)) return null;
+  // Geri dönebilecek insan yoksa (hepsi bilerek ayrılmış) maçı diriltmenin anlamı yok
+  if (!meta.players.some((p) => p && !p.isAI && !p.left)) return null;
+
+  const g = wrapGame(buildGameSystems((Math.random() * 0xffffffff) >>> 0, { mode: meta.mode === 'ranked' ? 'ranked' : 'casual' }));
+  const info = applyGame(g, snap.game);
+  g.lastTickAt = now;
+
+  /** @type {Room} */
+  const room = {
+    id: meta.id,
+    mode: meta.mode === 'ranked' ? 'ranked' : 'casual',
+    placements: new Map(Array.isArray(meta.placements) ? meta.placements : []),
+    state: 'playing',
+    players: new Map(),
+    countdown: 0,
+    lobbyInterval: null,
+    startedAt: meta.startedAt,
+    game: g,
+  };
+  for (const sp of meta.players) {
+    if (!sp || typeof sp.id !== 'string') continue;
+    room.players.set(sp.id, { ...sp, connected: !!sp.isAI, graceTimer: null });
+  }
+  rooms.set(room.id, room);
+  for (const p of room.players.values()) {
+    if (p.isAI || p.left || p.adopted) continue;
+    accountRoom.set(p.accountId, room.id);
+    startGrace(room, p, SNAPSHOT.restoreGraceMs);
+  }
+  startGameLoop(room);
+  return { room, info };
+}
+
+/** Sunucu açılışında dosyadaki taze yedekleri geri yükler. Geri yüklenen oda sayısını döndürür. */
+function restoreRooms() {
+  let n = 0;
+  for (const snap of snapshotStore.read()) {
+    try {
+      const r = restoreRoom(snap);
+      if (!r) continue;
+      n++;
+      console.log(
+        `[${r.room.id}] Yedekten geri yüklendi: ${Math.round(r.info.elapsedMs / 1000)} sn oynanmış, ` +
+        `${r.room.players.size} oyuncu, ${r.info.restoredAttacks} saldırı sürüyor, ` +
+        `${r.info.refundedAttacks} saldırı askerleriyle iade edildi.`
+      );
+    } catch (err) {
+      console.error('[yedek] oda geri yüklenemedi:', err);
+    }
+  }
+  return n;
+}
+
+// Test erişimi (sahte soket testleri)
+export const _rooms = rooms;
+export const _store = store;
+export const _ipGuard = ipGuard;
+export const _limiter = limiter;
+export const _persistSnapshots = persistSnapshots;
+export const _crashGuard = crashGuard;
+export const _sweepRooms = sweepRooms;
+export const _accountRoom = accountRoom;
+export const _destroyRoom = destroyRoom;
+export const _restoreRooms = restoreRooms;
+
+// ---------------------------------------------------------------------
+// BAŞLAT
+// ---------------------------------------------------------------------
+/** Tüm kalıcı verileri diske yazar. Her adım ayrı korunur: biri hata verse bile diğerleri yazılır. */
+function persistAll() {
+  const steps = [
+    ['oda yedeği', () => persistSnapshots()],
+    ['IP kayıtları', () => ipGuard.flush()],
+    ['hesaplar', () => store.flush()],
+  ];
+  for (const [what, fn] of steps) {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`[kapanış] ${what} yazılamadı:`, err);
+    }
+  }
+}
+
+function shutdown() {
+  persistAll(); // güvenli kapanış: anlık yedek (kayıp ~0)
+  process.exit(0);
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+// nodemon (npm run dev:server) bir dosya kaydedilince SIGUSR2 gönderir: yedek al, sonra nodemon'un kapatmasına izin ver
+process.once('SIGUSR2', () => {
+  persistAll();
+  process.kill(process.pid, 'SIGUSR2');
+});
+
+// Süresi dolan hız sınırı / IP kayıtlarını temizle (bellek sızıntısı olmasın)
+setInterval(() => {
+  try {
+    limiter.sweep();
+    ipGuard.sweep();
+    sweepRooms(); // zombi oda / sahipsiz hesap kilidi güvenlik süpürmesi
+  } catch (err) {
+    console.error('[süpürme] hata:', err);
+  }
+}, 60_000).unref?.();
+
+// Aktif maç yedeği
+if (SNAPSHOTS_ENABLED) {
+  restoreRooms();
+  setInterval(() => {
+    try {
+      persistSnapshots();
+    } catch (err) {
+      console.error('[yedek] periyodik yedek hatası:', err);
+    }
+  }, Number(process.env.VANTAGE_SNAPSHOT_MS) || SNAPSHOT.intervalMs).unref?.();
+}
+
+server.listen(PORT, () => {
+  console.log(`VANTAGE sunucusu ${PORT} portunda çalışıyor.`);
+  console.log(clientHost.mounted
+    ? `İstemci yayında: ${clientHost.dir}`
+    : `İstemci yayınlanmıyor (${clientHost.reason}); yalnızca API / socket sunucusu.`);
+});

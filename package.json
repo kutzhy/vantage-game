@@ -1,0 +1,46 @@
+{
+  "name": "vantage-world-pvp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VANTAGE: World PvP - Gerçek zamanlı çok oyunculu dünya fetih strateji oyunu",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "nodemon server/server.js",
+    "dev:all": "concurrently -n CLIENT,SERVER -c cyan,magenta \"npm run dev\" \"npm run dev:server\"",
+    "server": "node server/server.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "cap:add:android": "cap add android",
+    "cap:add:ios": "cap add ios",
+    "cap:sync": "npm run build && cap sync",
+    "cap:android": "npm run cap:sync && cap open android",
+    "cap:ios": "npm run cap:sync && cap open ios",
+    "start": "node server/server.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/app": "^6.0.1",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/haptics": "^6.0.1",
+    "@capacitor/ios": "^6.1.2",
+    "@capacitor/preferences": "^6.0.2",
+    "@capacitor/screen-orientation": "^6.0.2",
+    "@capacitor/splash-screen": "^6.0.2",
+    "@capacitor/status-bar": "^6.0.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.1",
+    "phaser": "^3.80.1",
+    "socket.io": "^4.8.0",
+    "socket.io-client": "^4.8.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "concurrently": "^9.0.1",
+    "nodemon": "^3.1.7",
+    "vite": "^5.4.10"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Zoom ve sayfa kaydırmayı engelle; çentik / kenar boşlukları için viewport-fit=cover -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="VANTAGE" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="theme-color" content="#0f1012" />
+    <title>VANTAGE: World PvP</title>
+    <!-- Askeri / teknik yazı tipleri: Rajdhani (gövde ve başlık yedeği) ve Black Ops One (stencil başlık).
+         Türkçe karakterler (Ğ Ş İ ı Ö Ç Ü) latin-ext alt kümesindedir. Açılışta Theme.loadFonts() bu harfleri ölçerek doğrular;
+         eksikse ya da yazı tipi yüklenmezse tüm başlıklar Rajdhani ile yazılır.
+         Çevrimdışı Android paketi için yazı tipi yerel olarak da paketlenmelidir (bkz. TEST_REHBERI). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Black+Ops+One&display=swap" rel="stylesheet" />
+    <style>
+      /* Çentik / kenar boşlukları (safe area). viewport-fit=cover ile env() değerleri gelir;
+         Layout.js aynı değerleri bir ölçüm elemanıyla okuyup HUD'u içeri çeker. env() desteği yoksa 0px. */
+      :root {
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-right: env(safe-area-inset-right, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+        --safe-left: env(safe-area-inset-left, 0px);
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f1012;
+        position: fixed;
+        inset: 0;
+        overscroll-behavior: none;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%;
+        font-family: 'Rajdhani', 'Arial Narrow', 'Roboto Condensed', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        background: #0f1012;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+        outline: none;
+      }
+      #rotate-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #0f1012;
+        color: #d1d5db;
+        text-align: center;
+        padding: 24px;
+        padding-top: max(24px, var(--safe-top));
+        padding-right: max(24px, var(--safe-right));
+        padding-bottom: max(24px, var(--safe-bottom));
+        padding-left: max(24px, var(--safe-left));
+      }
+      #rotate-overlay .icon {
+        width: 64px;
+        height: 64px;
+        animation: tilt 1.6s ease-in-out infinite;
+      }
+      #rotate-overlay .title {
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+      #rotate-overlay .hint {
+        font-size: 17px;
+        font-weight: 500;
+        opacity: 0.7;
+      }
+      /* YÜKLEME EKRANI: vektör logo + ilerleme çubuğu (oyun hazır olunca solar) */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 200;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: #0f1012;
+        color: #b3b8c0;
+        transition: opacity 0.45s ease;
+      }
+      #boot.hide { opacity: 0; pointer-events: none; }
+      #boot svg { width: min(34vh, 180px); height: auto; }
+      #boot .tag {
+        font-family: 'Black Ops One', 'Rajdhani', Impact, sans-serif;
+        font-size: 18px;
+        font-weight: 400;
+        letter-spacing: 0.5em;
+        text-indent: 0.5em;
+      }
+      #boot .bar {
+        position: relative;
+        width: min(46vw, 260px);
+        height: 3px;
+        background: #25282c;
+        overflow: hidden;
+      }
+      #boot .bar::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 40%;
+        background: #c28b35;
+        animation: scan 1.1s linear infinite;
+      }
+      @keyframes scan {
+        0% { left: -40%; }
+        100% { left: 100%; }
+      }
+      @keyframes tilt {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(-90deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="boot" aria-label="Yükleniyor">
+      <!-- Logo: kalkan + dünya haritası + iç içe V (js/ui/Icons.js -> drawLogo ile aynı çizim) -->
+      <svg viewBox="-1.05 -1.1 2.1 2.2" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <polygon points="-0.82,-0.86 0,-1 0.82,-0.86 0.82,0.08 0.5,0.62 0,1 -0.5,0.62 -0.82,0.08" fill="#141517" stroke="#7b8088" stroke-width="0.09" stroke-linejoin="miter" />
+        <polygon points="-0.738,-0.774 0,-0.9 0.738,-0.774 0.738,0.072 0.45,0.558 0,0.9 -0.45,0.558 -0.738,0.072" fill="none" stroke="#7b8088" stroke-width="0.03" opacity="0.45" />
+        <circle cx="0" cy="-0.1" r="0.6" fill="none" stroke="#7b8088" stroke-width="0.035" opacity="0.55" />
+        <ellipse cx="0" cy="-0.1" rx="0.26" ry="0.6" fill="none" stroke="#7b8088" stroke-width="0.03" opacity="0.35" />
+        <line x1="-0.6" y1="-0.1" x2="0.6" y2="-0.1" stroke="#7b8088" stroke-width="0.03" opacity="0.35" />
+        <polygon points="-0.46,-0.36 -0.26,-0.46 -0.1,-0.32 -0.2,-0.12 -0.16,0.1 -0.3,0.26 -0.38,0.1 -0.34,-0.1" fill="#7b8088" opacity="0.42" />
+        <polygon points="0.02,-0.4 0.36,-0.42 0.5,-0.2 0.36,-0.04 0.2,0.3 0.08,0.2 0.1,-0.04 -0.02,-0.2" fill="#7b8088" opacity="0.42" />
+        <polyline points="-0.52,-0.6 0,0.56 0.52,-0.6" fill="none" stroke="#d1d5db" stroke-width="0.2" stroke-linejoin="miter" />
+        <polyline points="-0.26,-0.6 0,-0.02 0.26,-0.6" fill="none" stroke="#c28b35" stroke-width="0.1" stroke-linejoin="miter" />
+        <polygon points="0,-0.98 0.03,-0.901 0.114,-0.897 0.048,-0.844 0.071,-0.763 0,-0.81 -0.071,-0.763 -0.048,-0.844 -0.114,-0.897 -0.03,-0.901" fill="#c28b35" />
+      </svg>
+      <div class="tag">W O R L D &nbsp; P v P</div>
+      <div class="bar"></div>
+    </div>
+    <div id="rotate-overlay">
+      <svg class="icon" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="18" y="6" width="28" height="52" rx="0" fill="none" stroke="#d1d5db" stroke-width="3" />
+        <line x1="27" y1="51" x2="37" y2="51" stroke="#d1d5db" stroke-width="3" />
+      </svg>
+      <div class="title">Lütfen cihazınızı yatay çevirin</div>
+      <div class="hint">VANTAGE: World PvP yalnızca yatay (landscape) modda oynanır.</div>
+    </div>
+    <noscript>Bu oyun JavaScript gerektirir.</noscript>
+    <script type="module" src="/js/main.js"></script>
+    <script>
+      // Çift dokunuş zoom'u ve iOS pinch jestlerini engelle
+      document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+      document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+      document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    </script>
+  </body>
+</html>
