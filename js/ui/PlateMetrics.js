@@ -9,23 +9,25 @@
 
 /** Ekranda plakanın kaplayacağı ölçek: [zoom, ölçek]. Aradaki değerler log(zoom) üzerinden doğrusal. */
 export const PLATE_SCALE_CURVE = Object.freeze([
-  Object.freeze([0.15, 1.0]),
-  Object.freeze([0.5, 0.92]),
-  Object.freeze([1, 0.78]),
-  Object.freeze([2, 0.62]),
-  Object.freeze([4, 0.5]),
-  Object.freeze([6, 0.44]),
+  Object.freeze([0.15, 1.15]),
+  Object.freeze([0.5, 1.05]),
+  Object.freeze([1, 0.95]),
+  Object.freeze([2, 0.86]),
+  Object.freeze([4, 0.8]),
+  Object.freeze([6, 0.76]),
 ]);
 
 export const PLATE_RULES = Object.freeze({
   compactBelowWidth: 900,   // bundan dar ekranlar (telefon) için taban küçülür
-  compactFactor: 0.88,
+  compactFactor: 0.94,
+  minScreenScale: 0.75,     // Revizyon 41: ekranda en küçük ölçek (16 px isim x 0,75 = 12 px): hiçbir zoom / ekranda bunun altına inmez
   maxWorldScale: 2.4,       // çok uzaklaşınca dünya ölçeği bunu aşmaz
-  fadeStartZoom: 2,         // bu zoom'dan itibaren plaka şeffaflaşmaya başlar
-  fadeFullZoom: 5,          // bu zoom'da şeffaflık tamamlanır
-  fadeOthers: 0.65,         // rakip plakaların en düşük çarpanı
-  fadeMine: 0.8,            // kendi plakanın en düşük çarpanı (her zaman okunur kalsın)
-  maxNameChars: 12,         // plakada görünen en uzun ad
+  fadeStartZoom: 3,         // bu zoom'dan itibaren plaka hafifçe şeffaflaşır
+  fadeFullZoom: 6,          // bu zoom'da şeffaflık tamamlanır
+  fadeOthers: 0.9,          // rakip plakaların en düşük çarpanı (Revizyon 41: 0,65 -> 0,9; okunurluk)
+  fadeMine: 1,              // kendi plaka hiç şeffaflaşmaz
+  maxNameChars: 14,         // plakada görünen en uzun ad
+  plainAreaPx: 26000,       // bölgenin ekran alanı (px²) bundan büyükse ve süs yoksa kutusuz (halo'lu) etiket
 });
 
 /** Zoom'a göre plakanın EKRAN ölçeği (1 = ham yazı boyutu). Zoom büyüdükçe küçülür. */
@@ -41,7 +43,8 @@ export function plateScreenScale(zoom, viewWidth = 1280) {
       break;
     }
   }
-  return viewWidth < PLATE_RULES.compactBelowWidth ? s * PLATE_RULES.compactFactor : s;
+  const out = viewWidth < PLATE_RULES.compactBelowWidth ? s * PLATE_RULES.compactFactor : s;
+  return Math.max(PLATE_RULES.minScreenScale, out); // ekranda 12 px altına inmez
 }
 
 /** Plakayı dünya katmanına koyarken kullanılacak ölçek (kamera zoom'u çarpılınca ekran ölçeğini verir). */

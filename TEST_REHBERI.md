@@ -1483,3 +1483,52 @@ Yazılımsal Dayanıklılık Raporu'ndaki kritik maddeler koda işlendi. Oyun ku
 - [ ] **Zombi soket (telefon, en önemli):** oyundayken uygulamayı 30-60 sn arka plana atın (ya da bir arama gelsin, ya da uçak modunu açıp kapatın), geri dönün: harita donmuş KALMAMALI; en geç ~2-3 sn içinde "yeniden bağlanıyor" görünüp maça dönmeli ve harita güncellenmeli. Menüde / lobide aynısını deneyin. Wi-Fi'dan mobil veriye geçerken de deneyin.
 - [ ] **İttifak desync:** iki cihazla maç: A ve B ittifak kurar; B'nin interneti kapatılır (uçak modu, 10 sn); bu sırada A ittifakı BOZAR (ya da B kapalıyken süre dolar); B interneti açar. B'de HAİN damgası / müttefik rozeti doğru mu, eski "İTTİFAK" etiketi KALMADI mı? Tersini de deneyin (B kopukken A teklif etsin, B dönünce teklif penceresi çıksın mı?).
 
+
+
+## Revizyon 41 (kare paketi, ev rezervi, cephe yakalama, çıkarma, plaka, savaş gemisi İNŞA menüsünde, hız eğrisi)
+
+Gerçek cihazda denenecekler:
+- [ ] Eğitim: lobiye girip çıkmak hakkı harcamaz; maç başlayınca bir deneme sayılır (hesap menüsünden kalan deneme).
+- [ ] Genişleme düğmeleri **25 / 60 / 120 / 200 / 320 KARE** yazar; boş toprağa çift dokununca asker sayısından bağımsız aynı kadar karo alınır (küçük ve büyük orduyla dene). Artan asker eve döner.
+- [ ] Rakibe "SALDIR": evdeki askerin %75'i çıkar, %25'i evde kalır; art arda 5-6 kez dokunsan da evdeki asker ilk ayrılan %25'in altına inmez.
+- [ ] Rakibe ortak sınırın biraz uzağına / kendi toprağına tıkla: saldırı yine en yakın sınırdan başlar. Kara sınırı yoksa ve limanın varsa otomatik çıkarma olur.
+- [ ] Çıkarma: başka kıyıya (sahipsiz ya da rakip) iç bölgeden de tıkla; "deniz yolu yok" uyarısı limanın erişebildiği kıyılarda çıkmaz. Sahipsiz kıyıda paket kadar karo alınır.
+- [ ] Mağazada hızlıca kaydır / eylemsizlikle bırak: takılma yok, önizlemeler kaydırma bitince canlanır.
+- [ ] İsim plakası: büyük topraklarda kutusuz, kalın konturlu net yazı; küçük / süslü topraklarda pahlı şerit; yakınlaştırıp uzaklaştırınca okunur kalır (en küçük 12 px), yazı hep kendi topraklarının üstünde.
+- [ ] İNŞA menüsünde 7. kart SAVAŞ GEMİSİ: sürükle, limanın ~8 karo yakınındaki denize bırak (yeşil = geçerli, kırmızı = sebep yazar); aynı limana ikinci gemi konmaz.
+- [ ] Hız: 5.000 askerle fetih belirgin yavaş, 50.000 askerle belirgin hızlı, 150.000 askerle çok daha hızlı DEĞİL (yumuşak tavan).
+
+Otomatik testler: sunucu `t46` (eğitim sayımı), `t48` (hız / paket), `t79` (ev rezervi, cephe yakalama, %75, istasyon); istemci `t4`, `t58`, `t65`.
+
+
+## Revizyon 42 (2.5D askeri bina görselleri)
+
+Gerçek cihazda denenecekler (görsel değerlendirme):
+- [ ] Yakınlaşınca (zoom 3-6) her bina hacimli görünür: ön + yan + üst yüz, gölge SAĞ-ALT köşede; renkler mat zeytin / haki / çelik / pas (parlak neon yok).
+- [ ] **Fabrika:** iki yüksek kırmızı-beyaz baca, tepede uyarı ışığı, duman; metal çatı; kamuflaj ağı; tel çit.
+- [ ] **Liman:** iskele, gemi ve konteynerler, vinç kolu ve çapraz halatlar, depo.
+- [ ] **Şehir:** farklı yükseklikte bitişik bloklar, yanan pencereler, çatıda bayrak (kendi renginde) ve radar.
+- [ ] **Savunma Karakolu:** kum torbası halkası, makineli tüfek yuvası, gözetleme kulesi, tel çit.
+- [ ] **SAM:** yukarı açılı füze rampaları, radar anteni, çit.
+- [ ] **Füze Silosu:** açık silo kapağı ve içindeki füze, beton platform, korkuluk, köşelerde kırmızı / turuncu ışıklar.
+- [ ] Rakibin binaları da aynı görselde; altlıktaki renkli çerçeve sahibini gösterir.
+- [ ] Kaydırma / zoom sırasında takılma yok (görseller sabit dokudur); çok sayıda binada FPS düşmez.
+- [ ] Uzaklaşınca (bölge seviyesi) bina görselleri gizlenir; inşaat halindeki bina iskele olarak kalır, bitince görsel gelir; yıkılınca görsel kaybolur.
+- [ ] Sürükle-bırak hayaleti ve inşa kartlarında düz ikon kalması beklenen davranıştır.
+
+Otomatik testler: istemci `t80` (BuildingArt saf çizim, palet, doku önbelleği, havuz, LOD), `t31` (palet sınırı BuildingArt'ı da tarar).
+
+
+## Revizyon 43 (Fabrika–Şehir yolları, kamyon konvoyu)
+
+Gerçek cihazda / maçta denenecekler:
+- [ ] Bir Fabrika ve ona 5–32 karo uzakta bir Şehir kur (ikisi de BİTMİŞ olmalı): en geç ~6 sn içinde aralarında asfalt bir **yol** belirir; kendi yolunun orta çizgisi kendi renginde, rakibinki sönük sarıdır.
+- [ ] Birkaç sn sonra Fabrikadan çıkan küçük **kamyon** yol boyunca Şehre gider; varınca "+N altın" yazısı ve (12 sn'de bir) "Konvoy: +N altın" bildirimi çıkar; altın sayacı artar.
+- [ ] Bir Fabrikanın etrafına 3 Şehir kur: 3 yol açılır; dakikalık gelir göstergesi artar ama Fabrika gelirinin en çok %25'i kadar (12K Fabrika için en çok ~+3K/dk). 4. Şehir yeni yol açmaz.
+- [ ] Rakibin Şehrine yakın bir Fabrika kur (savaşta DEĞİLSEN): yol rakip Şehre de uzanır; teslimatta yükün %70'i sana, %30'u rakibe gider (rakip de kazanır).
+- [ ] O rakiple SAVAŞA gir (saldır): aranızdaki yol kapanır. Yoldaki kamyonun, savaştığın birinin toprağına girerse "Konvoyun yağmalandı" uyarısı gelir. Tersini yap: rakibin yolunun bir karosunu ele geçir, kamyonu yağmalarsan "Düşman konvoyu yağmalandı: +N altın".
+- [ ] Hedef Şehri yık / kaybet: yük yanar, yol kalkar. Kaynak Fabrikayı kaybet: o Fabrikanın kamyonları kaybolur.
+- [ ] Uzaklaşınca (bölge seviyesi) yollar ve kamyonlar gizlenir; yakınlaşınca yollar geri gelir.
+- [ ] Kalabalık odada (çok bina) kaydırma / zoom akıcı kalır.
+
+Otomatik testler: sunucu `t80` (RoadPath, Convoy), istemci `t81` (yol listesi, olaylar, çizim, kamyon).

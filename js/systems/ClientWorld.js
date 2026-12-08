@@ -64,8 +64,8 @@ import {
 } from './Map.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
 import { TR } from '../i18n/tr.js';
-import { COMBAT_CONFIG, neutralExpansionEstimate } from './Combat.js';
-import { TRADE_CONFIG } from './Trade.js';
+import { COMBAT_CONFIG, neutralPackagePlan, neutralPackageTiles } from './Combat.js';
+import { TRADE_CONFIG, warshipStationCheck } from './Trade.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { adaptRgb } from '../data/colorblind.js';
 
@@ -144,6 +144,9 @@ const REASON_TEXT = Object.freeze({
   warship_exists: 'Bu limanda zaten bir savaş gemisi var.',
   too_many_warships: 'En çok 2 savaş gemisi konuşlandırabilirsiniz.',
   no_sea: 'Bu limanın açık denize çıkışı yok.',
+  station_not_water: 'Savaş gemisi denize konur.',
+  station_far: 'Limana çok uzak: en çok 8 karo yakında.',
+  no_free_port: 'Savaş gemisi için boş bir bitmiş liman yok.',
   not_enough_gold: 'Yeterli altın yok.',
   not_owner: 'Bu karo size ait değil.',
   occupied: 'Alanda başka türden bir bina var.',
@@ -303,6 +306,8 @@ export class ClientWorld extends Emitter {
     // ortak bomba kilidi (son atılan bombanın süresi) + havadaki füzeler
     this.bombState = { lastLaunchAt: 0, cooldownMs: 0, flight: new Map() };
     this.warships = [];         // [{id, owner, root, tile}] sunucu listesi (her saniye world:stats ile gelir)
+    this.roads = [];            // Revizyon 43: Fabrika - Şehir yolları [{key, owner, cityOwner, tiles}] (snapshot + değişince world:stats)
+    this._convoyToastAt = -Infinity;
     this._tradeToastAt = -Infinity;     // ticaret bildirimi seyreltme
 
     this._serverT = 0;
@@ -819,7 +824,9 @@ export class ClientWorld extends Emitter {
   _resetBombState() {
     this.bombState = { lastLaunchAt: 0, cooldownMs: 0, flight: new Map() };
     this.warships = [];
+    this.roads = [];
     this._tradeToastAt = -Infinity;
+    this._convoyToastAt = -Infinity;
     if (this.constructions) this.constructions.clear(); // yeni maç / sıfırlama: iskele kayıtları da sıfırlanır
   }
 
@@ -1050,6 +1057,7 @@ export class ClientWorld extends Emitter {
       this.troops[pair[0]] = pair[1];
     }
     if (p.tribes) this._registerTribes(p.tribes);
+    this._setRoads(p.roads);
     this._setServerTime(p.t);
     this._borderCache.at = -Infinity;
     this._applyDiplomacy(p.diplomacy);
@@ -1217,9 +1225,24 @@ export class ClientWorld extends Emitter {
         .map((a) => ({ id: a[0], owner: a[1], root: a[2], tile: a[3] }));
       this.emit('warships', this.warships);
     }
+    if (Array.isArray(p.roads)) this._setRoads(p.roads);
     this._setServerTime(p.t);
     this._checkSelfElimination();
     this.emit('stats');
+  }
+
+  /** Sunucudan gelen yol listesini kurar: her giriş [anahtar, fabrika sahibi, şehir sahibi, ara nokta karoları...] (Revizyon 43). */
+  _setRoads(list) {
+    if (!Array.isArray(list)) return;
+    this.roads = list
+      .filter((a) => Array.isArray(a) && a.length >= 5 && a.slice(3).every((t) => Number.isInteger(t) && t >= 0 && t < MAP_SIZE))
+      .map((a) => ({ key: a[0], owner: a[1], cityOwner: a[2], tiles: a.slice(3) }));
+    this.emit('roads', this.roads);
+  }
+
+  /** Kamyonun gideceği yol (olaydaki anahtara göre); yoksa null. */
+  roadOf(key) {
+    return this.roads.find((r) => r.key === key) || null;
   }
 
   /**
@@ -1398,6 +1421,25 @@ export class ClientWorld extends Emitter {
           }
           this.emit('tradeGain', { amount: gain, tile: e.tile });
         }
+        break;
+      case 'convoy:launch':
+        this.emit('convoy', e); // kamyon animasyonu (yol boyunca)
+        break;
+      case 'convoy:arrive':
+        if ((e.owner === me && e.srcAmount > 0) || (e.to === me && e.dstAmount > 0)) {
+          const gain = (e.owner === me ? e.srcAmount : 0) + (e.to === me && e.to !== e.owner ? e.dstAmount : 0);
+          const now = performance.now();
+          if (now - this._convoyToastAt > 12000) {
+            this._convoyToastAt = now;
+            this.emit('toast', { text: `Konvoy: +${formatGold(gain)} altın`, kind: 'good' });
+          }
+          this.emit('convoyGain', { amount: gain, tile: e.tile });
+        }
+        break;
+      case 'convoy:raid':
+        if (e.owner === me) this.emit('toast', { text: `Konvoyun yağmalandı: -${formatGold(e.cargo)} altın`, kind: 'warn' });
+        else if (e.raider === me) this.emit('toast', { text: `Düşman konvoyu yağmalandı: +${formatGold(e.amount)} altın`, kind: 'good' });
+        this.emit('convoyRaid', e);
         break;
       case 'warship:commission':
         if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi konuşlandı: yakınından geçen yabancı ticaret gemileri limanınıza yönlendirilir.', kind: 'good' });
@@ -1743,6 +1785,8 @@ export class ClientWorld extends Emitter {
       this.emit('toast', { text: REASON_TEXT.ruins, kind: 'warn' });
       return false;
     }
+    // Revizyon 41: hedefle kara sınırım yoksa saldırı "sınır yok" diye boşa gitmesin; limanım varsa çıkarma denenir.
+    if (tile >= 0 && this.needsNaval(tile) && this.hasPort()) return this.requestNaval(tile, percent);
     if (!this._bigAttackGate(targetOwner, percent)) return false;
     return this.network.sendAttack(targetOwner, percent, tile);
   }
@@ -1750,8 +1794,10 @@ export class ClientWorld extends Emitter {
   /**
    * Büyük saldırı onayı (Ayarlar > Oynanış, varsayılan KAPALI). Yüzde eşiği (%50 / %75) ve üzerindeki bir saldırı ilk eylemde
    * gönderilmez: uyarı çıkar, AYNI hedefe 3 sn içinde tekrar eylem yapılırsa gider. Rakip / kabile saldırıları hep %75'tir.
+   * Sahipsiz toprak genişlemesi (kare paketi) büyük saldırı sayılmaz (Revizyon 41).
    */
   _bigAttackGate(targetOwner, percent) {
+    if (targetOwner === OWNER.NONE) return true;
     if (!runtime.confirmBigAttack || percent < runtime.bigAttackAt) return true;
     const key = `${targetOwner}:${percent}`;
     const now = this._clockMs();
@@ -1766,21 +1812,31 @@ export class ClientWorld extends Emitter {
   }
 
   /**
-   * Boş arazi genişlemesinde `percent` kadar askerle yaklaşık kaç karo alınır? (TAHMİN: ova karosu maliyeti;
-   * yüksek plato daha pahalıdır.) Önizleme / eylem yazısında "~N karo" olarak gösterilir.
+   * Boş arazi genişlemesi (Revizyon 41): düğme KARE paketi seçer (asker sayısından bağımsız). Plan = bu paketi şu anki
+   * askerle (evdekinin en çok %75'i) almak için {tiles, spend}. Önizleme "~N karo" ve asker bedeli bundan gelir.
    */
+  expansionPlan(percent) {
+    const budget = Math.floor((this.getDisplayTroops() * COMBAT_CONFIG.maxCommitPercent) / 100);
+    return neutralPackagePlan(neutralPackageTiles(percent), this.map.tileCount[this.youOwner || 0] || 0, budget);
+  }
+
+  /** Paketin KARE sayısı (düğme etiketi). */
+  packageTiles(percent) { return neutralPackageTiles(percent); }
+
   expansionEstimate(percent) {
-    const budget = Math.floor((this.getDisplayTroops() * percent) / 100);
-    return neutralExpansionEstimate(budget, this.map.tileCount[this.youOwner || 0] || 0); // kademeli maliyet + tek genişleme tavanı (Revizyon 36)
+    return this.expansionPlan(percent).tiles;
   }
 
   /**
-   * Kara yoluyla ulaşılamayan hedef (ada / ayrı kıta): `tile` ile aynı kara kütlesinde benim karom yok mu?
-   * Evetse saldırı / genişleme çalışmaz, deniz çıkarması gerekir.
+   * Kara yoluyla ulaşılamayan hedef: (1) ada / ayrı kıta: `tile` ile aynı kara kütlesinde benim karom yok, ya da
+   * (Revizyon 41) (2) aynı kıtada ama hedef sahibiyle (rakip / sahipsiz) HİÇ kara sınırım yok -> çıkarma gerekir.
    */
   needsNaval(tile) {
     if (tile < 0 || this.map.terrain[tile] === TERRAIN.WATER) return false;
-    return !this.map.hasTileOnLandmass(this.youOwner, tile);
+    if (!this.map.hasTileOnLandmass(this.youOwner, tile)) return true;
+    const o = this.map.owner[tile];
+    if (o === this.youOwner) return false;
+    return !this.getBorderOwners().has(o);
   }
 
   /**
@@ -1804,26 +1860,26 @@ export class ClientWorld extends Emitter {
       return false;
     }
 
-    // İniş noktası: tıklanan karo kıyıdaysa kendisi, değilse aynı karadaki en yakın kıyı
-    const landing = map.isCoastal(destTile) && !this.isMine(map.owner[destTile])
-      ? destTile
-      : map.nearestLandingTile(destTile, this.youOwner);
-    if (landing < 0) {
-      this.emit('toast', { text: REASON_TEXT.dest_not_coastal, kind: 'warn' });
-      return false;
-    }
-
-    // Çıkış limanı: iniş noktasıyla aynı denize açılan en yakın liman
-    const lx = map.xOf(landing);
-    const ly = map.yOf(landing);
+    // İniş noktası (Revizyon 41): LİMANLARIMIN ulaşabildiği denize açılan kıyıdan seçilir. Eskiden en yakın kıyı alınıyor ve
+    // limanın o denize ulaşıp ulaşmadığına bakılmıyordu: iç bölgeye dokunulunca kıyı göl / başka denizde kalıp "deniz yolu yok"
+    // çıkıyordu (haritada tıklamaların ~%22'si). Şimdi her liman için "ona açılan en yakın kıyı" aranır, en yakın ikili seçilir.
+    const tx = map.xOf(destTile);
+    const ty = map.yOf(destTile);
+    let landing = -1;
     let best = -1;
     let bestD = Infinity;
     for (const p of ports) {
-      const d = Math.hypot(map.xOf(p) - lx, map.yOf(p) - ly);
-      if (d < bestD && map.sharesWaterBody(p, landing)) { bestD = d; best = p; }
+      let cand = -1;
+      if (map.isCoastal(destTile) && !this.isMine(map.owner[destTile]) && map.sharesWaterBody(p, destTile)) cand = destTile;
+      else cand = map.nearestLandingTile(destTile, this.youOwner, p);
+      if (cand < 0) continue;
+      const d = Math.hypot(map.xOf(cand) - tx, map.yOf(cand) - ty) * 1000 + Math.hypot(map.xOf(p) - map.xOf(cand), map.yOf(p) - map.yOf(cand));
+      if (d < bestD) { bestD = d; landing = cand; best = p; }
     }
-    if (best < 0) {
-      this.emit('toast', { text: REASON_TEXT.no_sea_route, kind: 'warn' });
+    if (landing < 0 || best < 0) {
+      // Hiçbir limanım bu kara kütlesinin kıyısına açılmıyor: kıyı hiç yoksa "kıyı değil", varsa "deniz yolu yok"
+      const any = map.isCoastal(destTile) ? destTile : map.nearestLandingTile(destTile, this.youOwner);
+      this.emit('toast', { text: any < 0 ? REASON_TEXT.dest_not_coastal : REASON_TEXT.no_sea_route, kind: 'warn' });
       return false;
     }
     const pct = this.attackPercentFor(map.owner[landing], percent);
@@ -1888,6 +1944,77 @@ export class ClientWorld extends Emitter {
     if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
     if (this.stats.gold < cost) return { ok: false, reason: 'not_enough_gold', cost };
     return { ok: true, cost };
+  }
+
+  /**
+   * İNŞA menüsünden savaş gemisi (Revizyon 41): `tile` limanıma yakın bir deniz karosu mu? {ok, root, reason}
+   * Gösterim; doğrulama sunucudadır (aynı işlev).
+   */
+  warshipPlaceCheck(tile) {
+    const map = this.map;
+    const ports = [];
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) ports.push(r);
+    if (ports.length === 0) return { ok: false, reason: 'no_port' };
+    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships' };
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    return warshipStationCheck(map, tile, ports, taken);
+  }
+
+  /** Savaş gemisi kartı kullanılabilir mi? (bitmiş liman var, hak var) {ok, reason?, cost} */
+  warshipBuildState() {
+    const cost = TRADE_CONFIG.warship.goldCost;
+    const map = this.map;
+    let hasPort = false;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) { hasPort = true; break; }
+    if (!hasPort) return { ok: false, reason: 'no_port', cost };
+    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    let free = false;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r) && !taken.has(r)) { free = true; break; }
+    if (!free) return { ok: false, reason: 'warship_exists', cost };
+    return { ok: true, cost };
+  }
+
+  /** Savaş gemisi yer seçimi başlangıcı: boş bir bitmiş limanın yanındaki en yakın deniz karosu (yoksa -1). */
+  warshipSuggestTile() {
+    const map = this.map;
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    const R = TRADE_CONFIG.warship.stationRadius;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) {
+      if (!map.isBuilt(r) || taken.has(r)) continue;
+      const cx = Math.round(map.buildingCenterX(r));
+      const cy = Math.round(map.buildingCenterY(r));
+      let best = -1;
+      let bestD = Infinity;
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dx = -R; dx <= R; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (!map.inBounds(x, y)) continue;
+          const i = map.idx(x, y);
+          if (map.terrain[i] !== TERRAIN.WATER) continue;
+          const d = Math.hypot(dx, dy);
+          if (d < bestD && this.warshipPlaceCheck(i).ok) { bestD = d; best = i; }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+
+  /** Yer seçimi onaylandı: istasyon karosuyla savaş gemisi iste. Gönderildiyse true. */
+  requestWarshipAt(tile) {
+    if (!this._canAct()) return false;
+    const chk = this.warshipPlaceCheck(tile);
+    if (!chk.ok) {
+      this.emit('toast', { text: REASON_TEXT[chk.reason] || 'Savaş gemisi buraya konamaz.', kind: 'warn' });
+      return false;
+    }
+    if (this.stats.gold < TRADE_CONFIG.warship.goldCost) {
+      this.emit('toast', { text: REASON_TEXT.not_enough_gold, kind: 'warn' });
+      return false;
+    }
+    return this.network.sendWarship(chk.root, tile);
   }
 
   /** "SAVAŞ GEMİSİ": limana gümrük gemisi konuşlandır (25K altın). Gönderildiyse true. */

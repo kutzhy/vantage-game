@@ -55,7 +55,7 @@ export function defensePostMultiplierAt(map, tile, defender) {
 }
 
 export const COMBAT_CONFIG = Object.freeze({
-  attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme (alttaki yüzde düğmeleri)
+  attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme düğme kimlikleri = KARE PAKETLERİ (neutralPackages)
   fullAttackPercent: 75,     // rakip / kabile saldırısı ve deniz çıkarması: evdeki askerin %75'i (kalan %25 savunma + üretim)
   maxActiveAttacks: 6,     // oyuncu başına eşzamanlı kara saldırısı
   minAttackTroops: 100,      // bir saldırıya ayrılabilecek en az asker
@@ -63,8 +63,10 @@ export const COMBAT_CONFIG = Object.freeze({
 
   // Saldırı hızı (saniyede fethedilen "ova karosu" bütçesi) - Revizyon 35: 5 + havuz/4000, tavan 12
   // (Revizyon 29: 6 + havuz/3000, tavan 16; oyuncu geri bildirimi: "çok hızlı alan alıyorum, yavaşlat")
-  baseTilesPerSecond: 5,
-  tilesPerSecondPerTroop: 1 / 4000,
+  // Revizyon 41: HIZ asker sayısıyla artar ama YUMUŞAK DOYAR (üstel): hız = taban + (tavan - taban) x (1 - e^(-havuz/ölçek)).
+  // Az askerle yavaş, çok askerle belirgin hızlı, aşırı büyük orduda bile tavanı aşmaz (güçlü ile zayıf hissedilir, aşırı hız yok).
+  baseTilesPerSecond: 4,
+  speedScaleTroops: 18000,   // havuz bu kadarken hız, taban-tavan farkının ~%63'üne ulaşır
   maxTilesPerSecond: 12,
   // Oyuncu başına TÜM rakip saldırılarının toplam hızı bu tavanı aşamaz (aşarsa her saldırı orantılı yavaşlar).
   // Sahipsiz toprağa genişleme bu tavana dahil değildir (kendi 8-50 karo/sn aralığı vardır).
@@ -85,16 +87,20 @@ export const COMBAT_CONFIG = Object.freeze({
     Object.freeze({ upTo: 1800, cost: 70 }),
     Object.freeze({ upTo: Infinity, cost: 100 }),
   ]),
-  // TEK GENİŞLEMEDE kazanılabilecek en çok karo: 150 + mevcut toprağın %40'ı. Seçilen yüzde bunu aşarsa yalnızca
-  // tavana yetecek kadar asker harcanır, kalanı evde kalır (boşa gitmez). Örn. 400 karoda tavan 310, 1200 karoda 630.
-  neutralCapBase: 150,
-  neutralCapPerTile: 0.4,
-  // Sahipsiz toprağa genişleme sonu bellidir: seçilen yüzdenin alacağı alan yaklaşık neutralDurationSec (15)
-  // saniyede dolar (en az 8, en çok 50 karo/sn). Revizyon 35: eskiden 6 sn / 20-120 karo/sn idi ve %25 bile
-  // saniyeler içinde koca bir alan alıyordu (oyuncu geri bildirimi); şimdi aynı yüzde ~2,5 kat yavaş dolar.
-  neutralTilesPerSecond: 8,
-  neutralMaxTilesPerSecond: 50,
-  neutralDurationSec: 15,
+  // KARE PAKETİ (Revizyon 41): sahipsiz toprağa genişleme artık askerin yüzdesi DEĞİL, sabit KARE sayısıdır.
+  // Alttaki 5 düğme (tel protokolünde eski 10/25/35/50/75 kimlikleri) şu karo paketlerini seçer; paket asker sayısına
+  // bağlı değildir. Asker yalnızca ödeme aracıdır (kademeli karo maliyeti, neutralCostTiers): yetmezse alabildiği kadar alınır.
+  neutralPackages: Object.freeze({ 10: 25, 25: 60, 35: 120, 50: 200, 75: 320 }),
+  neutralPackageDefault: 60, // bilinmeyen kimlik için
+  // Ev rezervi: bir saldırıya / genişlemeye ayrılan toplam asker evdeki askerin en çok %75'idir; ilk gönderimde kalan %25
+  // "ev tabanı" olur ve aynı hedefe art arda dokunuşlar bu tabanın altına inemez (Revizyon 41).
+  maxCommitPercent: 75,
+  neutralSpendMargin: 1.15,  // paket ödemesine pay: yüksek plato (pahalı) karoları paketi tamamlayabilsin; artan asker eve döner
+  targetSnapRadius: 12,      // tıklanan karo hedefe ait değilse en yakın hedef karosu bu yarıçapta aranır
+  // Sahipsiz toprağa genişleme (Revizyon 41): aynı doygun eğri, kendi aralığı: 6 .. 28 karo/sn (eskiden 8 .. 50, süreye göreydi).
+  neutralTilesPerSecond: 6,
+  neutralMaxTilesPerSecond: 28,
+  neutralSpeedScaleTroops: 25000,
   minTileCost: 4,            // savunmalı karoda minimum maliyet
   // SALDIRAN AVANTAJI (Revizyon 19): saldırmak kazandırmalı. Saldıran, savunanın karo yoğunluğunun %60'ını öder;
   // savunan ise yoğunluğun tamamını kaybeder (yaklaşık 2,5:1 takas). Savunma Karakolu (x3) ve plato (x1.4) hâlâ zorlaştırır.
@@ -194,23 +200,23 @@ export function neutralTileCostFor(tiles) {
   return COMBAT_CONFIG.neutralCostTiers[COMBAT_CONFIG.neutralCostTiers.length - 1].cost;
 }
 
-/** Tek genişlemede alınabilecek en çok karo (150 + toprağın %40'ı). */
-export function neutralExpansionCap(tiles) {
-  const t = Math.max(0, tiles || 0);
-  return Math.floor(COMBAT_CONFIG.neutralCapBase + COMBAT_CONFIG.neutralCapPerTile * t);
+/** Genişleme düğmesinin (eski yüzde kimliği) sabit KARE paketi. Asker sayısına bağlı DEĞİL (Revizyon 41). */
+export function neutralPackageTiles(percent) {
+  const v = COMBAT_CONFIG.neutralPackages[percent];
+  return Number.isInteger(v) ? v : COMBAT_CONFIG.neutralPackageDefault;
 }
 
 /**
- * `budget` askerle, `startTiles` karodan başlayarak sahipsiz toprakta yaklaşık kaç ova karosu alınır ve bunun için kaç asker
- * harcanır? (kademeli maliyet + tek genişleme tavanı; tahmin). {tiles, spend}
+ * `limitTiles` karoluk paketi, `startTiles` karodan başlayarak, en çok `budget` askerle alırken tahmini
+ * {tiles, spend}: kademeli maliyet, asker yetmezse alabildiği kadar. (Önizleme + sunucu aynı işlevi kullanır.)
  */
-export function neutralExpansionPlan(budget, startTiles) {
-  let left = Math.max(0, budget || 0);
+export function neutralPackagePlan(limitTiles, startTiles, budget = Infinity) {
+  let left = budget === Infinity ? Infinity : Math.max(0, budget || 0);
   let tiles = Math.max(0, startTiles || 0);
-  const cap = neutralExpansionCap(tiles);
+  const limit = Math.max(0, Math.floor(limitTiles || 0));
   let got = 0;
   let spend = 0;
-  while (left > 0 && got < cap) {
+  while (got < limit) {
     const c = neutralTileCostFor(tiles);
     if (left < c) break;
     left -= c;
@@ -221,9 +227,10 @@ export function neutralExpansionPlan(budget, startTiles) {
   return { tiles: got, spend };
 }
 
-/** İstemci önizlemesi ("~N karo") ve testler kullanır. */
-export function neutralExpansionEstimate(budget, startTiles) {
-  return neutralExpansionPlan(budget, startTiles).tiles;
+/** İstemci önizlemesi ("~N karo") ve testler: paket (percent kimliği) + eldeki askerle kaç karo alınır. */
+export function neutralExpansionEstimate(percent, startTiles, troops = Infinity) {
+  const budget = troops === Infinity ? Infinity : Math.floor((troops * COMBAT_CONFIG.maxCommitPercent) / 100);
+  return neutralPackagePlan(neutralPackageTiles(percent), startTiles, budget).tiles;
 }
 
 // ---------------------------------------------------------------------
@@ -570,6 +577,8 @@ export class Combat {
         naval: !!a.naval,
         startedAt: a.startedAt,
         captured: a.captured || 0,
+        tileLimit: a.tileLimit || 0,
+        homeFloor: Number.isFinite(a.homeFloor) ? a.homeFloor : null,
       })),
       alliances: [...dip.alliances],
       proposals: [...dip.proposals],
@@ -633,7 +642,7 @@ export class Combat {
       if (!isOwner(n.attacker) || !inMap(n.portTile) || !inMap(n.destTile)) continue;
       this.navalInvasions.set(n.id, {
         id: n.id, attacker: n.attacker, portTile: n.portTile, destTile: n.destTile,
-        troops: num(n.troops), departAt: num(n.departAt), arriveAt: num(n.arriveAt),
+        troops: num(n.troops), tileLimit: Math.max(0, num(n.tileLimit)), departAt: num(n.departAt), arriveAt: num(n.arriveAt),
       });
     }
 
@@ -670,6 +679,8 @@ export class Combat {
         reachedExtra: Number.isFinite(a.reachedExtra) ? a.reachedExtra : null,
         startedAt: num(a.startedAt),
         captured: num(a.captured, 1), // eski yedeklerde bilinmiyor: yanlış-tık korumasına girmesin
+        tileLimit: Math.max(0, num(a.tileLimit)),
+        homeFloor: Number.isFinite(a.homeFloor) ? a.homeFloor : undefined,
       };
       this._collectFrontier(attack);
       if (attack.heap.size === 0) { refund(attack); continue; }
@@ -792,11 +803,17 @@ export class Combat {
     }
 
     // Hedef karo: geçerli kara karosu ve hedef sahibine ait olmalı; değilse yön yok sayılır
+    // Revizyon 41: tıklanan karo hedef sahibine ait değilse (kıyı, komşu, sınır boşluğu) YÖN KAYBOLMAZ: en yakın hedef karosuna
+    // yakalanır; dalga her zaman hedefle ortak sınırın TAMAMINDAN başlar, tıklanan yere en yakın cepheler öne alınır.
     let tTile = -1;
     if (Number.isInteger(targetTile) && targetTile >= 0 && targetTile < this.map.size &&
-        this.map.terrain[targetTile] !== TERRAIN.WATER && this.map.owner[targetTile] === targetId) {
-      if (this.map.ruinUntil[targetTile] > this.time) return { ok: false, reason: 'ruins' };
-      tTile = targetTile;
+        this.map.terrain[targetTile] !== TERRAIN.WATER) {
+      if (this.map.owner[targetTile] === targetId) {
+        if (this.map.ruinUntil[targetTile] > this.time) return { ok: false, reason: 'ruins' };
+        tTile = targetTile;
+      } else {
+        tTile = this._nearestOwnedTile(targetTile, targetId, cfg.targetSnapRadius);
+      }
     }
 
     const key = `${attackerId}:${targetId}`;
@@ -805,16 +822,27 @@ export class Combat {
       return { ok: false, reason: 'too_many_attacks' };
     }
 
-    let committed = Math.floor((this.troops.getTroops(attackerId) * percent) / 100);
-    // Sahipsiz toprakta tek genişleme tavanı (Revizyon 36): yalnızca tavana yetecek asker harcanır, fazlası evde kalır.
+    let attack = existingId !== undefined ? this.attacks.get(existingId) : null;
+    const homeTroops = this.troops.getTroops(attackerId);
+    // EV REZERVİ (Revizyon 41): bir seferde evdeki askerin en çok %75'i; aynı hedefe art arda dokunuşlar ilk gönderimde kalan
+    // "ev tabanının" altına inemez (eskiden her dokunuş kalanın yine %75'ini gönderiyordu: 25% -> 6% -> 1,5%).
+    let available = Math.floor((homeTroops * cfg.maxCommitPercent) / 100);
+    if (attack && Number.isFinite(attack.homeFloor)) available = Math.min(available, Math.max(0, Math.floor(homeTroops - attack.homeFloor)));
+    let committed;
+    let tileLimit = 0;
     if (targetId === OWNER.NONE) {
-      const plan = neutralExpansionPlan(committed, this.map.tileCount[attackerId]);
-      if (plan.tiles >= neutralExpansionCap(this.map.tileCount[attackerId])) committed = Math.min(committed, Math.ceil(plan.spend));
+      // KARE PAKETİ: asker sayısından bağımsız sabit karo; asker yalnızca ödeme aracı (yetmezse alabildiği kadar).
+      tileLimit = neutralPackageTiles(percent);
+      const plan = neutralPackagePlan(tileLimit, this.map.tileCount[attackerId], available);
+      tileLimit = plan.tiles;
+      committed = Math.ceil(plan.spend * cfg.neutralSpendMargin);
+      committed = Math.min(committed, available);
+    } else {
+      committed = Math.min(Math.floor((homeTroops * percent) / 100), available);
     }
     if (committed < cfg.minAttackTroops) return { ok: false, reason: 'not_enough_troops' };
 
     // Cephe ortak sınır olmadan saldırı geçersiz
-    let attack = existingId !== undefined ? this.attacks.get(existingId) : null;
     let fresh = null;
     if (!attack) {
       fresh = {
@@ -831,6 +859,8 @@ export class Combat {
         reachedExtra: null,
         startedAt: this.time,
         captured: 0,
+        tileLimit: 0,        // sahipsiz genişlemede KARE paketi (0 = sınırsız; yalnızca havuz / sınır bitirir)
+        homeFloor: Math.max(0, homeTroops - Math.floor((homeTroops * cfg.maxCommitPercent) / 100)), // ev tabanı
       };
       this._collectFrontier(fresh);
       if (fresh.heap.size === 0) return { ok: false, reason: 'no_border' };
@@ -858,6 +888,7 @@ export class Combat {
 
     if (attack) {
       attack.pool += pool;
+      if (targetId === OWNER.NONE && attack.tileLimit > 0) attack.tileLimit += tileLimit; // yeni paket eskisine eklenir
       // Yeni bir hedef karo verildiyse cephe yönü değişir: bekleyen karoların anahtarı yeniden hesaplanır
       if (tTile >= 0 && tTile !== attack.targetTile) {
         attack.targetTile = tTile;
@@ -871,6 +902,7 @@ export class Combat {
     attack = fresh;
     attack.id = this.nextId++;
     attack.pool = pool;
+    attack.tileLimit = targetId === OWNER.NONE ? tileLimit : 0;
     this.attacks.set(attack.id, attack);
     this.attackKeys.set(key, attack.id);
     this.events.push({
@@ -953,7 +985,18 @@ export class Combat {
       return { ok: false, reason: 'cooldown' };
     }
 
-    const committed = Math.floor((this.troops.getTroops(attackerId) * percent) / 100);
+    // Revizyon 41: boş kıyıya çıkarma da KARE paketiyle sınırlıdır (eskiden tavansızdı: %75 çıkarma tek seferde binlerce karo alabiliyordu)
+    const homeTroops = this.troops.getTroops(attackerId);
+    const available = Math.floor((homeTroops * cfg.maxCommitPercent) / 100);
+    let committed;
+    let tileLimit = 0;
+    if (destOwner === OWNER.NONE) {
+      const plan = neutralPackagePlan(neutralPackageTiles(percent), map.tileCount[attackerId], available);
+      tileLimit = plan.tiles;
+      committed = Math.min(Math.ceil(plan.spend * cfg.neutralSpendMargin), available);
+    } else {
+      committed = Math.min(Math.floor((homeTroops * percent) / 100), available);
+    }
     if (committed < cfg.minAttackTroops) return { ok: false, reason: 'not_enough_troops' };
 
     if (this._isPlayerTarget(destOwner)) this._endProtection(attackerId, 'naval');
@@ -969,6 +1012,7 @@ export class Combat {
       portTile,
       destTile,
       troops: committed,
+      tileLimit,
       departAt: this.time,
       arriveAt: this.time + durationMs,
     };
@@ -1023,6 +1067,7 @@ export class Combat {
       reachedExtra: null,
       startedAt: this.time,
       captured: 0,
+      tileLimit: destOwner === OWNER.NONE ? Math.max(0, inv.tileLimit || 0) : 0,
     };
     this.attacks.set(attack.id, attack);
     this.events.push({
@@ -1082,15 +1127,14 @@ export class Combat {
     this.returns = keep;
   }
 
-  /** Bir saldırının HAM hızı (karo/sn): 5 + havuz/4000, tavan 12; sahipsiz genişlemede 8-50 aralığı (kademeli maliyet). */
+  /** Bir saldırının HAM hızı (karo/sn): 4 .. 12, asker sayısıyla yumuşak doygun artar; sahipsiz genişlemede 6 .. 28 (Revizyon 41). */
   _rawSpeed(attack) {
     const cfg = COMBAT_CONFIG;
-    let speed = Math.min(cfg.maxTilesPerSecond, cfg.baseTilesPerSecond + attack.pool * cfg.tilesPerSecondPerTroop);
+    const sat = (pool, scale) => 1 - Math.exp(-Math.max(0, pool) / scale);
+    let speed = cfg.baseTilesPerSecond + (cfg.maxTilesPerSecond - cfg.baseTilesPerSecond) * sat(attack.pool, cfg.speedScaleTroops);
     if (attack.target === OWNER.NONE) {
       attack.poolPeak = Math.max(attack.poolPeak || 0, attack.pool); // destek askeri gelirse hız yeniden hesaplanır
-      const cost = neutralTileCostFor(this.map.tileCount[attack.attacker]);
-      const want = attack.poolPeak / cost / cfg.neutralDurationSec;
-      speed = Math.max(speed, Math.min(cfg.neutralMaxTilesPerSecond, Math.max(cfg.neutralTilesPerSecond, want)));
+      speed = cfg.neutralTilesPerSecond + (cfg.neutralMaxTilesPerSecond - cfg.neutralTilesPerSecond) * sat(attack.poolPeak, cfg.neutralSpeedScaleTroops);
     }
     return speed;
   }
@@ -1151,7 +1195,12 @@ export class Combat {
       conquered++;
 
       if (!this.attacks.has(attack.id)) return;
-      // Sahipsiz toprakta "hedefe ulaşıldı" bitişi YOK: seçilen yüzde kadar asker harcanana (veya sınır bitene) kadar sürer.
+      // Revizyon 41: KARE paketi doldu -> genişleme biter, artan asker eve döner (_endAttack)
+      if (attack.tileLimit > 0 && (attack.captured || 0) >= attack.tileLimit) {
+        this._endAttack(attack, 'limit');
+        return;
+      }
+      // Sahipsiz toprakta "hedefe ulaşıldı" bitişi YOK: paket dolana (veya asker / sınır bitene) kadar sürer.
       if (target !== OWNER.NONE && attack.reachedExtra !== null && attack.reachedExtra <= 0) {
         this._endAttack(attack, 'reached');   // hedefe ulaşıldı ve çevre pekiştirildi
         return;
@@ -1258,6 +1307,28 @@ export class Combat {
     // Deterministik sapma (rastgele sayı üretecini tüketmez)
     key += (((Math.imul(tile, 2654435761) >>> 8) & 1023) / 1023) * w.jitter;
     return key;
+  }
+
+  /** `tile` çevresinde (kare yarıçap `radius`) `owner`'a ait en yakın kara karosu; yoksa -1 (Revizyon 41: hedef karo yakalama). */
+  _nearestOwnedTile(tile, owner, radius) {
+    const map = this.map;
+    const cx = tile % map.width;
+    const cy = (tile / map.width) | 0;
+    let best = -1;
+    let bestD = Infinity;
+    for (let dy = -radius; dy <= radius; dy++) {
+      const y = cy + dy;
+      if (y < 0 || y >= map.height) continue;
+      for (let dx = -radius; dx <= radius; dx++) {
+        const x = cx + dx;
+        if (x < 0 || x >= map.width) continue;
+        const i = y * map.width + x;
+        if (map.owner[i] !== owner || map.terrain[i] === TERRAIN.WATER || map.ruinUntil[i] > this.time) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD || (d === bestD && i < best)) { bestD = d; best = i; }
+      }
+    }
+    return best;
   }
 
   /** Bekleyen karoların anahtarlarını (hedef değiştiğinde) yeniden hesaplar. */

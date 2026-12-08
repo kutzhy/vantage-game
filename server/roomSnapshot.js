@@ -73,6 +73,7 @@ export function captureGame(g) {
     combat: g.combat.exportState(),
     ai: g.ai.exportState(),
     trade: g.trade ? g.trade.exportState() : null, // ticaret gemileri + savaş gemileri (Revizyon 35)
+    convoy: g.convoy ? g.convoy.exportState() : null, // yoldaki kamyonlar (yollar taramayla yeniden kurulur; Revizyon 43)
     ledger: g.ledger ? g.ledger.exportState() : null, // görev / başarım sayaçları
     report: g.report ? g.report.exportState() : null, // maç raporu sayaçları (Revizyon 26)
   };
@@ -95,6 +96,7 @@ export function applyGame(g, state) {
   g.economy.importState(state.economy || {});
   g.ai.importState(state.ai || {});
   if (g.trade) g.trade.importState(state.trade || null); // eski yedekte yoksa boş başlar
+  if (g.convoy) g.convoy.importState(state.convoy || null); // eski yedekte yoksa boş başlar
   if (g.ledger) g.ledger.importState(state.ledger || null);
   if (g.report) g.report.importState(state.report || null); // eski yedekte yoksa boş başlar
 

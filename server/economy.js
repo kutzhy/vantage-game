@@ -30,6 +30,7 @@ export class Economy {
     this.income = new Float64Array(OWNER_ARRAY_SIZE); // dakikalık gelir (HUD için)
     this.conquestGain = new Float64Array(OWNER_ARRAY_SIZE); // gönderilmemiş fetih altını (balon için)
     this.suddenDeath = false;
+    this.convoy = null; // Revizyon 43: ConvoySystem (varsa beklenen konvoy geliri HUD gelirine eklenir; altın varışta ödenir)
     for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) this.gold[o] = ECONOMY.startingGold;
   }
 
@@ -88,7 +89,8 @@ export class Economy {
     for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) {
       if (!this.troops.isAlive(o)) { this.income[o] = 0; continue; }
       const perMin = this.incomePerMinute(o);
-      this.income[o] = perMin;
+      // HUD'daki dakikalık gelire beklenen konvoy geliri eklenir; konvoy altını ayrıca kamyon VARINCA ödendiği için burada eklenmez
+      this.income[o] = perMin + (this.convoy ? this.convoy.incomePerMinute(o) : 0);
       this.add(o, (perMin * dtSeconds) / 60);
     }
     // Fetih geliri

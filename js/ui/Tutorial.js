@@ -34,7 +34,7 @@ const STEPS = Object.freeze([
   {
     id: 'expand',
     title: 'TOPRAĞINI GENİŞLET',
-    body: 'Parlayan boş araziye ÇİFT dokun. Askerlerin orayı hızla ele geçirir, her karo altın kazandırır.',
+    body: 'Parlayan boş araziye ÇİFT dokun. Alttaki sayı düğmesi kaç KARE alacağını seçer; askerlerin orayı ele geçirir, her karo altın kazandırır.',
   },
   {
     id: 'factory',

@@ -233,7 +233,7 @@ export class AIManager {
       if (fill < 0.4 || active >= 1) return;
       const border = this._scanBorder(owner);
       if (!border.has(OWNER.NONE)) return;
-      this.combat.launchAttack(owner, OWNER.NONE, fill > 0.75 ? 25 : 10);
+      this.combat.launchAttack(owner, OWNER.NONE, fill > 0.75 ? 35 : 25); // Revizyon 41: kimlik = KARE paketi (35 = 120 karo, 25 = 60 karo)
       return;
     }
 

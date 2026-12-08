@@ -628,8 +628,12 @@ export class Network extends Emitter {
     return this._send(NET_EVENTS.ACTION_NAVAL, { portTile, destTile, percent });
   }
 
-  /** Liman'a savaş gemisi (gümrük) konuşlandır; portTile = limanın herhangi bir karosu. */
-  sendWarship(portTile) {
+  /**
+   * Savaş gemisi (gümrük) konuşlandır. `portTile` = limanın herhangi bir karosu (eski yol: rıhtıma konur);
+   * `stationTile` (Revizyon 41, İNŞA menüsü) = limana yakın seçilen deniz karosu (verilirse liman sunucuda bulunur).
+   */
+  sendWarship(portTile, stationTile = -1) {
+    if (Number.isInteger(stationTile) && stationTile >= 0) return this._send(NET_EVENTS.ACTION_WARSHIP, { stationTile });
     return this._send(NET_EVENTS.ACTION_WARSHIP, { portTile });
   }
 

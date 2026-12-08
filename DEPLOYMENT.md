@@ -240,3 +240,21 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **`world:snapshot`:** yeniden bağlanma snapshot'ına `diplomacy` ({ allies, traitors, proposalsIn }) eklendi; yalnızca o oyuncuya gider (ittifaklar özel). Maç başı oda yayınında bu alan yoktur.
 - **Geri dönüş:** önceki sürüme dönmek güvenlidir (veri biçimi değişmedi); yalnızca `ALLOW_*` bayrakları geri dönülen eski sürümde yeniden etkili olur, o yüzden Render'da silinmiş kalmaları gerekir.
 
+
+## Revizyon 41 (kare paketi, ev rezervi, çıkarma, plaka, savaş gemisi istasyonu, hız eğrisi)
+- **Değişen sunucu dosyaları:** `server/server.js` (eğitim hakkı `beginMatch`'te; `handleAttack` / `handleNaval` rakipte %75'e zorlar; `handleWarship` `{stationTile}` kabul eder), `server/database.js` (yalnızca yorum). Veri biçimi aynı; **eski kayıtlar bozulmaz**, önceki sürüme dönmek güvenli.
+- **Ağ:** `action:warship` yükü `{stationTile}` (yeni) ya da `{portTile}` (eski). Eski istemci eski yükü göndermeye devam eder. `exportState` / `importState` saldırıya `tileLimit`, `homeFloor` alanlarını ekler (eski yedekte yoksa 0 / sınırsız kabul edilir).
+- **Render:** ek ortam değişkeni YOK; yeniden dağıtım yeterli. Kare paketi ve hız değerleri `COMBAT_CONFIG` içindedir (`neutralPackages`, `maxCommitPercent`, `targetSnapRadius`, `speedScaleTroops`, `neutralSpeedScaleTroops`); dengeyi oynamak için yalnızca bu sabitler değişir.
+- **Doğrulama:** Vite derlemesi bu ortamda çalıştırılamadığı için Render'da ya da yerelde `npm run build` (ardından `verifyBuild`) bir kez denenmelidir; otomatik testler dağıtım paketinde değil, geliştirme ortamındadır.
+
+## Revizyon 42 (2.5D bina görselleri)
+- **Yeni dosya:** `js/ui/BuildingArt.js` (yalnızca istemci). **Değişen:** `js/scenes/GameScene.js` (bitmiş binalar Image havuzundan; `_drawBuildingShape` sonuna `skipIcon`). Sunucu, ağ ve veri biçimi değişmedi; önceki sürüme dönmek güvenli.
+- **Dağıtım:** ek ayar yok. Görsel bellek: ilk görünüşte bina türü başına bir doku (Şehir ve Karakol için sahip rengi başına). Bir oyunda en çok birkaç MB.
+- **Doğrulama:** Vite derlemesi bu ortamda çalıştırılamadı; Render'da `npm run build` ve ardından oyunda her bina türünü bir kez kurup görsele bakılmalı.
+
+## Revizyon 43 (Fabrika–Şehir yolları ve kamyon konvoyu)
+- **Yeni dosyalar:** `js/systems/Convoy.js`, `js/systems/RoadPath.js` (sunucu + istemci ortak). **Değişen:** `server/server.js` (konvoy kurulumu, tick, `roads` alanı), `server/economy.js` (HUD gelirine beklenen konvoy geliri), `server/roomSnapshot.js` (yedek bölümü `convoy`), `server/eventFilter.js` (`raider`), `js/systems/ClientWorld.js`, `js/scenes/GameScene.js`, `js/ui/BuildingArt.js` (`drawTruck`), `js/config.js` (Fabrika / Şehir açıklaması).
+- **Ağ:** `world:snapshot` ve `world:stats` paketlerine isteğe bağlı `roads` alanı eklendi (yoksa eski istemci yok sayar); yeni olaylar `convoy:*`. Eski istemci bu olayları yok sayar (kamyon görünmez ama gelir sunucuda işler).
+- **Yedek:** `convoy` bölümü eski yedeklerde yoksa boş başlar (geriye uyumlu); önceki sürüme dönmek güvenli (fazladan bölüm yok sayılır).
+- **Denge sabitleri:** `CONVOY_CONFIG` (`js/systems/Convoy.js`): `capRate` (0,25), `maxLinksPerFactory` (3), `intervalMs` (20 sn), `cargoBase` / `cargoPerTile` / `cargoMax`, `srcShare` (0,7), `raidShare` (0,5), `maxTrucksTotal` (96). Konvoyu kapatmak için `maxLinksPerFactory: 0`.
+- **Performans:** yol taraması 6 sn'de bir, tarama başına en çok 30 yeni A* hesabı (sonuçlar önbellekte); kararlı durumda tick maliyeti ihmal edilebilir.

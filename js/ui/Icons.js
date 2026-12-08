@@ -11,7 +11,7 @@
 //   - Logo (kalkan + dünya haritası + iç içe V) drawLogo ile çizilir.
 //
 // Kimlikler (id):
-//   binalar : b_post b_factory b_city b_sam b_port b_silo
+//   binalar : b_post b_factory b_city b_sam b_port b_silo  (+ b_warship: savaş gemisi, İNŞA menüsü kartı)
 //   rütbeler: rank_0 .. rank_15 (Er ... Mareşal)
 //   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro
 //   genel   : soldier token gold globe clock swords store lock unlock gift eye stop
@@ -188,6 +188,19 @@ function bSam(g, cx, cy, r, c) {
   tube(-0.17, 1);
   tube(0.17, 0.62);
   k.path([px - 0.1, py + 0.05, px + 0.18, py - 0.2], k.lw * 0.9);
+}
+
+function bWarship(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Gövde (yandan görünüş): geniş tekne, sivri baş
+  k.poly([-0.9, 0.12, 0.9, 0.12, 0.62, 0.62, -0.66, 0.62]);
+  // Kule + top namlusu + direk
+  k.poly([-0.28, -0.3, 0.3, -0.3, 0.42, 0.12, -0.42, 0.12]);
+  k.path([0.3, -0.12, 0.88, -0.28], k.lw * 1.2);
+  k.path([-0.05, -0.3, -0.05, -0.78], k.lw);
+  k.path([-0.05, -0.78, 0.3, -0.66, -0.05, -0.54], k.lw * 0.8);
+  // Dalga
+  k.path([-0.9, 0.82, -0.45, 0.72, 0, 0.82, 0.45, 0.72, 0.9, 0.82], k.lw * 0.9);
 }
 
 function bPort(g, cx, cy, r, c) {
@@ -635,6 +648,7 @@ const DRAWERS = {
   b_city: bCity,
   b_sam: bSam,
   b_port: bPort,
+  b_warship: bWarship,
   b_silo: bSilo,
   bomb_napalm: bombNapalm,
   bomb_chem: bombChem,
@@ -686,6 +700,7 @@ export const BUILDING_ICON = Object.freeze({
   SAM: 'b_sam',
   PORT: 'b_port',
   MISSILE_SILO: 'b_silo',
+  WARSHIP: 'b_warship',
 });
 
 /** Bomba kimliği -> ikon + renk kodu (kırmızı / yeşil / sarı / mor). */

@@ -70,6 +70,7 @@ import { assignSpawnColors } from './colors.js';
 import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
 import { Economy } from './economy.js';
 import { TradeSystem } from '../js/systems/Trade.js';
+import { ConvoySystem } from '../js/systems/Convoy.js';
 import { DeltaRouter } from './interest.js';
 import { AccountStore } from './database.js';
 import { MatchLedger, applyMatch as applyMatchProgress } from './progress.js';
@@ -428,7 +429,10 @@ function buildGameSystems(seed, opts = {}) {
   const ai = new AIManager({ map, troops, combat, seed: seed ^ 0x85ebca6b, economy });
   // Liman sistemi (Revizyon 35): ticaret gemileri + savaş gemisi gümrüğü
   const trade = new TradeSystem({ map, combat, economy, seed });
-  return { map, troops, combat, economy, ai, trade };
+  // Konvoy sistemi (Revizyon 43): Fabrika - Şehir yolları + kamyonlar; beklenen geliri HUD'a economy.convoy verir
+  const convoy = new ConvoySystem({ map, combat, economy, seed });
+  economy.convoy = convoy;
+  return { map, troops, combat, economy, ai, trade, convoy };
 }
 
 /** Sistemleri maç durumuyla (yönlendirici, sınır kutuları, sayaçlar) sarar. */
@@ -528,6 +532,7 @@ function sendSnapshot(target, room, ownerId = null) {
     constructions: g.combat.construction.list().map((r) => ({ id: r.id, root: r.root, owner: r.owner, building: r.building, startAt: r.startAt, endAt: r.endAt })),
     troops: g.troops.getSnapshot(),
     tribes: g.ai.tribes,
+    roads: g.convoy ? g.convoy.roadList() : [], // Fabrika - Şehir yolları (Revizyon 43)
     t: g.combat.time,
   });
 }
@@ -538,6 +543,9 @@ function broadcastStats(room) {
   if (!g) return;
   const all = g.troops.getSnapshot();
   const warships = g.trade ? g.trade.warshipList() : [];
+  // Yollar yalnızca DEĞİŞİNCE gider (sürüm numarası); yeni bağlananlar zaten snapshot ile alır
+  const roads = g.convoy && room._roadsSentV !== g.convoy.version ? g.convoy.roadList() : null;
+  if (roads) room._roadsSentV = g.convoy.version;
   for (const p of room.players.values()) {
     if (p.isAI || !p.connected) continue;
     const s = g.troops.getPublicState(p.ownerId);
@@ -554,6 +562,7 @@ function broadcastStats(room) {
         builds: g.combat.construction.countActive(p.ownerId), // süren inşa sayısı (en çok 3)
       },
       warships: warships, // [[id, sahip, liman kökü, rıhtım karosu], ...] (az sayıda; tüm oyunculara)
+      ...(roads ? { roads } : {}),
     });
   }
 }
@@ -594,6 +603,13 @@ function beginMatch(room) {
   room.state = 'playing';
   room.startedAt = Date.now();
   room.game = createGame(room);
+  if (room.tutorial) { // Revizyon 41: eğitim denemesi yalnızca maç başlayınca sayılır (oyun kurulumu başarısızsa hak yenmez)
+    for (const p of room.players.values()) {
+      if (p.isAI || !p.accountId) continue;
+      const pacc = store.get(p.accountId);
+      if (pacc) store.beginTutorial(pacc);
+    }
+  }
 
   io.to(room.id).emit(NET_EVENTS.MATCH_START, {
     ...serializeRoom(room),
@@ -684,6 +700,7 @@ function tickRoom(room) {
   g.combat.tick(dt);
   g.economy.tick(dt);   // pasif + bina geliri, fetih geliri (combat.drainConquests)
   g.trade.tick();       // ticaret gemileri + savaş gemisi gümrüğü (olaylar combat.events kuyruğuna yazılır)
+  g.convoy.tick();      // Fabrika - Şehir yolları + kamyonlar (Revizyon 43)
   g.ai.tick(dt);
   if (room.mode === 'ranked') trackPlacements(room);
 
@@ -1242,7 +1259,7 @@ function joinLobby(socket, rawPayload) {
   };
 
   room.players.set(socket.id, player);
-  if (room.tutorial) store.beginTutorial(acc);
+  // Revizyon 41: eğitim hakkı lobiye girerken DEĞİL maç gerçekten başlayınca düşer (beginMatch). Geri sayımda çıkan hak kaybetmez.
   recordName(store, acc, player.name); // liderlik tablosunda görünen ad (sunucunun temizlediği ad)
   accountRoom.set(acc.id, room.id);
   socket.join(room.id);
@@ -1704,7 +1721,10 @@ function handleAttack(socket, p) {
   }
   // tile: cephenin ilerleyeceği hedef karo (isteğe bağlı; geçersizse yön yok sayılır)
   const tile = isInt(p.tile, 0, ctx.g.map.size - 1) ? p.tile : -1;
-  const res = ctx.g.combat.launchAttack(ctx.owner, p.target, p.percent, tile);
+  // Revizyon 41: rakip / kabile saldırısı SUNUCUDA da hep evdeki askerin %75'idir (istemci düğmesine güvenilmez);
+  // yüzde yalnızca sahipsiz toprakta KARE paketini seçer.
+  const percent = p.target === OWNER.NONE ? p.percent : COMBAT_CONFIG.fullAttackPercent;
+  const res = ctx.g.combat.launchAttack(ctx.owner, p.target, percent, tile);
   if (res.ok) {
     ctx.g.ledger.note(ctx.owner, 'attack');
     tutorialNote(ctx, stepForAttack(p.target, OWNER.NONE));
@@ -1724,7 +1744,8 @@ function handleNaval(socket, p) {
   if (map.owner[p.portTile] !== ctx.owner || map.building[p.portTile] !== BUILDING_CODE.PORT) {
     return reply(socket, 'naval', { ok: false, reason: 'no_port' });
   }
-  const res = ctx.g.combat.launchNavalInvasion(ctx.owner, p.portTile, p.destTile, p.percent);
+  const navalPercent = map.owner[p.destTile] === OWNER.NONE ? p.percent : COMBAT_CONFIG.fullAttackPercent; // Revizyon 41
+  const res = ctx.g.combat.launchNavalInvasion(ctx.owner, p.portTile, p.destTile, navalPercent);
   if (res.ok) ctx.g.ledger.note(ctx.owner, 'naval');
   reply(socket, 'naval', res);
 }
@@ -1733,8 +1754,13 @@ function handleNaval(socket, p) {
 function handleWarship(socket, p) {
   const ctx = actionContext(socket, 'warship');
   if (!ctx) return;
-  if (!p || !isInt(p.portTile, 0, ctx.g.map.size - 1)) return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
-  const res = ctx.g.trade.commissionWarship(ctx.owner, p.portTile);
+  const size = ctx.g.map.size;
+  // Revizyon 41: İNŞA menüsünden gelen istek `stationTile` (limana yakın deniz karosu) taşır; eski istek yalnızca `portTile`.
+  const hasStation = p && p.stationTile !== undefined && p.stationTile !== null;
+  if (!p || (hasStation ? !isInt(p.stationTile, 0, size - 1) : !isInt(p.portTile, 0, size - 1))) {
+    return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
+  }
+  const res = ctx.g.trade.commissionWarship(ctx.owner, hasStation ? -1 : p.portTile, hasStation ? p.stationTile : -1);
   if (res.ok) ctx.g.ledger.note(ctx.owner, 'warship');
   reply(socket, 'warship', res, res.ok ? { gold: Math.floor(ctx.g.economy.getGold(ctx.owner)), cost: res.cost } : {});
 }

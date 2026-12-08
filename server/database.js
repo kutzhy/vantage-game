@@ -279,7 +279,7 @@ export class AccountStore {
     return acc.hasCompletedTutorial !== true && (acc.tutorialAttempts || 0) < TUTORIAL.maxAttempts;
   }
 
-  /** Eğitim odasına girildi: deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
+  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
   beginTutorial(acc) {
     acc.tutorialAttempts = (acc.tutorialAttempts || 0) + 1;
     this._markDirty();

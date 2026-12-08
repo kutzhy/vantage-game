@@ -56,6 +56,7 @@ export const TRADE_CONFIG = Object.freeze({
     goldCost: 25000,
     maxPerOwner: 2,
     radius: 10,              // gümrük menzili (karo)
+    stationRadius: 8,        // Revizyon 41: gemi, bitmiş bir limanın bu kadar karo yakınındaki denize konuşlandırılır
     tollRate: 0.45,          // yükün gümrük payı
     detourMax: 1.8,          // yönlendirilmiş yol / doğrudan yol üst sınırı
   }),
@@ -80,6 +81,32 @@ export function pointSegmentDistance(px, py, ax, ay, bx, by) {
   let t = ((px - ax) * dx + (py - ay) * dy) / len2;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Savaş gemisi istasyonu doğrulaması (Revizyon 41; sunucu da istemci de AYNI işlevi kullanır).
+ * `tile` bir DENİZ karosu olmalı ve `ports` (sahibin BİTMİŞ liman kökleri; `taken`: zaten gemisi olanlar hariç) içinden
+ * birine `stationRadius` karoda yakın ve onunla aynı deniz havzasına açılmalı. En yakın uygun liman seçilir.
+ * Dönüş: { ok, root, reason? }  reason: station_not_water | station_far | no_free_port
+ */
+export function warshipStationCheck(map, tile, ports, taken = new Set()) {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= MAP_SIZE) return { ok: false, reason: 'station_not_water' };
+  if (map.terrain[tile] !== TERRAIN.WATER || map.waterBody[tile] === 0) return { ok: false, reason: 'station_not_water' };
+  const R = TRADE_CONFIG.warship.stationRadius;
+  const tx = map.xOf(tile);
+  const ty = map.yOf(tile);
+  const free = ports.filter((r) => !taken.has(r));
+  if (free.length === 0) return { ok: false, reason: 'no_free_port' };
+  let best = -1;
+  let bestD = Infinity;
+  for (const r of free) {
+    const d = Math.hypot(map.buildingCenterX(r) - tx, map.buildingCenterY(r) - ty);
+    if (d > R || d >= bestD) continue;
+    if (!map.getAdjacentWaterBodies(r, new Set()).has(map.waterBody[tile])) continue;
+    bestD = d;
+    best = r;
+  }
+  return best < 0 ? { ok: false, reason: 'station_far' } : { ok: true, root: best };
 }
 
 export class TradeSystem {
@@ -179,20 +206,35 @@ export class TradeSystem {
   // -------------------------------------------------------------------
   // SAVAŞ GEMİSİ KONUŞLANDIRMA
   // -------------------------------------------------------------------
-  /** Sahibin bitmiş limanına bir savaş gemisi koyar (altın düşer). */
-  commissionWarship(owner, portTile) {
+  /**
+   * Sahibin bitmiş limanına bir savaş gemisi koyar (altın düşer).
+   * `stationTile` (Revizyon 41) verilirse İNŞA menüsündeki yer seçimidir: limana `stationRadius` karo yakın bir deniz karosu;
+   * -1 ise eski davranış (limanın rıhtımı). Bu durumda `portTile` verilmeyebilir: istasyona en yakın uygun liman seçilir.
+   */
+  commissionWarship(owner, portTile, stationTile = -1) {
     const cfg = TRADE_CONFIG.warship;
     const map = this.map;
     if (!this.combat.troops.isAlive(owner)) return { ok: false, reason: REASON.dead };
-    if (!Number.isInteger(portTile) || portTile < 0 || portTile >= MAP_SIZE) return { ok: false, reason: REASON.noPort };
-    const root = map.rootOf(portTile);
-    if (root < 0 || map.owner[root] !== owner || map.building[root] === 0 || !this.builtPorts(owner).includes(root)) {
-      return { ok: false, reason: REASON.noPort };
-    }
-    if (this.warshipOfPort(root)) return { ok: false, reason: REASON.exists };
     if (this.countWarships(owner) >= cfg.maxPerOwner) return { ok: false, reason: REASON.tooMany };
-    const dock = this.dockFor(root);
-    if (dock < 0) return { ok: false, reason: REASON.noSea };
+    let root;
+    let dock;
+    if (Number.isInteger(stationTile) && stationTile >= 0) {
+      const taken = new Set();
+      for (const w of this.warships.values()) taken.add(w.portRoot);
+      const chk = warshipStationCheck(map, stationTile, this.builtPorts(owner), taken);
+      if (!chk.ok) return { ok: false, reason: chk.reason === 'no_free_port' ? (this.builtPorts(owner).length === 0 ? REASON.noPort : REASON.exists) : chk.reason };
+      root = chk.root;
+      dock = stationTile;
+    } else {
+      if (!Number.isInteger(portTile) || portTile < 0 || portTile >= MAP_SIZE) return { ok: false, reason: REASON.noPort };
+      root = map.rootOf(portTile);
+      if (root < 0 || map.owner[root] !== owner || map.building[root] === 0 || !this.builtPorts(owner).includes(root)) {
+        return { ok: false, reason: REASON.noPort };
+      }
+      if (this.warshipOfPort(root)) return { ok: false, reason: REASON.exists };
+      dock = this.dockFor(root);
+      if (dock < 0) return { ok: false, reason: REASON.noSea };
+    }
     if (!this.economy.spend(owner, cfg.goldCost)) return { ok: false, reason: REASON.gold };
     const w = { id: this.nextId++, owner, portRoot: root, station: dock, since: this.time };
     this.warships.set(w.id, w);

@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (105 dosya)"
+echo "VANTAGE kurulumu başlıyor... (108 dosya)"
 
 cat > ".env.example" << '__VANTAGE_EOF__'
 # Bu dosyayı .env.development ve .env.production olarak kopyalayın.
@@ -268,6 +268,24 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **`world:snapshot`:** yeniden bağlanma snapshot'ına `diplomacy` ({ allies, traitors, proposalsIn }) eklendi; yalnızca o oyuncuya gider (ittifaklar özel). Maç başı oda yayınında bu alan yoktur.
 - **Geri dönüş:** önceki sürüme dönmek güvenlidir (veri biçimi değişmedi); yalnızca `ALLOW_*` bayrakları geri dönülen eski sürümde yeniden etkili olur, o yüzden Render'da silinmiş kalmaları gerekir.
 
+
+## Revizyon 41 (kare paketi, ev rezervi, çıkarma, plaka, savaş gemisi istasyonu, hız eğrisi)
+- **Değişen sunucu dosyaları:** `server/server.js` (eğitim hakkı `beginMatch`'te; `handleAttack` / `handleNaval` rakipte %75'e zorlar; `handleWarship` `{stationTile}` kabul eder), `server/database.js` (yalnızca yorum). Veri biçimi aynı; **eski kayıtlar bozulmaz**, önceki sürüme dönmek güvenli.
+- **Ağ:** `action:warship` yükü `{stationTile}` (yeni) ya da `{portTile}` (eski). Eski istemci eski yükü göndermeye devam eder. `exportState` / `importState` saldırıya `tileLimit`, `homeFloor` alanlarını ekler (eski yedekte yoksa 0 / sınırsız kabul edilir).
+- **Render:** ek ortam değişkeni YOK; yeniden dağıtım yeterli. Kare paketi ve hız değerleri `COMBAT_CONFIG` içindedir (`neutralPackages`, `maxCommitPercent`, `targetSnapRadius`, `speedScaleTroops`, `neutralSpeedScaleTroops`); dengeyi oynamak için yalnızca bu sabitler değişir.
+- **Doğrulama:** Vite derlemesi bu ortamda çalıştırılamadığı için Render'da ya da yerelde `npm run build` (ardından `verifyBuild`) bir kez denenmelidir; otomatik testler dağıtım paketinde değil, geliştirme ortamındadır.
+
+## Revizyon 42 (2.5D bina görselleri)
+- **Yeni dosya:** `js/ui/BuildingArt.js` (yalnızca istemci). **Değişen:** `js/scenes/GameScene.js` (bitmiş binalar Image havuzundan; `_drawBuildingShape` sonuna `skipIcon`). Sunucu, ağ ve veri biçimi değişmedi; önceki sürüme dönmek güvenli.
+- **Dağıtım:** ek ayar yok. Görsel bellek: ilk görünüşte bina türü başına bir doku (Şehir ve Karakol için sahip rengi başına). Bir oyunda en çok birkaç MB.
+- **Doğrulama:** Vite derlemesi bu ortamda çalıştırılamadı; Render'da `npm run build` ve ardından oyunda her bina türünü bir kez kurup görsele bakılmalı.
+
+## Revizyon 43 (Fabrika–Şehir yolları ve kamyon konvoyu)
+- **Yeni dosyalar:** `js/systems/Convoy.js`, `js/systems/RoadPath.js` (sunucu + istemci ortak). **Değişen:** `server/server.js` (konvoy kurulumu, tick, `roads` alanı), `server/economy.js` (HUD gelirine beklenen konvoy geliri), `server/roomSnapshot.js` (yedek bölümü `convoy`), `server/eventFilter.js` (`raider`), `js/systems/ClientWorld.js`, `js/scenes/GameScene.js`, `js/ui/BuildingArt.js` (`drawTruck`), `js/config.js` (Fabrika / Şehir açıklaması).
+- **Ağ:** `world:snapshot` ve `world:stats` paketlerine isteğe bağlı `roads` alanı eklendi (yoksa eski istemci yok sayar); yeni olaylar `convoy:*`. Eski istemci bu olayları yok sayar (kamyon görünmez ama gelir sunucuda işler).
+- **Yedek:** `convoy` bölümü eski yedeklerde yoksa boş başlar (geriye uyumlu); önceki sürüme dönmek güvenli (fazladan bölüm yok sayılır).
+- **Denge sabitleri:** `CONVOY_CONFIG` (`js/systems/Convoy.js`): `capRate` (0,25), `maxLinksPerFactory` (3), `intervalMs` (20 sn), `cargoBase` / `cargoPerTile` / `cargoMax`, `srcShare` (0,7), `raidShare` (0,5), `maxTrucksTotal` (96). Konvoyu kapatmak için `maxLinksPerFactory: 0`.
+- **Performans:** yol taraması 6 sn'de bir, tarama başına en çok 30 yeni A* hesabı (sonuçlar önbellekte); kararlı durumda tick maliyeti ihmal edilebilir.
 __VANTAGE_EOF__
 
 cat > "TEST_REHBERI.md" << '__VANTAGE_EOF__'
@@ -1756,6 +1774,55 @@ Yazılımsal Dayanıklılık Raporu'ndaki kritik maddeler koda işlendi. Oyun ku
 - [ ] **Zombi soket (telefon, en önemli):** oyundayken uygulamayı 30-60 sn arka plana atın (ya da bir arama gelsin, ya da uçak modunu açıp kapatın), geri dönün: harita donmuş KALMAMALI; en geç ~2-3 sn içinde "yeniden bağlanıyor" görünüp maça dönmeli ve harita güncellenmeli. Menüde / lobide aynısını deneyin. Wi-Fi'dan mobil veriye geçerken de deneyin.
 - [ ] **İttifak desync:** iki cihazla maç: A ve B ittifak kurar; B'nin interneti kapatılır (uçak modu, 10 sn); bu sırada A ittifakı BOZAR (ya da B kapalıyken süre dolar); B interneti açar. B'de HAİN damgası / müttefik rozeti doğru mu, eski "İTTİFAK" etiketi KALMADI mı? Tersini de deneyin (B kopukken A teklif etsin, B dönünce teklif penceresi çıksın mı?).
 
+
+
+## Revizyon 41 (kare paketi, ev rezervi, cephe yakalama, çıkarma, plaka, savaş gemisi İNŞA menüsünde, hız eğrisi)
+
+Gerçek cihazda denenecekler:
+- [ ] Eğitim: lobiye girip çıkmak hakkı harcamaz; maç başlayınca bir deneme sayılır (hesap menüsünden kalan deneme).
+- [ ] Genişleme düğmeleri **25 / 60 / 120 / 200 / 320 KARE** yazar; boş toprağa çift dokununca asker sayısından bağımsız aynı kadar karo alınır (küçük ve büyük orduyla dene). Artan asker eve döner.
+- [ ] Rakibe "SALDIR": evdeki askerin %75'i çıkar, %25'i evde kalır; art arda 5-6 kez dokunsan da evdeki asker ilk ayrılan %25'in altına inmez.
+- [ ] Rakibe ortak sınırın biraz uzağına / kendi toprağına tıkla: saldırı yine en yakın sınırdan başlar. Kara sınırı yoksa ve limanın varsa otomatik çıkarma olur.
+- [ ] Çıkarma: başka kıyıya (sahipsiz ya da rakip) iç bölgeden de tıkla; "deniz yolu yok" uyarısı limanın erişebildiği kıyılarda çıkmaz. Sahipsiz kıyıda paket kadar karo alınır.
+- [ ] Mağazada hızlıca kaydır / eylemsizlikle bırak: takılma yok, önizlemeler kaydırma bitince canlanır.
+- [ ] İsim plakası: büyük topraklarda kutusuz, kalın konturlu net yazı; küçük / süslü topraklarda pahlı şerit; yakınlaştırıp uzaklaştırınca okunur kalır (en küçük 12 px), yazı hep kendi topraklarının üstünde.
+- [ ] İNŞA menüsünde 7. kart SAVAŞ GEMİSİ: sürükle, limanın ~8 karo yakınındaki denize bırak (yeşil = geçerli, kırmızı = sebep yazar); aynı limana ikinci gemi konmaz.
+- [ ] Hız: 5.000 askerle fetih belirgin yavaş, 50.000 askerle belirgin hızlı, 150.000 askerle çok daha hızlı DEĞİL (yumuşak tavan).
+
+Otomatik testler: sunucu `t46` (eğitim sayımı), `t48` (hız / paket), `t79` (ev rezervi, cephe yakalama, %75, istasyon); istemci `t4`, `t58`, `t65`.
+
+
+## Revizyon 42 (2.5D askeri bina görselleri)
+
+Gerçek cihazda denenecekler (görsel değerlendirme):
+- [ ] Yakınlaşınca (zoom 3-6) her bina hacimli görünür: ön + yan + üst yüz, gölge SAĞ-ALT köşede; renkler mat zeytin / haki / çelik / pas (parlak neon yok).
+- [ ] **Fabrika:** iki yüksek kırmızı-beyaz baca, tepede uyarı ışığı, duman; metal çatı; kamuflaj ağı; tel çit.
+- [ ] **Liman:** iskele, gemi ve konteynerler, vinç kolu ve çapraz halatlar, depo.
+- [ ] **Şehir:** farklı yükseklikte bitişik bloklar, yanan pencereler, çatıda bayrak (kendi renginde) ve radar.
+- [ ] **Savunma Karakolu:** kum torbası halkası, makineli tüfek yuvası, gözetleme kulesi, tel çit.
+- [ ] **SAM:** yukarı açılı füze rampaları, radar anteni, çit.
+- [ ] **Füze Silosu:** açık silo kapağı ve içindeki füze, beton platform, korkuluk, köşelerde kırmızı / turuncu ışıklar.
+- [ ] Rakibin binaları da aynı görselde; altlıktaki renkli çerçeve sahibini gösterir.
+- [ ] Kaydırma / zoom sırasında takılma yok (görseller sabit dokudur); çok sayıda binada FPS düşmez.
+- [ ] Uzaklaşınca (bölge seviyesi) bina görselleri gizlenir; inşaat halindeki bina iskele olarak kalır, bitince görsel gelir; yıkılınca görsel kaybolur.
+- [ ] Sürükle-bırak hayaleti ve inşa kartlarında düz ikon kalması beklenen davranıştır.
+
+Otomatik testler: istemci `t80` (BuildingArt saf çizim, palet, doku önbelleği, havuz, LOD), `t31` (palet sınırı BuildingArt'ı da tarar).
+
+
+## Revizyon 43 (Fabrika–Şehir yolları, kamyon konvoyu)
+
+Gerçek cihazda / maçta denenecekler:
+- [ ] Bir Fabrika ve ona 5–32 karo uzakta bir Şehir kur (ikisi de BİTMİŞ olmalı): en geç ~6 sn içinde aralarında asfalt bir **yol** belirir; kendi yolunun orta çizgisi kendi renginde, rakibinki sönük sarıdır.
+- [ ] Birkaç sn sonra Fabrikadan çıkan küçük **kamyon** yol boyunca Şehre gider; varınca "+N altın" yazısı ve (12 sn'de bir) "Konvoy: +N altın" bildirimi çıkar; altın sayacı artar.
+- [ ] Bir Fabrikanın etrafına 3 Şehir kur: 3 yol açılır; dakikalık gelir göstergesi artar ama Fabrika gelirinin en çok %25'i kadar (12K Fabrika için en çok ~+3K/dk). 4. Şehir yeni yol açmaz.
+- [ ] Rakibin Şehrine yakın bir Fabrika kur (savaşta DEĞİLSEN): yol rakip Şehre de uzanır; teslimatta yükün %70'i sana, %30'u rakibe gider (rakip de kazanır).
+- [ ] O rakiple SAVAŞA gir (saldır): aranızdaki yol kapanır. Yoldaki kamyonun, savaştığın birinin toprağına girerse "Konvoyun yağmalandı" uyarısı gelir. Tersini yap: rakibin yolunun bir karosunu ele geçir, kamyonu yağmalarsan "Düşman konvoyu yağmalandı: +N altın".
+- [ ] Hedef Şehri yık / kaybet: yük yanar, yol kalkar. Kaynak Fabrikayı kaybet: o Fabrikanın kamyonları kaybolur.
+- [ ] Uzaklaşınca (bölge seviyesi) yollar ve kamyonlar gizlenir; yakınlaşınca yollar geri gelir.
+- [ ] Kalabalık odada (çok bina) kaydırma / zoom akıcı kalır.
+
+Otomatik testler: sunucu `t80` (RoadPath, Convoy), istemci `t81` (yol listesi, olaylar, çizim, kamyon).
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2044,11 +2111,11 @@ export const BUILDINGS = Object.freeze({
   }),
   FACTORY: Object.freeze({
     id: 'FACTORY', name: 'Fabrika', goldCost: 55000, size: 2,
-    icon: 'b_factory', color: 0xc28b35, desc: 'Dakikada +12K altın üretir (yığında her ek Fabrika biraz daha verimsiz).',
+    icon: 'b_factory', color: 0xc28b35, desc: 'Dakikada +12K altın üretir (yığında her ek Fabrika biraz daha verimsiz). Yakın Şehirlere kamyon gönderir: ek gelir.',
   }),
   CITY: Object.freeze({
     id: 'CITY', name: 'Şehir', goldCost: 65000, size: 3,
-    icon: 'b_city', color: 0x8a9a45, desc: 'Asker kapasitesini +25K artırır.',
+    icon: 'b_city', color: 0x8a9a45, desc: 'Asker kapasitesini +25K artırır. Yakın Fabrikalardan kamyon gelir.',
   }),
   SAM: Object.freeze({
     id: 'SAM', name: 'SAM', goldCost: 75000, size: 3,
@@ -2770,7 +2837,7 @@ export const NET_EVENTS = Object.freeze({
   // --- Faz 3: İstemci -> Sunucu eylemleri ---
   ACTION_ATTACK: 'action:attack',      // { target, percent }
   ACTION_NAVAL: 'action:naval',        // { portTile, destTile, percent }
-  ACTION_WARSHIP: 'action:warship',    // { portTile }  (Liman'a savaş gemisi / gümrük konuşlandır; Revizyon 35)
+  ACTION_WARSHIP: 'action:warship',    // { portTile } | { stationTile }  (savaş gemisi / gümrük; Revizyon 35, İNŞA menüsü yer seçimi Revizyon 41)
   ACTION_BUILD: 'action:build',        // { tile, building }
   ACTION_DEMOLISH: 'action:demolish',  // { tile }  (kendi yığınından BİR bina yık; iade yok)
   ACTION_CANCEL_BUILD: 'action:cancelBuild', // { id }  (inşayı iptal et; altının %50'si iade, Revizyon 29)
@@ -4763,7 +4830,7 @@ import { HUD } from '../ui/HUD.js';
 import { drawFlameFrame } from '../ui/Neon.js';
 import { flameTick, runtime } from '../ui/UiRuntime.js';
 import { PAL } from '../ui/Plates.js';
-import { plateWorldScale, plateFade, shortRankLabel, shortName } from '../ui/PlateMetrics.js';
+import { plateWorldScale, plateFade, shortRankLabel, shortName, PLATE_RULES } from '../ui/PlateMetrics.js';
 import { drawNameFrame, drawEmblemBadge, PATTERN_KINDS, drawShipHull } from '../ui/CosmeticArt.js';
 import { EMOJI_FONT } from '../ui/Widgets.js';
 import { getFlag, drawFlag } from '../data/flags.js';
@@ -4771,6 +4838,7 @@ import { Effects, BOMB_STYLE } from '../ui/Effects.js';
 import { MapRenderer } from '../ui/MapRenderer.js';
 import { THEME, THEME_CSS, TERRAIN_COLORS, FONT_FAMILY } from '../ui/Theme.js';
 import { drawIcon, makeIcon, setIcon, BUILDING_ICON } from '../ui/Icons.js';
+import { ensureBuildingArt, drawTruck } from '../ui/BuildingArt.js';
 import { getEmote, emoteLook } from '../data/emotes.js';
 import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
@@ -4844,6 +4912,11 @@ const DRAG_REASONS = Object.freeze({
   ruins: 'Bomba krateri: bu bölge bir süre inşa edilemez.',
   not_coastal: 'Liman kıyıya kurulmalı.',
   not_enough_gold: 'Yeterli altın yok.',
+  station_not_water: 'Savaş gemisi denize konur: bir su karosuna dokun.',
+  station_far: 'Savaş gemisi limana en çok 8 karo yakın olmalı.',
+  no_free_port: 'Savaş gemisi için boş bitmiş liman yok.',
+  too_many_warships: 'En çok 2 savaş gemisi konuşlandırabilirsiniz.',
+  no_port: 'Önce bitmiş bir Liman gerekir.',
 });
 
 export class GameScene extends Phaser.Scene {
@@ -4870,8 +4943,10 @@ export class GameScene extends Phaser.Scene {
     this._tapCancelled = false;
     this.selectedTile = null;
     this.labelPool = new Map();
+    this.troopPool = new Map(); // Revizyon 41: asker sayısı ayrı Text (altın renk)
     this.platePool = new Map(); // isim plakası: rütbe, amblem, bayrak, çerçeve (etiketin arkasında)
     this._badgePool = [];       // yığın rozeti metinleri ("ŞEHİR x3")
+    this._artPool = [];         // Revizyon 42: bina 2.5D görselleri (dokuya pişirilmiş Image'lar; harita güncellemesinde yeniden ÇİZİLMEZ)
     this._badgeList = [];
     this._emotes = new Map();   // Askeri İşaret: sahip -> { box, back, icon, id, age, active, cx, cy }
     this._viewDirty = true;     // kamera kutusu değişti mi (sunucuya işaret süzgeci için bildirilir)
@@ -5024,6 +5099,8 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.paintAll(this.world.ownerRGB);
     this.mapRenderer.boostBudget(this.time ? this.time.now : 0, 1200); // açılışta ilk kareler daha hızlı boyanır
     this.ruinGfx = this._addWorld(this.add.graphics(), 1);   // bomba kraterleri (harabe)
+    this.roadGfx = this._addWorld(this.add.graphics(), 1.6); // Revizyon 43: Fabrika - Şehir yolları (yalnızca değişince yeniden çizilir)
+    this._roadsDirty = true;
     this.buildGfx = this._addWorld(this.add.graphics(), 2);
     this.consGfx = this._addWorld(this.add.graphics(), 2.2); // inşa ilerleme çubukları (her karede değil, 150 ms'de bir)
     this._consAcc = 0;
@@ -5037,7 +5114,7 @@ export class GameScene extends Phaser.Scene {
    * Çok karolu bina çizimi: zemin plakası + türe özgü simge.
    * (px, py) = kaplama alanının sol-üst dünya koordinatı, size = karo cinsinden kenar.
    */
-  _drawBuildingShape(g, id, px, py, size, alpha = 1, accent = THEME.text, theme = null) {
+  _drawBuildingShape(g, id, px, py, size, alpha = 1, accent = THEME.text, theme = null, skipIcon = false) {
     const style = BUILDING_STYLE[id];
     const W = size * TILE;
     const cx = px + W / 2;
@@ -5054,7 +5131,9 @@ export class GameScene extends Phaser.Scene {
       g.strokeRect(px + 2, py + 2, W - 4, W - 4);
     }
 
-    // Simge: tek renkli vektör bina ikonu (js/ui/Icons.js), kart ve haritada aynı çizim
+    // Revizyon 42: haritadaki bitmiş binalarda simge yerine 2.5D görsel (BuildingArt dokusu) Image olarak üstüne konur
+    if (skipIcon) return;
+    // Simge: tek renkli vektör bina ikonu (js/ui/Icons.js), kart ve sürükle-bırak hayaletinde aynı çizim
     const r = W * 0.5 * (size >= 3 ? 0.74 : 0.7);
     if (style.shape === 'silo') {
       g.lineStyle(1, style.color, 0.55 * alpha);
@@ -5118,6 +5197,7 @@ export class GameScene extends Phaser.Scene {
     const rgb = this.world.ownerRGB;
     g.clear();
     const stacks = [];
+    let artUsed = 0;
 
     for (let i = 0; i < MAP_SIZE; i++) {
       const code = map.building[i];
@@ -5132,13 +5212,97 @@ export class GameScene extends Phaser.Scene {
       if (map.pending[i] > 0 && map.pending[i] >= map.stack[i]) {
         this._drawScaffoldShape(g, px, py, size, accent); // yalnızca iskele: etkisiz, savunmasız
       } else {
-        this._drawBuildingShape(g, id, px, py, size, 1, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null);
+        const artKey = ensureBuildingArt(this, id, size, accent); // doku yalnızca ilk görünüşte üretilir (önbellek)
+        this._drawBuildingShape(g, id, px, py, size, 1, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, !!artKey);
+        if (artKey) this._showArt(artUsed++, artKey, px, py, size);
       }
       if (map.stack[i] > 1) stacks.push({ px, py, size, id, count: map.stack[i] });
+    }
+    for (let k = artUsed; k < this._artPool.length; k++) {
+      this._artPool[k]._used = false;
+      this._artPool[k].setVisible(false);
     }
     this._badgeList = stacks;
     this._layoutBadges();
     this._buildingsDirty = false;
+  }
+
+  /**
+   * Fabrika - Şehir YOLLARI (Revizyon 43): çakıl kenar + asfalt + kesik orta çizgi. Yalnızca yol listesi değişince çizilir
+   * (kareler arasında yeniden hesap yok); bölge seviyesinde hiç çizilmez. Kendi yollarımın orta çizgisi sahip renginde.
+   */
+  _drawRoads() {
+    const g = this.roadGfx;
+    g.clear();
+    const roads = this.world.roads || [];
+    const me = this.world.youOwner;
+    const pt = (t) => [((t % MAP_WIDTH) + 0.5) * TILE, (Math.floor(t / MAP_WIDTH) + 0.5) * TILE];
+    const stroke = (pts, w, color, alpha) => {
+      g.lineStyle(w, color, alpha);
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+      g.strokePath();
+    };
+    for (const r of roads) {
+      const pts = r.tiles.map(pt);
+      if (pts.length < 2) continue;
+      stroke(pts, 5.2, 0x8a8570, 0.5);   // çakıl / toprak kenar
+      stroke(pts, 3.6, 0x2b2f33, 0.92);  // asfalt
+      // kesik orta çizgi (3 px çizgi / 3 px boşluk)
+      const mine = r.owner === me;
+      const col = mine ? this._ownerColor(r.owner) : 0xd8cf9a;
+      g.lineStyle(0.7, col, mine ? 0.8 : 0.5);
+      let carry = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1];
+        const [x1, y1] = pts[i];
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        if (len === 0) continue;
+        const ux = (x1 - x0) / len;
+        const uy = (y1 - y0) / len;
+        let d = -carry;
+        while (d < len) {
+          const a = Math.max(0, d);
+          const b = Math.min(len, d + 3);
+          if (b > a) g.lineBetween(x0 + ux * a, y0 + uy * a, x0 + ux * b, y0 + uy * b);
+          d += 6;
+        }
+        carry = (len + carry) % 6;
+      }
+    }
+    this._roadsDirty = false;
+  }
+
+  /** Konvoy kamyonu: sunucu olayındaki yolu (anahtar) bulur ve yol boyunca oynatır. Bölge seviyesinde / yol yoksa oynatılmaz. */
+  _playConvoy(e) {
+    if (!e || this._shownLod < 1) return;
+    const road = this.world.roadOf(e.link);
+    if (!road || road.tiles.length < 2) return;
+    const truck = this._addWorld(this.add.graphics(), this.shipLayerDepth - 0.5);
+    drawTruck(truck, this._ownerColor(e.owner));
+    const scale = (dir) => truck.setScale((dir * 0.95) / Math.max(this.zoom, 0.6), 0.95 / Math.max(this.zoom, 0.6));
+    truck.truckDir = 1;
+    scale(1);
+    const face = (p) => {
+      const dir = p.dx >= 0 ? 1 : -1;
+      if (Math.abs(p.dx) > 1e-6 && truck.truckDir !== dir) { truck.truckDir = dir; scale(dir); }
+    };
+    this._sail(truck, road.tiles, Math.max(500, e.durationMs || 3000), face, () => truck.destroy());
+  }
+
+  /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut atanır, çizim yok). */
+  _showArt(k, key, px, py, size) {
+    let img = this._artPool[k];
+    if (!img) {
+      img = this._addWorld(this.add.image(0, 0, key).setOrigin(0, 0), 2.05); // plakanın (2) üstünde, inşa çubuğunun (2.2) altında
+      this._artPool[k] = img;
+    }
+    if (img._key !== key) { img.setTexture(key); img._key = key; }
+    img.setPosition(px, py);
+    img.setDisplaySize(size * TILE, size * TILE);
+    img._used = true;
+    img.setVisible(this._shownLod >= 1);
   }
 
   /**
@@ -5224,6 +5388,33 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
+  /**
+   * SAVAŞ GEMİSİ yer seçimi (Revizyon 41): İNŞA menüsündeki gemi kartı. Bina yer seçimiyle aynı akış (dokun, kaydır, tekrar dokun,
+   * İNŞA ET ile onayla) ama hedef limanın yakınındaki DENİZ karosudur. Başlangıçta ilk boş limanın yanındaki suya konur.
+   */
+  beginWarshipPlace() {
+    if (this.world.phase !== 'playing' || this.world.eliminated) return false;
+    this.cancelBombTargeting();
+    this._select(null);
+    this.buildDrag = { mode: 'place', id: 'WARSHIP', pointerId: -1, tile: null, root: -1, valid: false, stacked: false, count: 0, reason: null, overUi: false, sx: 0, sy: 0, touch: true };
+    if (this.hud) this.hud.beginPlace('WARSHIP');
+    const start = this.world.warshipSuggestTile();
+    if (start >= 0) {
+      const map = this.world.map;
+      this._glideTo(map.xOf(start), map.yOf(start), Math.max(this.zoom, Math.min(3, this.minZoom * 5)), 600);
+      this._evalBuild(this.buildDrag, start);
+      this._drawGhost();
+      if (this.hud) this.hud.updateBuildDrag(this.buildDrag);
+    } else {
+      const cam = this.cameras.main;
+      const top = this.hud && this.hud.mapTop ? this.hud.mapTop() : 54;
+      const bottom = this.hud && this.hud.mapBottom ? this.hud.mapBottom() : cam.height - 72;
+      this._placeAt(cam.width / 2, (top + bottom) / 2);
+    }
+    this._updateLod();
+    return true;
+  }
+
   /** Haritada dokunulan ekran noktasını yer seçme hayaletinin karosu yapar. */
   _placeAt(sx, sy) {
     const d = this.buildDrag;
@@ -5247,7 +5438,7 @@ export class GameScene extends Phaser.Scene {
     const id = d.id;
     this.buildDrag = null;
     this.ghostGfx.clear();
-    const sent = this.world.requestBuild(tile, id);
+    const sent = id === 'WARSHIP' ? this.world.requestWarshipAt(tile) : this.world.requestBuild(tile, id);
     if (this.hud) this.hud.endBuildDrag(sent);
     this._updateLod();
     return sent;
@@ -5262,6 +5453,14 @@ export class GameScene extends Phaser.Scene {
     d.count = 0;
     d.reason = null;
     if (tile === null) return;
+    if (d.id === 'WARSHIP') { // Revizyon 41: limana yakın deniz karosu
+      const wchk = this.world.warshipPlaceCheck(tile);
+      d.root = wchk.ok ? wchk.root : -1;
+      if (!wchk.ok) d.reason = wchk.reason;
+      else if (this.world.stats.gold < TRADE_CONFIG.warship.goldCost) d.reason = 'not_enough_gold';
+      else d.valid = true;
+      return;
+    }
     const chk = this.world.canBuildAt(tile, d.id);
     d.root = chk.ok ? chk.root : this.world.map.footprintRoot(tile, d.id);
     // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
@@ -5278,6 +5477,7 @@ export class GameScene extends Phaser.Scene {
     const d = this.buildDrag;
     if (!d || d.tile === null) return;
     const map = this.world.map;
+    if (d.id === 'WARSHIP') { this._drawWarshipGhost(g, d); return; }
     const size = BUILDING_SIZE[d.id];
     const root = d.root >= 0 ? d.root : d.tile;
     const px = (root % MAP_WIDTH) * TILE;
@@ -5312,6 +5512,36 @@ export class GameScene extends Phaser.Scene {
       g.lineStyle(1.5, col, 0.7);
       g.strokeCircle(px + W / 2, py + W / 2, range * TILE);
     }
+  }
+
+  /** Savaş gemisi hayaleti: boş limanların yerleştirme menzili (soluk halka) + seçilen karoda gemi ve gümrük menzili. */
+  _drawWarshipGhost(g, d) {
+    const map = this.world.map;
+    const R = TRADE_CONFIG.warship.stationRadius;
+    const taken = new Set(this.world.warships.filter((w) => w.owner === this.world.youOwner).map((w) => w.root));
+    for (const r of map.getOwnedBuildingTiles(this.world.youOwner, 'PORT')) {
+      if (!map.isBuilt(r) || taken.has(r)) continue;
+      const px = map.buildingCenterX(r) * TILE;
+      const py = map.buildingCenterY(r) * TILE;
+      g.fillStyle(THEME.greenSoft, 0.1);
+      g.fillCircle(px, py, R * TILE);
+      g.lineStyle(1.5, THEME.greenSoft, 0.6);
+      g.strokeCircle(px, py, R * TILE);
+    }
+    const col = d.valid ? THEME.greenSoft : THEME.redSoft;
+    const x = (map.xOf(d.tile) + 0.5) * TILE;
+    const y = (map.yOf(d.tile) + 0.5) * TILE;
+    g.fillStyle(col, 0.35);
+    g.fillRect(map.xOf(d.tile) * TILE, map.yOf(d.tile) * TILE, TILE, TILE);
+    // gümrük menzili
+    g.lineStyle(1.5, col, 0.8);
+    g.strokeCircle(x, y, TRADE_CONFIG.warship.radius * TILE);
+    // gemi gövdesi (basit): baş sivri
+    const s = TILE * 1.1;
+    g.fillStyle(col, d.valid ? 0.95 : 0.55);
+    g.fillTriangle(x - s * 1.2, y - s * 0.5, x - s * 1.2, y + s * 0.5, x + s * 1.3, y);
+    g.lineStyle(2 / Math.max(0.5, this.zoom * 0.6), col, 1);
+    g.strokeCircle(x, y, TILE * 0.9);
   }
 
   cancelBuildDrag() {
@@ -5421,11 +5651,11 @@ export class GameScene extends Phaser.Scene {
         this.add
           .text(0, 0, '', {
             fontFamily: FONT_FAMILY,
-            fontSize: '15px',
+            fontSize: '16px',
             fontStyle: '700',
             color: THEME_CSS.text,
             stroke: THEME_CSS.shadow,
-            strokeThickness: 3,
+            strokeThickness: 5, // Revizyon 41: kalın koyu HALO (harf şeklini bozmaz, her zeminde okunur)
             align: 'center',
             resolution: Math.min(2, window.devicePixelRatio || 1),
           })
@@ -5436,6 +5666,31 @@ export class GameScene extends Phaser.Scene {
       this.labelPool.set(owner, lbl);
     }
     return lbl;
+  }
+
+  /** Asker sayısı: ismin altında, ALTIN renkli ayrı satır (Revizyon 41: isimle aynı boy / renkte olması okumayı zorlaştırıyordu). */
+  _getTroops(owner) {
+    let tr = this.troopPool.get(owner);
+    if (!tr) {
+      tr = this._addWorld(
+        this.add
+          .text(0, 0, '', {
+            fontFamily: FONT_FAMILY,
+            fontSize: '14px',
+            fontStyle: '700',
+            color: THEME_CSS.goldSoft,
+            stroke: THEME_CSS.shadow,
+            strokeThickness: 4,
+            align: 'center',
+            resolution: Math.min(2, window.devicePixelRatio || 1),
+          })
+          .setOrigin(0.5, 0),
+        4
+      );
+      tr.setVisible(false);
+      this.troopPool.set(owner, tr);
+    }
+    return tr;
   }
 
   /**
@@ -5490,7 +5745,15 @@ export class GameScene extends Phaser.Scene {
     return pl;
   }
 
-  _updatePlate(owner, lbl, scale) {
+  /**
+   * İsim plakası (Revizyon 41 yeniden tasarım).
+   *   PLAKASIZ ("plain"): büyük bölgede ve süs / unvan / çerçeve / amblem YOKKEN: yalnızca kalın halo'lu isim + altın asker sayısı,
+   *       üstte küçük rütbe yazısı ve bayrak (kutu yok).
+   *   KOMUTA ŞERİDİ ("strip"): küçük ya da süslü bölgede: kesik köşeli yarı saydam şerit, solda sahip renginde şerit, rozet ve rütbe.
+   *   Çerçeve / Mareşal alevi kozmetiği kendi dikdörtgen sanatını korur (çerçeveler dikdörtgen tasarlanmıştır).
+   * gx, gy: metin grubunun (isim + asker) merkezi; areaPx: bölgenin ekrandaki alanı (px²).
+   */
+  _updatePlate(owner, lbl, tr, gx, gy, scale, areaPx) {
     const world = this.world;
     const info = world.ownerInfo(owner);
     const existing = this.platePool.get(owner);
@@ -5506,11 +5769,15 @@ export class GameScene extends Phaser.Scene {
     const title = world.ownerCosmetic(owner, 'title');
     const rank = world.ownerRank(owner);
     const pl = this._getPlate(owner);
-    const lw = Math.round(lbl.width);
-    const lh = Math.round(lbl.height);
+    const lw = Math.round(Math.max(lbl.width, tr.width));
+    const lh = Math.round(lbl.height + tr.height - 2);
+    const mine = world.isMine(owner);
+    const decorated = !!(marshal || frame || title || emblem);
+    const plain = !decorated && !mine && areaPx > PLATE_RULES.plainAreaPx;
     const rankText = rank ? shortRankLabel(rank.label) : ''; // plakada kısa rütbe adı (Alb., Yzb. ...)
     const rankIcon = rank ? rank.icon : '';
-    const key = `${flagId}|${marshal ? 1 : 0}|${emblem ? emblem.id : ''}|${frame ? frame.id : ''}|${title ? title.id : ''}|${rankIcon}|${rankText}|${lw}|${lh}|${world.isMine(owner) ? 1 : 0}`;
+    const accentKey = this._ownerColor(owner);
+    const key = `${flagId}|${marshal ? 1 : 0}|${emblem ? emblem.id : ''}|${frame ? frame.id : ''}|${title ? title.id : ''}|${rankIcon}|${rankText}|${lw}|${lh}|${mine ? 1 : 0}|${plain ? 1 : 0}|${accentKey}`;
 
     if (pl.key !== key) {
       pl.key = key;
@@ -5520,23 +5787,37 @@ export class GameScene extends Phaser.Scene {
       pl.c2 = frame ? frame.c2 : 0;
 
       const RB = 11;                         // rozet yarıçapı
-      const RANK_H = 16;                     // rütbe satırı yüksekliği
-      const left = -lw / 2 - 2 * RB - 9;     // rozet sığsın
-      const right = lw / 2 + 6;
+      const RANK_H = plain ? 14 : 16;        // rütbe satırı yüksekliği
+      const left = plain ? -lw / 2 - 4 : -lw / 2 - 2 * RB - 12;   // rozet sığsın
+      const right = plain ? lw / 2 + 4 : lw / 2 + 9;
       const top = -lh / 2 - RANK_H - 2;
       const bottom = lh / 2 + 3;
       const bw = right - left;
       const bh = bottom - top;
       pl.rect = { x: left, y: top, w: bw, h: bh };
 
-      const mine = world.isMine(owner);
       const accent = rank ? rank.color : PAL.info;
+      const edge = mine ? PAL.info : accent;
       pl.back.clear();
-      pl.back.fillStyle(THEME.panel, 0.9);
-      pl.back.fillRect(left, top, bw, bh);
-      if (!frame && !marshal) {
-        pl.back.lineStyle(1, mine ? PAL.info : accent, 0.9);
-        pl.back.strokeRect(left + 0.5, top + 0.5, bw - 1, bh - 1);
+      if (plain) {
+        // kutu YOK
+      } else if (frame || marshal) {
+        // kozmetik çerçeve dikdörtgendir: eski dikdörtgen zemin korunur
+        pl.back.fillStyle(THEME.panel, 0.9);
+        pl.back.fillRect(left, top, bw, bh);
+      } else {
+        // KOMUTA ŞERİDİ: kesik köşeli, yarı saydam; solda sahip renginde şerit
+        const c = 7;
+        const pts = [
+          { x: left + c, y: top }, { x: right - c, y: top }, { x: right, y: top + c }, { x: right, y: bottom - c },
+          { x: right - c, y: bottom }, { x: left + c, y: bottom }, { x: left, y: bottom - c }, { x: left, y: top + c },
+        ];
+        pl.back.fillStyle(THEME.panel, 0.84);
+        pl.back.fillPoints(pts, true);
+        pl.back.lineStyle(1.5, edge, 0.95);
+        pl.back.strokePoints(pts, true, true);
+        pl.back.fillStyle(accentKey, 1);
+        pl.back.fillRect(left + 2, top + c, 4, bh - 2 * c);
       }
 
       // Unvan (kozmetik): plakanın hemen altında, nadirlik renginde küçük yazı
@@ -5551,11 +5832,13 @@ export class GameScene extends Phaser.Scene {
       pl.rank.setText(rankText).setColor(rank && rank.ranked ? THEME_CSS.text : THEME_CSS.textSoft);
       pl.rank.setPosition((left + right) / 2, top + RANK_H / 2 + 1);
 
-      // Rozet: amblem varsa amblem, yoksa rütbe simgesi
-      const bx = left + RB + 5;
+      // Rozet: yalnızca şeritte (plakasızda yok); amblem varsa amblem, yoksa rütbe simgesi
+      const bx = left + RB + 9;
       const by = (top + RANK_H + bottom) / 2;
       pl.badge.clear();
-      if (emblem) {
+      if (plain) {
+        pl.badgeTxt.setText('');
+      } else if (emblem) {
         drawEmblemBadge(pl.badge, bx, by, RB, emblem.color, isPrestigeItem(emblem));
         pl.badgeTxt.setText(emblem.icon);
       } else if (rank) {
@@ -5586,8 +5869,7 @@ export class GameScene extends Phaser.Scene {
     else this._animPlates.delete(owner);
 
     lbl.setColor(marshal ? '#e0a46a' : THEME_CSS.text);
-    // Etiket metni plakanın alt bölümünde dursun (rütbe satırı üstte)
-    pl.box.setPosition(lbl.x, lbl.y);
+    pl.box.setPosition(gx, gy);
     pl.box.setScale(scale);
     pl.box.setAlpha(lbl.alpha);
     pl.box.setVisible(true);
@@ -5648,18 +5930,35 @@ export class GameScene extends Phaser.Scene {
       const big = tiles > 0 && (tiles * px * px > 5200 || o === focusOwner || o === me || borders.has(o));
       if (!big) {
         if (existing) existing.setVisible(false);
+        const te = this.troopPool.get(o);
+        if (te) te.setVisible(false);
         const pe = this.platePool.get(o);
         if (pe) { pe.box.setVisible(false); this._animPlates.delete(o); }
         continue;
       }
       const lbl = this._getLabel(o);
-      const text = `${shortName(world.ownerName(o))}\n${formatNumber(world.ownerTroops(o))}`;
+      const tr = this._getTroops(o);
+      const text = shortName(world.ownerName(o));
       if (lbl.text !== text) lbl.setText(text);
-      lbl.setPosition((sx[o] / tiles + 0.5) * TILE, (sy[o] / tiles + 0.5) * TILE);
+      const trText = formatNumber(world.ownerTroops(o));
+      if (tr.text !== trText) tr.setText(trText);
+      // Etiket, bölgenin ağırlık merkezinde; merkez bölgenin dışına (deniz / başka bölge) düşerse en yakın kendi karosuna çekilir
+      const anc = this._labelAnchor(o, sx[o] / tiles, sy[o] / tiles);
+      const gh = lbl.height + tr.height - 2; // isim + asker grubunun yüksekliği (ölçeksiz)
+      const gx = anc.x;
+      const gy = anc.y;
+      lbl.setPosition(gx, gy + (-gh / 2 + lbl.height / 2) * labelScale);
+      tr.setPosition(gx, gy + (-gh / 2 + lbl.height - 2) * labelScale);
+      lbl.gx = gx;
+      lbl.gy = gy;
       lbl.setScale(labelScale);
-      lbl.setAlpha(this._plateAlpha(o));
+      tr.setScale(labelScale);
+      const al = this._plateAlpha(o);
+      lbl.setAlpha(al);
+      tr.setAlpha(al);
       lbl.setVisible(true);
-      this._updatePlate(o, lbl, labelScale);
+      tr.setVisible(true);
+      this._updatePlate(o, lbl, tr, gx, gy, labelScale, tiles * px * px);
     }
   }
 
@@ -5680,12 +5979,42 @@ export class GameScene extends Phaser.Scene {
       lbl.setScale(s);
       const a = this._plateAlpha(o);
       lbl.setAlpha(a);
+      const tr = this.troopPool.get(o);
+      if (tr) { tr.setScale(s); tr.setAlpha(a); }
       const pl = this.platePool.get(o);
       if (pl) { pl.box.setScale(s); pl.box.setAlpha(a); }
     }
     for (const [o, pl] of this.platePool) {
       if (!this.labelPool.has(o)) pl.box.setScale(s);
     }
+  }
+
+  /**
+   * Etiket demiri (Revizyon 41): bölgenin ağırlık merkezi (karo koordinatı cx, cy). O karo bölgenin değilse (deniz, başka bölge, delik)
+   * en yakın KENDİ karosu (yarıçap 16'ya kadar) seçilir; bulunamazsa merkez kalır. Dünya pikseli {x, y}.
+   */
+  _labelAnchor(owner, cx, cy) {
+    const map = this.world.map;
+    const x0 = Math.min(MAP_WIDTH - 1, Math.max(0, Math.round(cx)));
+    const y0 = Math.min(MAP_HEIGHT - 1, Math.max(0, Math.round(cy)));
+    if (map.owner[y0 * MAP_WIDTH + x0] === owner) return { x: (x0 + 0.5) * TILE, y: (y0 + 0.5) * TILE };
+    let bx = -1;
+    let by = -1;
+    let bd = Infinity;
+    for (let r = 1; r <= 16 && bx < 0; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = x0 + dx;
+          const y = y0 + dy;
+          if (x < 0 || y < 0 || x >= MAP_WIDTH || y >= MAP_HEIGHT) continue;
+          if (map.owner[y * MAP_WIDTH + x] !== owner) continue;
+          const d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; bx = x; by = y; }
+        }
+      }
+    }
+    return bx >= 0 ? { x: (bx + 0.5) * TILE, y: (by + 0.5) * TILE } : { x: (cx + 0.5) * TILE, y: (cy + 0.5) * TILE };
   }
 
   // -------------------------------------------------------------------
@@ -5740,6 +6069,8 @@ export class GameScene extends Phaser.Scene {
     this._shownLod = eff;
     const showBuildings = eff >= 1;
     if (this.buildGfx) this.buildGfx.setVisible(showBuildings);
+    if (this.roadGfx) this.roadGfx.setVisible(showBuildings);
+    for (const img of this._artPool) img.setVisible(showBuildings && img._used === true);
     if (this.consGfx) this.consGfx.setVisible(showBuildings);
     if (this.ruinGfx) this.ruinGfx.setVisible(showBuildings);
     // Kalite tablosu harita ayrıntısına üst sınır koyar (Düşük: doku yok; Orta / Yüksek: tam)
@@ -5826,8 +6157,10 @@ export class GameScene extends Phaser.Scene {
     if (lbl && lbl.visible) {
       const sc = this._plateScale();
       const pl = this.platePool.get(owner);
-      const top = pl && pl.box.visible ? lbl.y + (pl.rect.y - 40) * sc : lbl.y - (lbl.height * sc) / 2 - 8 * sc;
-      return { x: lbl.x, y: top };
+      const gy = Number.isFinite(lbl.gy) ? lbl.gy : lbl.y;
+      const gx = Number.isFinite(lbl.gx) ? lbl.gx : lbl.x;
+      const top = pl && pl.box.visible ? gy + (pl.rect.y - 40) * sc : gy - (lbl.height * sc) / 2 - 8 * sc;
+      return { x: gx, y: top };
     }
     return { x: e.cx, y: e.cy };
   }
@@ -6202,10 +6535,10 @@ export class GameScene extends Phaser.Scene {
     else this._select(tile);
 
     if (w.needsNaval(tile)) {
-      const txt = owner === OWNER.NONE ? `ÇIKARMA %${pct}` : 'ÇIKARMA';
+      const txt = owner === OWNER.NONE ? `ÇIKARMA ${w.packageTiles(pct)} KARE` : 'ÇIKARMA';
       this._tapLabel(tile, `${txt} • çift dokun`, THEME_CSS.iceSoft);
     } else if (owner === OWNER.NONE) {
-      this._tapLabel(tile, `GENİŞLE %${pct} • ~${w.expansionEstimate(pct)} karo • çift dokun`, THEME_CSS.greenSoft);
+      this._tapLabel(tile, `GENİŞLE ~${w.expansionEstimate(pct)} KARE • çift dokun`, THEME_CSS.greenSoft);
     } else {
       this._tapLabel(tile, 'SALDIR • çift dokun', THEME_CSS.redSoft);
     }
@@ -6226,11 +6559,11 @@ export class GameScene extends Phaser.Scene {
 
     // Ada / ayrı kıta: kara saldırısı kendi sınırında genişler, gemiye ihtiyaç var
     if (w.needsNaval(tile)) {
-      if (w.requestNaval(tile, pct)) this._tapLabel(tile, owner === OWNER.NONE ? `ÇIKARMA %${pct}` : 'ÇIKARMA', THEME_CSS.iceSoft);
+      if (w.requestNaval(tile, pct)) this._tapLabel(tile, owner === OWNER.NONE ? `ÇIKARMA ${w.packageTiles(pct)} KARE` : 'ÇIKARMA', THEME_CSS.iceSoft);
       return;
     }
     if (w.requestAttack(owner, pct, tile)) {
-      if (owner === OWNER.NONE) this._tapLabel(tile, `GENİŞLE %${pct} • ~${w.expansionEstimate(pct)} karo`, THEME_CSS.greenSoft);
+      if (owner === OWNER.NONE) this._tapLabel(tile, `GENİŞLE ~${w.expansionEstimate(pct)} KARE`, THEME_CSS.greenSoft);
       else this._tapLabel(tile, 'SALDIR', THEME_CSS.redSoft);
     }
   }
@@ -6364,6 +6697,10 @@ export class GameScene extends Phaser.Scene {
     // Sunucu lobiye almadı (ör. Ranked kilitli): ana menüye dön
     on('lobbyRejected', () => this.returnToMenu());
     on('buildings', () => { this._buildingsDirty = true; });
+    on('roads', () => { this._roadsDirty = true; });
+    on('convoy', (e) => this._playConvoy(e));
+    on('convoyGain', (g) => { if (g && g.tile >= 0) this.fx.floatText(g.tile, `+${formatGold(g.amount)}`, THEME_CSS.goldSoft); });
+    on('convoyRaid', (r) => { if (r && r.tile >= 0 && (r.owner === this.world.youOwner || r.raider === this.world.youOwner)) this.fx.floatText(r.tile, 'YAĞMA', THEME_CSS.redSoft || THEME_CSS.goldSoft); });
     on('ruins', () => { this._ruinsDirty = true; });
     on('stats', () => { /* etiketler zamanlayıcıyla güncellenir */ });
     on('naval', (e) => this._playShip(e));
@@ -6635,6 +6972,7 @@ export class GameScene extends Phaser.Scene {
     }
     this._updateLod(); // sürükle-bırak / hedefleme başlayınca bitince seviye değişebilir
     if (this._buildingsDirty && this._shownLod >= 1) this._drawBuildings(); // BÖLGE seviyesinde çizilmez
+    if (this._roadsDirty && this._shownLod >= 1) this._drawRoads();
     this._consAcc += delta;
     if (this._consAcc >= 150 && (this._consDrawn || this.world.constructions.size > 0)) {
       this._consAcc = 0;
@@ -8546,7 +8884,8 @@ export class StoreScene extends Phaser.Scene {
     const left = Math.floor((this.w - (cols * cw + (cols - 1) * GAP)) / 2);
     const rowH = ch + GAP;
     const rows = Math.ceil(items.length / cols);
-    const poolRows = Math.min(rows, Math.ceil(this._viewH() / rowH) + 2);
+    // Revizyon 41: üstte 1 + altta 2 tampon satır (kaydırırken yeni satır ekran dışında hazırlanır, görünür karede kurulmaz)
+    const poolRows = Math.min(rows, Math.ceil(this._viewH() / rowH) + 4);
 
     const pool = [];
     for (let i = 0; i < poolRows * cols; i++) pool.push(this._makeCard(cw, ch));
@@ -8859,8 +9198,13 @@ export class StoreScene extends Phaser.Scene {
   _updateGrid(force) {
     const g = this._grid;
     if (!g) return;
-    const firstRow = Math.max(0, Math.floor((this.scroll - g.top) / g.rowH));
+    // Revizyon 41: üstte 1 tampon satır; satır aralığı DEĞİŞMEDİYSE hiçbir şey yapma (eskiden her kaydırma karesinde tüm kartlar
+    // gizlenip yeniden atanıyor, parmak olayları + atalet aynı karede birden çok kez çağırıyordu: takılmanın ana sebebi).
+    const firstRow = Math.max(0, Math.floor((this.scroll - g.top) / g.rowH) - 1);
     const lastRow = Math.min(g.rows - 1, firstRow + g.poolRows - 1);
+    if (!force && g._first === firstRow && g._last === lastRow) return;
+    g._first = firstRow;
+    g._last = lastRow;
 
     if (force) g.pool.forEach((c) => { c.stamp = ''; });
     g.pool.forEach((c) => c.container.setVisible(false));
@@ -9697,8 +10041,10 @@ export class StoreScene extends Phaser.Scene {
       this._applyScroll();
       if (this.scroll <= 0 || this.scroll >= this._maxScroll()) this.vel = 0;
     }
-    // Canlı önizlemeler (animasyonlu çerçeve / rozet / efekt): kaliteye göre seyreltilir (UiRuntime.previewTick)
-    if (previewTick(this, time)) {
+    // Canlı önizlemeler (animasyonlu çerçeve / rozet / efekt): kaliteye göre seyreltilir (UiRuntime.previewTick).
+    // Revizyon 41: parmak kaydırırken ya da atalet sürerken ÇİZİLMEZ (kaydırma 60 fps kalsın); dururken kaldığı yerden sürer.
+    const scrolling = !!(this._drag && this._drag.moved) || Math.abs(this.vel) > 0.4;
+    if (!scrolling && previewTick(this, time)) {
       if (this.tab === 'frame' && this._grid) {
         for (const c of this._grid.pool) {
           if (c.frameItem && c.container.visible) this._drawFramePreview(c, c.frameItem, time);
@@ -9962,7 +10308,7 @@ export class AIManager {
       if (fill < 0.4 || active >= 1) return;
       const border = this._scanBorder(owner);
       if (!border.has(OWNER.NONE)) return;
-      this.combat.launchAttack(owner, OWNER.NONE, fill > 0.75 ? 25 : 10);
+      this.combat.launchAttack(owner, OWNER.NONE, fill > 0.75 ? 35 : 25); // Revizyon 41: kimlik = KARE paketi (35 = 120 karo, 25 = 60 karo)
       return;
     }
 
@@ -10376,8 +10722,8 @@ import {
 } from './Map.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
 import { TR } from '../i18n/tr.js';
-import { COMBAT_CONFIG, neutralExpansionEstimate } from './Combat.js';
-import { TRADE_CONFIG } from './Trade.js';
+import { COMBAT_CONFIG, neutralPackagePlan, neutralPackageTiles } from './Combat.js';
+import { TRADE_CONFIG, warshipStationCheck } from './Trade.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { adaptRgb } from '../data/colorblind.js';
 
@@ -10456,6 +10802,9 @@ const REASON_TEXT = Object.freeze({
   warship_exists: 'Bu limanda zaten bir savaş gemisi var.',
   too_many_warships: 'En çok 2 savaş gemisi konuşlandırabilirsiniz.',
   no_sea: 'Bu limanın açık denize çıkışı yok.',
+  station_not_water: 'Savaş gemisi denize konur.',
+  station_far: 'Limana çok uzak: en çok 8 karo yakında.',
+  no_free_port: 'Savaş gemisi için boş bir bitmiş liman yok.',
   not_enough_gold: 'Yeterli altın yok.',
   not_owner: 'Bu karo size ait değil.',
   occupied: 'Alanda başka türden bir bina var.',
@@ -10615,6 +10964,8 @@ export class ClientWorld extends Emitter {
     // ortak bomba kilidi (son atılan bombanın süresi) + havadaki füzeler
     this.bombState = { lastLaunchAt: 0, cooldownMs: 0, flight: new Map() };
     this.warships = [];         // [{id, owner, root, tile}] sunucu listesi (her saniye world:stats ile gelir)
+    this.roads = [];            // Revizyon 43: Fabrika - Şehir yolları [{key, owner, cityOwner, tiles}] (snapshot + değişince world:stats)
+    this._convoyToastAt = -Infinity;
     this._tradeToastAt = -Infinity;     // ticaret bildirimi seyreltme
 
     this._serverT = 0;
@@ -11131,7 +11482,9 @@ export class ClientWorld extends Emitter {
   _resetBombState() {
     this.bombState = { lastLaunchAt: 0, cooldownMs: 0, flight: new Map() };
     this.warships = [];
+    this.roads = [];
     this._tradeToastAt = -Infinity;
+    this._convoyToastAt = -Infinity;
     if (this.constructions) this.constructions.clear(); // yeni maç / sıfırlama: iskele kayıtları da sıfırlanır
   }
 
@@ -11362,6 +11715,7 @@ export class ClientWorld extends Emitter {
       this.troops[pair[0]] = pair[1];
     }
     if (p.tribes) this._registerTribes(p.tribes);
+    this._setRoads(p.roads);
     this._setServerTime(p.t);
     this._borderCache.at = -Infinity;
     this._applyDiplomacy(p.diplomacy);
@@ -11529,9 +11883,24 @@ export class ClientWorld extends Emitter {
         .map((a) => ({ id: a[0], owner: a[1], root: a[2], tile: a[3] }));
       this.emit('warships', this.warships);
     }
+    if (Array.isArray(p.roads)) this._setRoads(p.roads);
     this._setServerTime(p.t);
     this._checkSelfElimination();
     this.emit('stats');
+  }
+
+  /** Sunucudan gelen yol listesini kurar: her giriş [anahtar, fabrika sahibi, şehir sahibi, ara nokta karoları...] (Revizyon 43). */
+  _setRoads(list) {
+    if (!Array.isArray(list)) return;
+    this.roads = list
+      .filter((a) => Array.isArray(a) && a.length >= 5 && a.slice(3).every((t) => Number.isInteger(t) && t >= 0 && t < MAP_SIZE))
+      .map((a) => ({ key: a[0], owner: a[1], cityOwner: a[2], tiles: a.slice(3) }));
+    this.emit('roads', this.roads);
+  }
+
+  /** Kamyonun gideceği yol (olaydaki anahtara göre); yoksa null. */
+  roadOf(key) {
+    return this.roads.find((r) => r.key === key) || null;
   }
 
   /**
@@ -11710,6 +12079,25 @@ export class ClientWorld extends Emitter {
           }
           this.emit('tradeGain', { amount: gain, tile: e.tile });
         }
+        break;
+      case 'convoy:launch':
+        this.emit('convoy', e); // kamyon animasyonu (yol boyunca)
+        break;
+      case 'convoy:arrive':
+        if ((e.owner === me && e.srcAmount > 0) || (e.to === me && e.dstAmount > 0)) {
+          const gain = (e.owner === me ? e.srcAmount : 0) + (e.to === me && e.to !== e.owner ? e.dstAmount : 0);
+          const now = performance.now();
+          if (now - this._convoyToastAt > 12000) {
+            this._convoyToastAt = now;
+            this.emit('toast', { text: `Konvoy: +${formatGold(gain)} altın`, kind: 'good' });
+          }
+          this.emit('convoyGain', { amount: gain, tile: e.tile });
+        }
+        break;
+      case 'convoy:raid':
+        if (e.owner === me) this.emit('toast', { text: `Konvoyun yağmalandı: -${formatGold(e.cargo)} altın`, kind: 'warn' });
+        else if (e.raider === me) this.emit('toast', { text: `Düşman konvoyu yağmalandı: +${formatGold(e.amount)} altın`, kind: 'good' });
+        this.emit('convoyRaid', e);
         break;
       case 'warship:commission':
         if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi konuşlandı: yakınından geçen yabancı ticaret gemileri limanınıza yönlendirilir.', kind: 'good' });
@@ -12055,6 +12443,8 @@ export class ClientWorld extends Emitter {
       this.emit('toast', { text: REASON_TEXT.ruins, kind: 'warn' });
       return false;
     }
+    // Revizyon 41: hedefle kara sınırım yoksa saldırı "sınır yok" diye boşa gitmesin; limanım varsa çıkarma denenir.
+    if (tile >= 0 && this.needsNaval(tile) && this.hasPort()) return this.requestNaval(tile, percent);
     if (!this._bigAttackGate(targetOwner, percent)) return false;
     return this.network.sendAttack(targetOwner, percent, tile);
   }
@@ -12062,8 +12452,10 @@ export class ClientWorld extends Emitter {
   /**
    * Büyük saldırı onayı (Ayarlar > Oynanış, varsayılan KAPALI). Yüzde eşiği (%50 / %75) ve üzerindeki bir saldırı ilk eylemde
    * gönderilmez: uyarı çıkar, AYNI hedefe 3 sn içinde tekrar eylem yapılırsa gider. Rakip / kabile saldırıları hep %75'tir.
+   * Sahipsiz toprak genişlemesi (kare paketi) büyük saldırı sayılmaz (Revizyon 41).
    */
   _bigAttackGate(targetOwner, percent) {
+    if (targetOwner === OWNER.NONE) return true;
     if (!runtime.confirmBigAttack || percent < runtime.bigAttackAt) return true;
     const key = `${targetOwner}:${percent}`;
     const now = this._clockMs();
@@ -12078,21 +12470,31 @@ export class ClientWorld extends Emitter {
   }
 
   /**
-   * Boş arazi genişlemesinde `percent` kadar askerle yaklaşık kaç karo alınır? (TAHMİN: ova karosu maliyeti;
-   * yüksek plato daha pahalıdır.) Önizleme / eylem yazısında "~N karo" olarak gösterilir.
+   * Boş arazi genişlemesi (Revizyon 41): düğme KARE paketi seçer (asker sayısından bağımsız). Plan = bu paketi şu anki
+   * askerle (evdekinin en çok %75'i) almak için {tiles, spend}. Önizleme "~N karo" ve asker bedeli bundan gelir.
    */
+  expansionPlan(percent) {
+    const budget = Math.floor((this.getDisplayTroops() * COMBAT_CONFIG.maxCommitPercent) / 100);
+    return neutralPackagePlan(neutralPackageTiles(percent), this.map.tileCount[this.youOwner || 0] || 0, budget);
+  }
+
+  /** Paketin KARE sayısı (düğme etiketi). */
+  packageTiles(percent) { return neutralPackageTiles(percent); }
+
   expansionEstimate(percent) {
-    const budget = Math.floor((this.getDisplayTroops() * percent) / 100);
-    return neutralExpansionEstimate(budget, this.map.tileCount[this.youOwner || 0] || 0); // kademeli maliyet + tek genişleme tavanı (Revizyon 36)
+    return this.expansionPlan(percent).tiles;
   }
 
   /**
-   * Kara yoluyla ulaşılamayan hedef (ada / ayrı kıta): `tile` ile aynı kara kütlesinde benim karom yok mu?
-   * Evetse saldırı / genişleme çalışmaz, deniz çıkarması gerekir.
+   * Kara yoluyla ulaşılamayan hedef: (1) ada / ayrı kıta: `tile` ile aynı kara kütlesinde benim karom yok, ya da
+   * (Revizyon 41) (2) aynı kıtada ama hedef sahibiyle (rakip / sahipsiz) HİÇ kara sınırım yok -> çıkarma gerekir.
    */
   needsNaval(tile) {
     if (tile < 0 || this.map.terrain[tile] === TERRAIN.WATER) return false;
-    return !this.map.hasTileOnLandmass(this.youOwner, tile);
+    if (!this.map.hasTileOnLandmass(this.youOwner, tile)) return true;
+    const o = this.map.owner[tile];
+    if (o === this.youOwner) return false;
+    return !this.getBorderOwners().has(o);
   }
 
   /**
@@ -12116,26 +12518,26 @@ export class ClientWorld extends Emitter {
       return false;
     }
 
-    // İniş noktası: tıklanan karo kıyıdaysa kendisi, değilse aynı karadaki en yakın kıyı
-    const landing = map.isCoastal(destTile) && !this.isMine(map.owner[destTile])
-      ? destTile
-      : map.nearestLandingTile(destTile, this.youOwner);
-    if (landing < 0) {
-      this.emit('toast', { text: REASON_TEXT.dest_not_coastal, kind: 'warn' });
-      return false;
-    }
-
-    // Çıkış limanı: iniş noktasıyla aynı denize açılan en yakın liman
-    const lx = map.xOf(landing);
-    const ly = map.yOf(landing);
+    // İniş noktası (Revizyon 41): LİMANLARIMIN ulaşabildiği denize açılan kıyıdan seçilir. Eskiden en yakın kıyı alınıyor ve
+    // limanın o denize ulaşıp ulaşmadığına bakılmıyordu: iç bölgeye dokunulunca kıyı göl / başka denizde kalıp "deniz yolu yok"
+    // çıkıyordu (haritada tıklamaların ~%22'si). Şimdi her liman için "ona açılan en yakın kıyı" aranır, en yakın ikili seçilir.
+    const tx = map.xOf(destTile);
+    const ty = map.yOf(destTile);
+    let landing = -1;
     let best = -1;
     let bestD = Infinity;
     for (const p of ports) {
-      const d = Math.hypot(map.xOf(p) - lx, map.yOf(p) - ly);
-      if (d < bestD && map.sharesWaterBody(p, landing)) { bestD = d; best = p; }
+      let cand = -1;
+      if (map.isCoastal(destTile) && !this.isMine(map.owner[destTile]) && map.sharesWaterBody(p, destTile)) cand = destTile;
+      else cand = map.nearestLandingTile(destTile, this.youOwner, p);
+      if (cand < 0) continue;
+      const d = Math.hypot(map.xOf(cand) - tx, map.yOf(cand) - ty) * 1000 + Math.hypot(map.xOf(p) - map.xOf(cand), map.yOf(p) - map.yOf(cand));
+      if (d < bestD) { bestD = d; landing = cand; best = p; }
     }
-    if (best < 0) {
-      this.emit('toast', { text: REASON_TEXT.no_sea_route, kind: 'warn' });
+    if (landing < 0 || best < 0) {
+      // Hiçbir limanım bu kara kütlesinin kıyısına açılmıyor: kıyı hiç yoksa "kıyı değil", varsa "deniz yolu yok"
+      const any = map.isCoastal(destTile) ? destTile : map.nearestLandingTile(destTile, this.youOwner);
+      this.emit('toast', { text: any < 0 ? REASON_TEXT.dest_not_coastal : REASON_TEXT.no_sea_route, kind: 'warn' });
       return false;
     }
     const pct = this.attackPercentFor(map.owner[landing], percent);
@@ -12200,6 +12602,77 @@ export class ClientWorld extends Emitter {
     if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
     if (this.stats.gold < cost) return { ok: false, reason: 'not_enough_gold', cost };
     return { ok: true, cost };
+  }
+
+  /**
+   * İNŞA menüsünden savaş gemisi (Revizyon 41): `tile` limanıma yakın bir deniz karosu mu? {ok, root, reason}
+   * Gösterim; doğrulama sunucudadır (aynı işlev).
+   */
+  warshipPlaceCheck(tile) {
+    const map = this.map;
+    const ports = [];
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) ports.push(r);
+    if (ports.length === 0) return { ok: false, reason: 'no_port' };
+    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships' };
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    return warshipStationCheck(map, tile, ports, taken);
+  }
+
+  /** Savaş gemisi kartı kullanılabilir mi? (bitmiş liman var, hak var) {ok, reason?, cost} */
+  warshipBuildState() {
+    const cost = TRADE_CONFIG.warship.goldCost;
+    const map = this.map;
+    let hasPort = false;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) { hasPort = true; break; }
+    if (!hasPort) return { ok: false, reason: 'no_port', cost };
+    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    let free = false;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r) && !taken.has(r)) { free = true; break; }
+    if (!free) return { ok: false, reason: 'warship_exists', cost };
+    return { ok: true, cost };
+  }
+
+  /** Savaş gemisi yer seçimi başlangıcı: boş bir bitmiş limanın yanındaki en yakın deniz karosu (yoksa -1). */
+  warshipSuggestTile() {
+    const map = this.map;
+    const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
+    const R = TRADE_CONFIG.warship.stationRadius;
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) {
+      if (!map.isBuilt(r) || taken.has(r)) continue;
+      const cx = Math.round(map.buildingCenterX(r));
+      const cy = Math.round(map.buildingCenterY(r));
+      let best = -1;
+      let bestD = Infinity;
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dx = -R; dx <= R; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (!map.inBounds(x, y)) continue;
+          const i = map.idx(x, y);
+          if (map.terrain[i] !== TERRAIN.WATER) continue;
+          const d = Math.hypot(dx, dy);
+          if (d < bestD && this.warshipPlaceCheck(i).ok) { bestD = d; best = i; }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+
+  /** Yer seçimi onaylandı: istasyon karosuyla savaş gemisi iste. Gönderildiyse true. */
+  requestWarshipAt(tile) {
+    if (!this._canAct()) return false;
+    const chk = this.warshipPlaceCheck(tile);
+    if (!chk.ok) {
+      this.emit('toast', { text: REASON_TEXT[chk.reason] || 'Savaş gemisi buraya konamaz.', kind: 'warn' });
+      return false;
+    }
+    if (this.stats.gold < TRADE_CONFIG.warship.goldCost) {
+      this.emit('toast', { text: REASON_TEXT.not_enough_gold, kind: 'warn' });
+      return false;
+    }
+    return this.network.sendWarship(chk.root, tile);
   }
 
   /** "SAVAŞ GEMİSİ": limana gümrük gemisi konuşlandır (25K altın). Gönderildiyse true. */
@@ -12325,7 +12798,7 @@ export function defensePostMultiplierAt(map, tile, defender) {
 }
 
 export const COMBAT_CONFIG = Object.freeze({
-  attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme (alttaki yüzde düğmeleri)
+  attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme düğme kimlikleri = KARE PAKETLERİ (neutralPackages)
   fullAttackPercent: 75,     // rakip / kabile saldırısı ve deniz çıkarması: evdeki askerin %75'i (kalan %25 savunma + üretim)
   maxActiveAttacks: 6,     // oyuncu başına eşzamanlı kara saldırısı
   minAttackTroops: 100,      // bir saldırıya ayrılabilecek en az asker
@@ -12333,8 +12806,10 @@ export const COMBAT_CONFIG = Object.freeze({
 
   // Saldırı hızı (saniyede fethedilen "ova karosu" bütçesi) - Revizyon 35: 5 + havuz/4000, tavan 12
   // (Revizyon 29: 6 + havuz/3000, tavan 16; oyuncu geri bildirimi: "çok hızlı alan alıyorum, yavaşlat")
-  baseTilesPerSecond: 5,
-  tilesPerSecondPerTroop: 1 / 4000,
+  // Revizyon 41: HIZ asker sayısıyla artar ama YUMUŞAK DOYAR (üstel): hız = taban + (tavan - taban) x (1 - e^(-havuz/ölçek)).
+  // Az askerle yavaş, çok askerle belirgin hızlı, aşırı büyük orduda bile tavanı aşmaz (güçlü ile zayıf hissedilir, aşırı hız yok).
+  baseTilesPerSecond: 4,
+  speedScaleTroops: 18000,   // havuz bu kadarken hız, taban-tavan farkının ~%63'üne ulaşır
   maxTilesPerSecond: 12,
   // Oyuncu başına TÜM rakip saldırılarının toplam hızı bu tavanı aşamaz (aşarsa her saldırı orantılı yavaşlar).
   // Sahipsiz toprağa genişleme bu tavana dahil değildir (kendi 8-50 karo/sn aralığı vardır).
@@ -12355,16 +12830,20 @@ export const COMBAT_CONFIG = Object.freeze({
     Object.freeze({ upTo: 1800, cost: 70 }),
     Object.freeze({ upTo: Infinity, cost: 100 }),
   ]),
-  // TEK GENİŞLEMEDE kazanılabilecek en çok karo: 150 + mevcut toprağın %40'ı. Seçilen yüzde bunu aşarsa yalnızca
-  // tavana yetecek kadar asker harcanır, kalanı evde kalır (boşa gitmez). Örn. 400 karoda tavan 310, 1200 karoda 630.
-  neutralCapBase: 150,
-  neutralCapPerTile: 0.4,
-  // Sahipsiz toprağa genişleme sonu bellidir: seçilen yüzdenin alacağı alan yaklaşık neutralDurationSec (15)
-  // saniyede dolar (en az 8, en çok 50 karo/sn). Revizyon 35: eskiden 6 sn / 20-120 karo/sn idi ve %25 bile
-  // saniyeler içinde koca bir alan alıyordu (oyuncu geri bildirimi); şimdi aynı yüzde ~2,5 kat yavaş dolar.
-  neutralTilesPerSecond: 8,
-  neutralMaxTilesPerSecond: 50,
-  neutralDurationSec: 15,
+  // KARE PAKETİ (Revizyon 41): sahipsiz toprağa genişleme artık askerin yüzdesi DEĞİL, sabit KARE sayısıdır.
+  // Alttaki 5 düğme (tel protokolünde eski 10/25/35/50/75 kimlikleri) şu karo paketlerini seçer; paket asker sayısına
+  // bağlı değildir. Asker yalnızca ödeme aracıdır (kademeli karo maliyeti, neutralCostTiers): yetmezse alabildiği kadar alınır.
+  neutralPackages: Object.freeze({ 10: 25, 25: 60, 35: 120, 50: 200, 75: 320 }),
+  neutralPackageDefault: 60, // bilinmeyen kimlik için
+  // Ev rezervi: bir saldırıya / genişlemeye ayrılan toplam asker evdeki askerin en çok %75'idir; ilk gönderimde kalan %25
+  // "ev tabanı" olur ve aynı hedefe art arda dokunuşlar bu tabanın altına inemez (Revizyon 41).
+  maxCommitPercent: 75,
+  neutralSpendMargin: 1.15,  // paket ödemesine pay: yüksek plato (pahalı) karoları paketi tamamlayabilsin; artan asker eve döner
+  targetSnapRadius: 12,      // tıklanan karo hedefe ait değilse en yakın hedef karosu bu yarıçapta aranır
+  // Sahipsiz toprağa genişleme (Revizyon 41): aynı doygun eğri, kendi aralığı: 6 .. 28 karo/sn (eskiden 8 .. 50, süreye göreydi).
+  neutralTilesPerSecond: 6,
+  neutralMaxTilesPerSecond: 28,
+  neutralSpeedScaleTroops: 25000,
   minTileCost: 4,            // savunmalı karoda minimum maliyet
   // SALDIRAN AVANTAJI (Revizyon 19): saldırmak kazandırmalı. Saldıran, savunanın karo yoğunluğunun %60'ını öder;
   // savunan ise yoğunluğun tamamını kaybeder (yaklaşık 2,5:1 takas). Savunma Karakolu (x3) ve plato (x1.4) hâlâ zorlaştırır.
@@ -12464,23 +12943,23 @@ export function neutralTileCostFor(tiles) {
   return COMBAT_CONFIG.neutralCostTiers[COMBAT_CONFIG.neutralCostTiers.length - 1].cost;
 }
 
-/** Tek genişlemede alınabilecek en çok karo (150 + toprağın %40'ı). */
-export function neutralExpansionCap(tiles) {
-  const t = Math.max(0, tiles || 0);
-  return Math.floor(COMBAT_CONFIG.neutralCapBase + COMBAT_CONFIG.neutralCapPerTile * t);
+/** Genişleme düğmesinin (eski yüzde kimliği) sabit KARE paketi. Asker sayısına bağlı DEĞİL (Revizyon 41). */
+export function neutralPackageTiles(percent) {
+  const v = COMBAT_CONFIG.neutralPackages[percent];
+  return Number.isInteger(v) ? v : COMBAT_CONFIG.neutralPackageDefault;
 }
 
 /**
- * `budget` askerle, `startTiles` karodan başlayarak sahipsiz toprakta yaklaşık kaç ova karosu alınır ve bunun için kaç asker
- * harcanır? (kademeli maliyet + tek genişleme tavanı; tahmin). {tiles, spend}
+ * `limitTiles` karoluk paketi, `startTiles` karodan başlayarak, en çok `budget` askerle alırken tahmini
+ * {tiles, spend}: kademeli maliyet, asker yetmezse alabildiği kadar. (Önizleme + sunucu aynı işlevi kullanır.)
  */
-export function neutralExpansionPlan(budget, startTiles) {
-  let left = Math.max(0, budget || 0);
+export function neutralPackagePlan(limitTiles, startTiles, budget = Infinity) {
+  let left = budget === Infinity ? Infinity : Math.max(0, budget || 0);
   let tiles = Math.max(0, startTiles || 0);
-  const cap = neutralExpansionCap(tiles);
+  const limit = Math.max(0, Math.floor(limitTiles || 0));
   let got = 0;
   let spend = 0;
-  while (left > 0 && got < cap) {
+  while (got < limit) {
     const c = neutralTileCostFor(tiles);
     if (left < c) break;
     left -= c;
@@ -12491,9 +12970,10 @@ export function neutralExpansionPlan(budget, startTiles) {
   return { tiles: got, spend };
 }
 
-/** İstemci önizlemesi ("~N karo") ve testler kullanır. */
-export function neutralExpansionEstimate(budget, startTiles) {
-  return neutralExpansionPlan(budget, startTiles).tiles;
+/** İstemci önizlemesi ("~N karo") ve testler: paket (percent kimliği) + eldeki askerle kaç karo alınır. */
+export function neutralExpansionEstimate(percent, startTiles, troops = Infinity) {
+  const budget = troops === Infinity ? Infinity : Math.floor((troops * COMBAT_CONFIG.maxCommitPercent) / 100);
+  return neutralPackagePlan(neutralPackageTiles(percent), startTiles, budget).tiles;
 }
 
 // ---------------------------------------------------------------------
@@ -12840,6 +13320,8 @@ export class Combat {
         naval: !!a.naval,
         startedAt: a.startedAt,
         captured: a.captured || 0,
+        tileLimit: a.tileLimit || 0,
+        homeFloor: Number.isFinite(a.homeFloor) ? a.homeFloor : null,
       })),
       alliances: [...dip.alliances],
       proposals: [...dip.proposals],
@@ -12903,7 +13385,7 @@ export class Combat {
       if (!isOwner(n.attacker) || !inMap(n.portTile) || !inMap(n.destTile)) continue;
       this.navalInvasions.set(n.id, {
         id: n.id, attacker: n.attacker, portTile: n.portTile, destTile: n.destTile,
-        troops: num(n.troops), departAt: num(n.departAt), arriveAt: num(n.arriveAt),
+        troops: num(n.troops), tileLimit: Math.max(0, num(n.tileLimit)), departAt: num(n.departAt), arriveAt: num(n.arriveAt),
       });
     }
 
@@ -12940,6 +13422,8 @@ export class Combat {
         reachedExtra: Number.isFinite(a.reachedExtra) ? a.reachedExtra : null,
         startedAt: num(a.startedAt),
         captured: num(a.captured, 1), // eski yedeklerde bilinmiyor: yanlış-tık korumasına girmesin
+        tileLimit: Math.max(0, num(a.tileLimit)),
+        homeFloor: Number.isFinite(a.homeFloor) ? a.homeFloor : undefined,
       };
       this._collectFrontier(attack);
       if (attack.heap.size === 0) { refund(attack); continue; }
@@ -13062,11 +13546,17 @@ export class Combat {
     }
 
     // Hedef karo: geçerli kara karosu ve hedef sahibine ait olmalı; değilse yön yok sayılır
+    // Revizyon 41: tıklanan karo hedef sahibine ait değilse (kıyı, komşu, sınır boşluğu) YÖN KAYBOLMAZ: en yakın hedef karosuna
+    // yakalanır; dalga her zaman hedefle ortak sınırın TAMAMINDAN başlar, tıklanan yere en yakın cepheler öne alınır.
     let tTile = -1;
     if (Number.isInteger(targetTile) && targetTile >= 0 && targetTile < this.map.size &&
-        this.map.terrain[targetTile] !== TERRAIN.WATER && this.map.owner[targetTile] === targetId) {
-      if (this.map.ruinUntil[targetTile] > this.time) return { ok: false, reason: 'ruins' };
-      tTile = targetTile;
+        this.map.terrain[targetTile] !== TERRAIN.WATER) {
+      if (this.map.owner[targetTile] === targetId) {
+        if (this.map.ruinUntil[targetTile] > this.time) return { ok: false, reason: 'ruins' };
+        tTile = targetTile;
+      } else {
+        tTile = this._nearestOwnedTile(targetTile, targetId, cfg.targetSnapRadius);
+      }
     }
 
     const key = `${attackerId}:${targetId}`;
@@ -13075,16 +13565,27 @@ export class Combat {
       return { ok: false, reason: 'too_many_attacks' };
     }
 
-    let committed = Math.floor((this.troops.getTroops(attackerId) * percent) / 100);
-    // Sahipsiz toprakta tek genişleme tavanı (Revizyon 36): yalnızca tavana yetecek asker harcanır, fazlası evde kalır.
+    let attack = existingId !== undefined ? this.attacks.get(existingId) : null;
+    const homeTroops = this.troops.getTroops(attackerId);
+    // EV REZERVİ (Revizyon 41): bir seferde evdeki askerin en çok %75'i; aynı hedefe art arda dokunuşlar ilk gönderimde kalan
+    // "ev tabanının" altına inemez (eskiden her dokunuş kalanın yine %75'ini gönderiyordu: 25% -> 6% -> 1,5%).
+    let available = Math.floor((homeTroops * cfg.maxCommitPercent) / 100);
+    if (attack && Number.isFinite(attack.homeFloor)) available = Math.min(available, Math.max(0, Math.floor(homeTroops - attack.homeFloor)));
+    let committed;
+    let tileLimit = 0;
     if (targetId === OWNER.NONE) {
-      const plan = neutralExpansionPlan(committed, this.map.tileCount[attackerId]);
-      if (plan.tiles >= neutralExpansionCap(this.map.tileCount[attackerId])) committed = Math.min(committed, Math.ceil(plan.spend));
+      // KARE PAKETİ: asker sayısından bağımsız sabit karo; asker yalnızca ödeme aracı (yetmezse alabildiği kadar).
+      tileLimit = neutralPackageTiles(percent);
+      const plan = neutralPackagePlan(tileLimit, this.map.tileCount[attackerId], available);
+      tileLimit = plan.tiles;
+      committed = Math.ceil(plan.spend * cfg.neutralSpendMargin);
+      committed = Math.min(committed, available);
+    } else {
+      committed = Math.min(Math.floor((homeTroops * percent) / 100), available);
     }
     if (committed < cfg.minAttackTroops) return { ok: false, reason: 'not_enough_troops' };
 
     // Cephe ortak sınır olmadan saldırı geçersiz
-    let attack = existingId !== undefined ? this.attacks.get(existingId) : null;
     let fresh = null;
     if (!attack) {
       fresh = {
@@ -13101,6 +13602,8 @@ export class Combat {
         reachedExtra: null,
         startedAt: this.time,
         captured: 0,
+        tileLimit: 0,        // sahipsiz genişlemede KARE paketi (0 = sınırsız; yalnızca havuz / sınır bitirir)
+        homeFloor: Math.max(0, homeTroops - Math.floor((homeTroops * cfg.maxCommitPercent) / 100)), // ev tabanı
       };
       this._collectFrontier(fresh);
       if (fresh.heap.size === 0) return { ok: false, reason: 'no_border' };
@@ -13128,6 +13631,7 @@ export class Combat {
 
     if (attack) {
       attack.pool += pool;
+      if (targetId === OWNER.NONE && attack.tileLimit > 0) attack.tileLimit += tileLimit; // yeni paket eskisine eklenir
       // Yeni bir hedef karo verildiyse cephe yönü değişir: bekleyen karoların anahtarı yeniden hesaplanır
       if (tTile >= 0 && tTile !== attack.targetTile) {
         attack.targetTile = tTile;
@@ -13141,6 +13645,7 @@ export class Combat {
     attack = fresh;
     attack.id = this.nextId++;
     attack.pool = pool;
+    attack.tileLimit = targetId === OWNER.NONE ? tileLimit : 0;
     this.attacks.set(attack.id, attack);
     this.attackKeys.set(key, attack.id);
     this.events.push({
@@ -13223,7 +13728,18 @@ export class Combat {
       return { ok: false, reason: 'cooldown' };
     }
 
-    const committed = Math.floor((this.troops.getTroops(attackerId) * percent) / 100);
+    // Revizyon 41: boş kıyıya çıkarma da KARE paketiyle sınırlıdır (eskiden tavansızdı: %75 çıkarma tek seferde binlerce karo alabiliyordu)
+    const homeTroops = this.troops.getTroops(attackerId);
+    const available = Math.floor((homeTroops * cfg.maxCommitPercent) / 100);
+    let committed;
+    let tileLimit = 0;
+    if (destOwner === OWNER.NONE) {
+      const plan = neutralPackagePlan(neutralPackageTiles(percent), map.tileCount[attackerId], available);
+      tileLimit = plan.tiles;
+      committed = Math.min(Math.ceil(plan.spend * cfg.neutralSpendMargin), available);
+    } else {
+      committed = Math.min(Math.floor((homeTroops * percent) / 100), available);
+    }
     if (committed < cfg.minAttackTroops) return { ok: false, reason: 'not_enough_troops' };
 
     if (this._isPlayerTarget(destOwner)) this._endProtection(attackerId, 'naval');
@@ -13239,6 +13755,7 @@ export class Combat {
       portTile,
       destTile,
       troops: committed,
+      tileLimit,
       departAt: this.time,
       arriveAt: this.time + durationMs,
     };
@@ -13293,6 +13810,7 @@ export class Combat {
       reachedExtra: null,
       startedAt: this.time,
       captured: 0,
+      tileLimit: destOwner === OWNER.NONE ? Math.max(0, inv.tileLimit || 0) : 0,
     };
     this.attacks.set(attack.id, attack);
     this.events.push({
@@ -13352,15 +13870,14 @@ export class Combat {
     this.returns = keep;
   }
 
-  /** Bir saldırının HAM hızı (karo/sn): 5 + havuz/4000, tavan 12; sahipsiz genişlemede 8-50 aralığı (kademeli maliyet). */
+  /** Bir saldırının HAM hızı (karo/sn): 4 .. 12, asker sayısıyla yumuşak doygun artar; sahipsiz genişlemede 6 .. 28 (Revizyon 41). */
   _rawSpeed(attack) {
     const cfg = COMBAT_CONFIG;
-    let speed = Math.min(cfg.maxTilesPerSecond, cfg.baseTilesPerSecond + attack.pool * cfg.tilesPerSecondPerTroop);
+    const sat = (pool, scale) => 1 - Math.exp(-Math.max(0, pool) / scale);
+    let speed = cfg.baseTilesPerSecond + (cfg.maxTilesPerSecond - cfg.baseTilesPerSecond) * sat(attack.pool, cfg.speedScaleTroops);
     if (attack.target === OWNER.NONE) {
       attack.poolPeak = Math.max(attack.poolPeak || 0, attack.pool); // destek askeri gelirse hız yeniden hesaplanır
-      const cost = neutralTileCostFor(this.map.tileCount[attack.attacker]);
-      const want = attack.poolPeak / cost / cfg.neutralDurationSec;
-      speed = Math.max(speed, Math.min(cfg.neutralMaxTilesPerSecond, Math.max(cfg.neutralTilesPerSecond, want)));
+      speed = cfg.neutralTilesPerSecond + (cfg.neutralMaxTilesPerSecond - cfg.neutralTilesPerSecond) * sat(attack.poolPeak, cfg.neutralSpeedScaleTroops);
     }
     return speed;
   }
@@ -13421,7 +13938,12 @@ export class Combat {
       conquered++;
 
       if (!this.attacks.has(attack.id)) return;
-      // Sahipsiz toprakta "hedefe ulaşıldı" bitişi YOK: seçilen yüzde kadar asker harcanana (veya sınır bitene) kadar sürer.
+      // Revizyon 41: KARE paketi doldu -> genişleme biter, artan asker eve döner (_endAttack)
+      if (attack.tileLimit > 0 && (attack.captured || 0) >= attack.tileLimit) {
+        this._endAttack(attack, 'limit');
+        return;
+      }
+      // Sahipsiz toprakta "hedefe ulaşıldı" bitişi YOK: paket dolana (veya asker / sınır bitene) kadar sürer.
       if (target !== OWNER.NONE && attack.reachedExtra !== null && attack.reachedExtra <= 0) {
         this._endAttack(attack, 'reached');   // hedefe ulaşıldı ve çevre pekiştirildi
         return;
@@ -13528,6 +14050,28 @@ export class Combat {
     // Deterministik sapma (rastgele sayı üretecini tüketmez)
     key += (((Math.imul(tile, 2654435761) >>> 8) & 1023) / 1023) * w.jitter;
     return key;
+  }
+
+  /** `tile` çevresinde (kare yarıçap `radius`) `owner`'a ait en yakın kara karosu; yoksa -1 (Revizyon 41: hedef karo yakalama). */
+  _nearestOwnedTile(tile, owner, radius) {
+    const map = this.map;
+    const cx = tile % map.width;
+    const cy = (tile / map.width) | 0;
+    let best = -1;
+    let bestD = Infinity;
+    for (let dy = -radius; dy <= radius; dy++) {
+      const y = cy + dy;
+      if (y < 0 || y >= map.height) continue;
+      for (let dx = -radius; dx <= radius; dx++) {
+        const x = cx + dx;
+        if (x < 0 || x >= map.width) continue;
+        const i = y * map.width + x;
+        if (map.owner[i] !== owner || map.terrain[i] === TERRAIN.WATER || map.ruinUntil[i] > this.time) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD || (d === bestD && i < best)) { bestD = d; best = i; }
+      }
+    }
+    return best;
   }
 
   /** Bekleyen karoların anahtarlarını (hedef değiştiğinde) yeniden hesaplar. */
@@ -15816,8 +16360,12 @@ export class Network extends Emitter {
     return this._send(NET_EVENTS.ACTION_NAVAL, { portTile, destTile, percent });
   }
 
-  /** Liman'a savaş gemisi (gümrük) konuşlandır; portTile = limanın herhangi bir karosu. */
-  sendWarship(portTile) {
+  /**
+   * Savaş gemisi (gümrük) konuşlandır. `portTile` = limanın herhangi bir karosu (eski yol: rıhtıma konur);
+   * `stationTile` (Revizyon 41, İNŞA menüsü) = limana yakın seçilen deniz karosu (verilirse liman sunucuda bulunur).
+   */
+  sendWarship(portTile, stationTile = -1) {
+    if (Number.isInteger(stationTile) && stationTile >= 0) return this._send(NET_EVENTS.ACTION_WARSHIP, { stationTile });
     return this._send(NET_EVENTS.ACTION_WARSHIP, { portTile });
   }
 
@@ -17486,9 +18034,10 @@ cat > "js/ui/HUD.js" << '__VANTAGE_EOF__'
 // Oyun içinde SAYAÇ gösterilmez; yalnızca lobi geri sayımı vardır.
 // =====================================================================
 import { BUILDINGS, BOMBS, MILITARY_RANKS, GAME_RULES, RANKED, getRankedInfo, rankedLeavePenalty, buildTimeMs } from '../config.js';
-import { COMBAT_CONFIG, defensePostMultiplierAt } from '../systems/Combat.js';
+import { COMBAT_CONFIG, defensePostMultiplierAt, neutralPackageTiles } from '../systems/Combat.js';
 import { BUILDING_IDS, BUILDING_SIZE, OWNER, isPlayerOwner, isTribeOwner } from '../systems/Map.js';
 import { NET_STATUS } from '../systems/Emitter.js';
+import { TRADE_CONFIG } from '../systems/Trade.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
 import { TR, t } from '../i18n/tr.js';
 import { pressFeedback } from './Widgets.js';
@@ -17565,7 +18114,9 @@ const SEL_BTN_H = 48; // dokunma alanı en az 48 (Material); düğmeler arası 8
 const SEL_BTN_STEP = SEL_BTN_H + TOUCH.gap;
 
 // İNŞA menüsü (ortada, 3 sütun x 2 satır bina kartı)
-const BM_COLS = 3;
+let BM_COLS = 3; // Revizyon 41: 7 kart (6 bina + savaş gemisi) olunca 4 sütun
+// Savaş gemisi İNŞA menüsünde bina gibi bir kart olarak durur (yer seçimi limana yakın DENİZ karosudur)
+const WARSHIP_DEF = Object.freeze({ id: 'WARSHIP', name: 'Savaş Gemisi', goldCost: TRADE_CONFIG.warship.goldCost, icon: 'b_warship', color: 0x4f7fa8 });
 const BM_GAP = TOUCH.gap;
 const BM_HEAD = 60;   // sağ üstte 48x48 kapat düğmesi + altındaki kartlarla >= 8 px boşluk
 const BM_PAD = 12;
@@ -17607,6 +18158,11 @@ const DRAG_HINT = Object.freeze({
   ruins: 'bomba krateri (süreli yasak)',
   not_coastal: 'kıyıya kurulmalı',
   not_enough_gold: 'yeterli altın yok',
+  station_not_water: 'denize dokun (kara değil)',
+  station_far: 'limana en çok 8 karo yakın olmalı',
+  no_free_port: 'boş bitmiş liman yok',
+  too_many_warships: 'en çok 2 savaş gemisi',
+  no_port: 'önce bitmiş bir liman gerekir',
 });
 
 // Taktiksel gösterge renkleri
@@ -18166,7 +18722,7 @@ export class HUD {
   // -------------------------------------------------------------------
   _buildPercentBar() {
     this.pctIc = this._icon('target', 13, THEME.textDim, 12);
-    this.pctLabel = this._text('SALDIRI GÜCÜ', 10, PAL_CSS.dim, true);
+    this.pctLabel = this._text('GENİŞLEME • KARE', 10, PAL_CSS.dim, true);
     // Alt kontrol "dock"u: opak metal şerit
     this.dock = this._rect(10, DOCK_H, COLOR.panel, 1, 8, null);
     this.dock.setInteractive();
@@ -18176,7 +18732,7 @@ export class HUD {
       register: (g) => this._reg(g, 8.5),
     });
     this.pctBtns = COMBAT_CONFIG.attackPercents.map((p) =>
-      this._button(`%${p}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 16, name: `pct${p}`, bar: true })
+      this._button(`${neutralPackageTiles(p)}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 15, name: `pct${p}`, bar: true })
     );
     // GERİ ÇEK: yalnızca saldırı varken görünür; çubuğun ORTASINDA, iki yanından en az 16 px uzakta (kazara basılmasın)
     this.attackChip = this._button('GERİ ÇEK', 96, TOUCH.bar, () => this.world.requestRetreatAll(), {
@@ -18233,12 +18789,15 @@ export class HUD {
     const t = this.selTile;
     const o = t === null ? OWNER.NONE : map.owner[t];
     // Rakip / kabile saldırısında yüzde seçilmez: evdeki askerin %75'i gider. Boş toprakta seçili yüzde geçerli.
+    // Sahipsiz toprakta (Revizyon 41) düğme KARE paketi seçer: gösterge paket + asker bedelidir.
     const pctUsed = t !== null && !w.isMine(o) ? w.attackPercentFor(o, this.selectedPercent) : this.selectedPercent;
-    const committed = Math.floor((w.getDisplayTroops() * pctUsed) / 100);
-    const power = `${formatNumber(committed)} asker`;
-    if (t === null || w.phase !== 'playing') return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+    const plan = w.expansionPlan(this.selectedPercent);
+    const neutralSel = t === null || o === OWNER.NONE;
+    const committed = neutralSel ? plan.spend : Math.floor((w.getDisplayTroops() * pctUsed) / 100);
+    const power = neutralSel ? `${plan.tiles} karo • ~${formatNumber(plan.spend)} asker` : `${formatNumber(committed)} asker`;
+    if (t === null || w.phase !== 'playing') return { ...TACTIC.info, text: neutralSel ? `PAKET: ${power}` : `GÜÇ: ${power}` };
 
-    if (w.isMine(o)) return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+    if (w.isMine(o)) return { ...TACTIC.info, text: `GÜÇ: ${formatNumber(Math.floor((w.getDisplayTroops() * pctUsed) / 100))} asker` };
     if (committed < COMBAT_CONFIG.minAttackTroops) {
       return { ...TACTIC.risky, text: `YETERSİZ ASKER (${power})` };
     }
@@ -18309,7 +18868,7 @@ export class HUD {
       size: 16,
       name: 'build-close',
     });
-    this.bmCards = BUILDING_IDS.map((id) => this._makeBuildCard(id));
+    this.bmCards = [...BUILDING_IDS, 'WARSHIP'].map((id) => this._makeBuildCard(id));
 
     // Yer seçme sırasında üstte durum bandı (ad, fiyat, geçerlilik) ve altta İNŞA ET / İPTAL
     this.dgBanner = this._reg(
@@ -18346,7 +18905,7 @@ export class HUD {
   }
 
   _makeBuildCard(id) {
-    const def = BUILDINGS[id];
+    const def = id === 'WARSHIP' ? WARSHIP_DEF : BUILDINGS[id];
     const bg = this._rect(BM_CARD_W, BM_CARD_H, COLOR.card, 1, 89, null);
     bg.setInteractive({ useHandCursor: true });
     plate(this.scene, bg, {
@@ -18360,7 +18919,7 @@ export class HUD {
     const icon = this._icon(def.icon, 30, def.color, 90);
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text(id === 'WARSHIP' ? 'limana yakın deniz' : `${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
       id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
       setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
@@ -18408,6 +18967,7 @@ export class HUD {
     const w = this.w;
     const h = this.h;
     this._resizeRect(this.bmDim, w, h);
+    BM_COLS = this.bmCards.length > 6 ? 4 : 3;
     const rows = Math.ceil(this.bmCards.length / BM_COLS);
     const maxW = w - SAFE.left - SAFE.right - 16;
     const maxH = h - SAFE.top - SAFE.bottom - 8;
@@ -18462,6 +19022,22 @@ export class HUD {
   _pickBuilding(id) {
     const w = this.world;
     if (w.phase !== 'playing' || w.eliminated) return;
+    if (id === 'WARSHIP') { // Revizyon 41: savaş gemisi İNŞA menüsünde; limana yakın denizde yer seçilir
+      const st = w.warshipBuildState();
+      if (!st.ok) {
+        this._toast(st.reason === 'no_port' ? 'Savaş gemisi için önce bitmiş bir Liman gerekir.'
+          : st.reason === 'too_many_warships' ? 'En çok 2 savaş gemisi konuşlandırabilirsiniz.'
+          : 'Bitmiş her limanın zaten savaş gemisi var.', 'warn');
+        return;
+      }
+      if (w.stats.gold < st.cost) {
+        this._toast(`Savaş gemisi için ${formatNumber(st.cost)} altın gerekir.`, 'warn');
+        return;
+      }
+      this._closeBuildMenu();
+      this.scene.beginWarshipPlace();
+      return;
+    }
     const price = w.buildingCostNow(id);
     if (w.stats.gold < price) {
       this._toast(`${BUILDINGS[id].name} için ${formatNumber(price)} altın gerekir.`, 'warn');
@@ -18474,6 +19050,12 @@ export class HUD {
   _buildStatus(d) {
     let txt;
     let bg = THEME_CSS.card;
+    if (d.id === 'WARSHIP') {
+      const name = WARSHIP_DEF.name;
+      if (d.tile === null || d.tile === undefined) return { txt: `${name}  •  limanının yakınındaki denize dokun`, bg };
+      if (d.valid) return { txt: `${name}  •  uygun yer (${formatNumber(WARSHIP_DEF.goldCost)}, gümrük menzili 10 karo)`, bg: THEME_CSS.greenDeep };
+      return { txt: `${name}  •  ${DRAG_HINT[d.reason] || 'buraya konamaz'}`, bg: THEME_CSS.redDeep };
+    }
     const name = BUILDINGS[d.id].name;
     if (d.tile === null || d.tile === undefined) {
       txt = `${name}  •  haritaya dokunarak yerini seç`;
@@ -18552,6 +19134,13 @@ export class HUD {
     if (this.world.phase !== 'playing' || this.world.eliminated) return;
     const gold = this.world.stats.gold;
     this.bmCards.forEach((c) => {
+      if (c.id === 'WARSHIP') { // sabit fiyat; liman yoksa / hak bittiyse soluk
+        const st = this.world.warshipBuildState();
+        const wl = formatNumber(st.cost);
+        if (c._priceLabel !== wl) { c._priceLabel = wl; c.cost.setText(wl); }
+        c.setAffordable(st.ok && gold >= st.cost);
+        return;
+      }
       // Bina fiyat merdiveni: kart, sıradaki (güncel) fiyatı gösterir
       const price = this.world.buildingCostNow(c.id);
       const label = formatNumber(price);
@@ -20086,14 +20675,14 @@ export class HUD {
       const targetAlive = o === OWNER.NONE || w.isAlive(o);
       const border = w.getBorderOwners().has(o);
       actions.push({
-        label: ruin ? 'HARABE (ALINAMAZ)' : o === OWNER.NONE ? `GENİŞLE %${pct}` : border ? 'SALDIR' : w.needsNaval(t) ? 'ADA: ÇIKARMA GEREKİR' : 'SINIR YOK',
+        label: ruin ? 'HARABE (ALINAMAZ)' : o === OWNER.NONE ? `GENİŞLE ${neutralPackageTiles(pct)} KARE` : border ? 'SALDIR' : w.needsNaval(t) ? 'ADA: ÇIKARMA GEREKİR' : 'SINIR YOK',
         enabled: alive && targetAlive && border && !allied && !ruin,
         fill: COLOR.btnDanger,
         fn: () => w.requestAttack(o, pct, t),
       });
       if ((map.isCoastal(t) || w.needsNaval(t)) && !ruin) {
         actions.push({
-          label: o === OWNER.NONE ? `DENİZ ÇIKARMASI %${pct}` : 'ÇIKARMA',
+          label: o === OWNER.NONE ? `DENİZ ÇIKARMASI ${neutralPackageTiles(pct)} KARE` : 'ÇIKARMA',
           enabled: alive && targetAlive && !allied && w.hasPort(),
           fill: COLOR.btnActive,
           fn: () => w.requestNaval(t, pct),
@@ -20572,7 +21161,7 @@ cat > "js/ui/Icons.js" << '__VANTAGE_EOF__'
 //   - Logo (kalkan + dünya haritası + iç içe V) drawLogo ile çizilir.
 //
 // Kimlikler (id):
-//   binalar : b_post b_factory b_city b_sam b_port b_silo
+//   binalar : b_post b_factory b_city b_sam b_port b_silo  (+ b_warship: savaş gemisi, İNŞA menüsü kartı)
 //   rütbeler: rank_0 .. rank_15 (Er ... Mareşal)
 //   bombalar: bomb_napalm bomb_chem bomb_nuke bomb_hydro
 //   genel   : soldier token gold globe clock swords store lock unlock gift eye stop
@@ -20749,6 +21338,19 @@ function bSam(g, cx, cy, r, c) {
   tube(-0.17, 1);
   tube(0.17, 0.62);
   k.path([px - 0.1, py + 0.05, px + 0.18, py - 0.2], k.lw * 0.9);
+}
+
+function bWarship(g, cx, cy, r, c) {
+  const k = mk(g, cx, cy, r, c);
+  // Gövde (yandan görünüş): geniş tekne, sivri baş
+  k.poly([-0.9, 0.12, 0.9, 0.12, 0.62, 0.62, -0.66, 0.62]);
+  // Kule + top namlusu + direk
+  k.poly([-0.28, -0.3, 0.3, -0.3, 0.42, 0.12, -0.42, 0.12]);
+  k.path([0.3, -0.12, 0.88, -0.28], k.lw * 1.2);
+  k.path([-0.05, -0.3, -0.05, -0.78], k.lw);
+  k.path([-0.05, -0.78, 0.3, -0.66, -0.05, -0.54], k.lw * 0.8);
+  // Dalga
+  k.path([-0.9, 0.82, -0.45, 0.72, 0, 0.82, 0.45, 0.72, 0.9, 0.82], k.lw * 0.9);
 }
 
 function bPort(g, cx, cy, r, c) {
@@ -21196,6 +21798,7 @@ const DRAWERS = {
   b_city: bCity,
   b_sam: bSam,
   b_port: bPort,
+  b_warship: bWarship,
   b_silo: bSilo,
   bomb_napalm: bombNapalm,
   bomb_chem: bombChem,
@@ -21247,6 +21850,7 @@ export const BUILDING_ICON = Object.freeze({
   SAM: 'b_sam',
   PORT: 'b_port',
   MISSILE_SILO: 'b_silo',
+  WARSHIP: 'b_warship',
 });
 
 /** Bomba kimliği -> ikon + renk kodu (kırmızı / yeşil / sarı / mor). */
@@ -22154,7 +22758,7 @@ const STEPS = Object.freeze([
   {
     id: 'expand',
     title: 'TOPRAĞINI GENİŞLET',
-    body: 'Parlayan boş araziye ÇİFT dokun. Askerlerin orayı hızla ele geçirir, her karo altın kazandırır.',
+    body: 'Parlayan boş araziye ÇİFT dokun. Alttaki sayı düğmesi kaç KARE alacağını seçer; askerlerin orayı ele geçirir, her karo altın kazandırır.',
   },
   {
     id: 'factory',
@@ -25063,7 +25667,7 @@ export class AccountStore {
     return acc.hasCompletedTutorial !== true && (acc.tutorialAttempts || 0) < TUTORIAL.maxAttempts;
   }
 
-  /** Eğitim odasına girildi: deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
+  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
   beginTutorial(acc) {
     acc.tutorialAttempts = (acc.tutorialAttempts || 0) + 1;
     this._markDirty();
@@ -25875,6 +26479,7 @@ export class Economy {
     this.income = new Float64Array(OWNER_ARRAY_SIZE); // dakikalık gelir (HUD için)
     this.conquestGain = new Float64Array(OWNER_ARRAY_SIZE); // gönderilmemiş fetih altını (balon için)
     this.suddenDeath = false;
+    this.convoy = null; // Revizyon 43: ConvoySystem (varsa beklenen konvoy geliri HUD gelirine eklenir; altın varışta ödenir)
     for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) this.gold[o] = ECONOMY.startingGold;
   }
 
@@ -25933,7 +26538,8 @@ export class Economy {
     for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) {
       if (!this.troops.isAlive(o)) { this.income[o] = 0; continue; }
       const perMin = this.incomePerMinute(o);
-      this.income[o] = perMin;
+      // HUD'daki dakikalık gelire beklenen konvoy geliri eklenir; konvoy altını ayrıca kamyon VARINCA ödendiği için burada eklenmez
+      this.income[o] = perMin + (this.convoy ? this.convoy.incomePerMinute(o) : 0);
       this.add(o, (perMin * dtSeconds) / 60);
     }
     // Fetih geliri
@@ -26055,7 +26661,7 @@ const PRIVATE_TYPES = new Set([
   'alliance:rejected',
   'alliance:expired',
 ]);
-const OWNER_KEYS = ['attacker', 'target', 'a', 'b', 'from', 'to', 'traitor', 'victim', 'owner', 'winner', 'warOwner'];
+const OWNER_KEYS = ['attacker', 'target', 'a', 'b', 'from', 'to', 'traitor', 'victim', 'owner', 'winner', 'warOwner', 'raider'];
 const TILE_KEYS = ['tile', 'toTile', 'fromTile', 'root'];
 // Yalnızca hedeflenen oyuncuya giden olaylar ("FÜZE GELİYOR!" uyarısı; konumu görenlere ayrıca bomba:launch gider)
 const TARGET_ONLY_TYPES = new Set(['bomb:warning']);
@@ -26490,6 +27096,7 @@ import { assignSpawnColors } from './colors.js';
 import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
 import { Economy } from './economy.js';
 import { TradeSystem } from '../js/systems/Trade.js';
+import { ConvoySystem } from '../js/systems/Convoy.js';
 import { DeltaRouter } from './interest.js';
 import { AccountStore } from './database.js';
 import { MatchLedger, applyMatch as applyMatchProgress } from './progress.js';
@@ -26848,7 +27455,10 @@ function buildGameSystems(seed, opts = {}) {
   const ai = new AIManager({ map, troops, combat, seed: seed ^ 0x85ebca6b, economy });
   // Liman sistemi (Revizyon 35): ticaret gemileri + savaş gemisi gümrüğü
   const trade = new TradeSystem({ map, combat, economy, seed });
-  return { map, troops, combat, economy, ai, trade };
+  // Konvoy sistemi (Revizyon 43): Fabrika - Şehir yolları + kamyonlar; beklenen geliri HUD'a economy.convoy verir
+  const convoy = new ConvoySystem({ map, combat, economy, seed });
+  economy.convoy = convoy;
+  return { map, troops, combat, economy, ai, trade, convoy };
 }
 
 /** Sistemleri maç durumuyla (yönlendirici, sınır kutuları, sayaçlar) sarar. */
@@ -26948,6 +27558,7 @@ function sendSnapshot(target, room, ownerId = null) {
     constructions: g.combat.construction.list().map((r) => ({ id: r.id, root: r.root, owner: r.owner, building: r.building, startAt: r.startAt, endAt: r.endAt })),
     troops: g.troops.getSnapshot(),
     tribes: g.ai.tribes,
+    roads: g.convoy ? g.convoy.roadList() : [], // Fabrika - Şehir yolları (Revizyon 43)
     t: g.combat.time,
   });
 }
@@ -26958,6 +27569,9 @@ function broadcastStats(room) {
   if (!g) return;
   const all = g.troops.getSnapshot();
   const warships = g.trade ? g.trade.warshipList() : [];
+  // Yollar yalnızca DEĞİŞİNCE gider (sürüm numarası); yeni bağlananlar zaten snapshot ile alır
+  const roads = g.convoy && room._roadsSentV !== g.convoy.version ? g.convoy.roadList() : null;
+  if (roads) room._roadsSentV = g.convoy.version;
   for (const p of room.players.values()) {
     if (p.isAI || !p.connected) continue;
     const s = g.troops.getPublicState(p.ownerId);
@@ -26974,6 +27588,7 @@ function broadcastStats(room) {
         builds: g.combat.construction.countActive(p.ownerId), // süren inşa sayısı (en çok 3)
       },
       warships: warships, // [[id, sahip, liman kökü, rıhtım karosu], ...] (az sayıda; tüm oyunculara)
+      ...(roads ? { roads } : {}),
     });
   }
 }
@@ -27014,6 +27629,13 @@ function beginMatch(room) {
   room.state = 'playing';
   room.startedAt = Date.now();
   room.game = createGame(room);
+  if (room.tutorial) { // Revizyon 41: eğitim denemesi yalnızca maç başlayınca sayılır (oyun kurulumu başarısızsa hak yenmez)
+    for (const p of room.players.values()) {
+      if (p.isAI || !p.accountId) continue;
+      const pacc = store.get(p.accountId);
+      if (pacc) store.beginTutorial(pacc);
+    }
+  }
 
   io.to(room.id).emit(NET_EVENTS.MATCH_START, {
     ...serializeRoom(room),
@@ -27104,6 +27726,7 @@ function tickRoom(room) {
   g.combat.tick(dt);
   g.economy.tick(dt);   // pasif + bina geliri, fetih geliri (combat.drainConquests)
   g.trade.tick();       // ticaret gemileri + savaş gemisi gümrüğü (olaylar combat.events kuyruğuna yazılır)
+  g.convoy.tick();      // Fabrika - Şehir yolları + kamyonlar (Revizyon 43)
   g.ai.tick(dt);
   if (room.mode === 'ranked') trackPlacements(room);
 
@@ -27662,7 +28285,7 @@ function joinLobby(socket, rawPayload) {
   };
 
   room.players.set(socket.id, player);
-  if (room.tutorial) store.beginTutorial(acc);
+  // Revizyon 41: eğitim hakkı lobiye girerken DEĞİL maç gerçekten başlayınca düşer (beginMatch). Geri sayımda çıkan hak kaybetmez.
   recordName(store, acc, player.name); // liderlik tablosunda görünen ad (sunucunun temizlediği ad)
   accountRoom.set(acc.id, room.id);
   socket.join(room.id);
@@ -28124,7 +28747,10 @@ function handleAttack(socket, p) {
   }
   // tile: cephenin ilerleyeceği hedef karo (isteğe bağlı; geçersizse yön yok sayılır)
   const tile = isInt(p.tile, 0, ctx.g.map.size - 1) ? p.tile : -1;
-  const res = ctx.g.combat.launchAttack(ctx.owner, p.target, p.percent, tile);
+  // Revizyon 41: rakip / kabile saldırısı SUNUCUDA da hep evdeki askerin %75'idir (istemci düğmesine güvenilmez);
+  // yüzde yalnızca sahipsiz toprakta KARE paketini seçer.
+  const percent = p.target === OWNER.NONE ? p.percent : COMBAT_CONFIG.fullAttackPercent;
+  const res = ctx.g.combat.launchAttack(ctx.owner, p.target, percent, tile);
   if (res.ok) {
     ctx.g.ledger.note(ctx.owner, 'attack');
     tutorialNote(ctx, stepForAttack(p.target, OWNER.NONE));
@@ -28144,7 +28770,8 @@ function handleNaval(socket, p) {
   if (map.owner[p.portTile] !== ctx.owner || map.building[p.portTile] !== BUILDING_CODE.PORT) {
     return reply(socket, 'naval', { ok: false, reason: 'no_port' });
   }
-  const res = ctx.g.combat.launchNavalInvasion(ctx.owner, p.portTile, p.destTile, p.percent);
+  const navalPercent = map.owner[p.destTile] === OWNER.NONE ? p.percent : COMBAT_CONFIG.fullAttackPercent; // Revizyon 41
+  const res = ctx.g.combat.launchNavalInvasion(ctx.owner, p.portTile, p.destTile, navalPercent);
   if (res.ok) ctx.g.ledger.note(ctx.owner, 'naval');
   reply(socket, 'naval', res);
 }
@@ -28153,8 +28780,13 @@ function handleNaval(socket, p) {
 function handleWarship(socket, p) {
   const ctx = actionContext(socket, 'warship');
   if (!ctx) return;
-  if (!p || !isInt(p.portTile, 0, ctx.g.map.size - 1)) return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
-  const res = ctx.g.trade.commissionWarship(ctx.owner, p.portTile);
+  const size = ctx.g.map.size;
+  // Revizyon 41: İNŞA menüsünden gelen istek `stationTile` (limana yakın deniz karosu) taşır; eski istek yalnızca `portTile`.
+  const hasStation = p && p.stationTile !== undefined && p.stationTile !== null;
+  if (!p || (hasStation ? !isInt(p.stationTile, 0, size - 1) : !isInt(p.portTile, 0, size - 1))) {
+    return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
+  }
+  const res = ctx.g.trade.commissionWarship(ctx.owner, hasStation ? -1 : p.portTile, hasStation ? p.stationTile : -1);
   if (res.ok) ctx.g.ledger.note(ctx.owner, 'warship');
   reply(socket, 'warship', res, res.ok ? { gold: Math.floor(ctx.g.economy.getGold(ctx.owner)), cost: res.cost } : {});
 }
@@ -29830,6 +30462,7 @@ export function captureGame(g) {
     combat: g.combat.exportState(),
     ai: g.ai.exportState(),
     trade: g.trade ? g.trade.exportState() : null, // ticaret gemileri + savaş gemileri (Revizyon 35)
+    convoy: g.convoy ? g.convoy.exportState() : null, // yoldaki kamyonlar (yollar taramayla yeniden kurulur; Revizyon 43)
     ledger: g.ledger ? g.ledger.exportState() : null, // görev / başarım sayaçları
     report: g.report ? g.report.exportState() : null, // maç raporu sayaçları (Revizyon 26)
   };
@@ -29852,6 +30485,7 @@ export function applyGame(g, state) {
   g.economy.importState(state.economy || {});
   g.ai.importState(state.ai || {});
   if (g.trade) g.trade.importState(state.trade || null); // eski yedekte yoksa boş başlar
+  if (g.convoy) g.convoy.importState(state.convoy || null); // eski yedekte yoksa boş başlar
   if (g.ledger) g.ledger.importState(state.ledger || null);
   if (g.report) g.report.importState(state.report || null); // eski yedekte yoksa boş başlar
 
@@ -35811,23 +36445,25 @@ cat > "js/ui/PlateMetrics.js" << '__VANTAGE_EOF__'
 
 /** Ekranda plakanın kaplayacağı ölçek: [zoom, ölçek]. Aradaki değerler log(zoom) üzerinden doğrusal. */
 export const PLATE_SCALE_CURVE = Object.freeze([
-  Object.freeze([0.15, 1.0]),
-  Object.freeze([0.5, 0.92]),
-  Object.freeze([1, 0.78]),
-  Object.freeze([2, 0.62]),
-  Object.freeze([4, 0.5]),
-  Object.freeze([6, 0.44]),
+  Object.freeze([0.15, 1.15]),
+  Object.freeze([0.5, 1.05]),
+  Object.freeze([1, 0.95]),
+  Object.freeze([2, 0.86]),
+  Object.freeze([4, 0.8]),
+  Object.freeze([6, 0.76]),
 ]);
 
 export const PLATE_RULES = Object.freeze({
   compactBelowWidth: 900,   // bundan dar ekranlar (telefon) için taban küçülür
-  compactFactor: 0.88,
+  compactFactor: 0.94,
+  minScreenScale: 0.75,     // Revizyon 41: ekranda en küçük ölçek (16 px isim x 0,75 = 12 px): hiçbir zoom / ekranda bunun altına inmez
   maxWorldScale: 2.4,       // çok uzaklaşınca dünya ölçeği bunu aşmaz
-  fadeStartZoom: 2,         // bu zoom'dan itibaren plaka şeffaflaşmaya başlar
-  fadeFullZoom: 5,          // bu zoom'da şeffaflık tamamlanır
-  fadeOthers: 0.65,         // rakip plakaların en düşük çarpanı
-  fadeMine: 0.8,            // kendi plakanın en düşük çarpanı (her zaman okunur kalsın)
-  maxNameChars: 12,         // plakada görünen en uzun ad
+  fadeStartZoom: 3,         // bu zoom'dan itibaren plaka hafifçe şeffaflaşır
+  fadeFullZoom: 6,          // bu zoom'da şeffaflık tamamlanır
+  fadeOthers: 0.9,          // rakip plakaların en düşük çarpanı (Revizyon 41: 0,65 -> 0,9; okunurluk)
+  fadeMine: 1,              // kendi plaka hiç şeffaflaşmaz
+  maxNameChars: 14,         // plakada görünen en uzun ad
+  plainAreaPx: 26000,       // bölgenin ekran alanı (px²) bundan büyükse ve süs yoksa kutusuz (halo'lu) etiket
 });
 
 /** Zoom'a göre plakanın EKRAN ölçeği (1 = ham yazı boyutu). Zoom büyüdükçe küçülür. */
@@ -35843,7 +36479,8 @@ export function plateScreenScale(zoom, viewWidth = 1280) {
       break;
     }
   }
-  return viewWidth < PLATE_RULES.compactBelowWidth ? s * PLATE_RULES.compactFactor : s;
+  const out = viewWidth < PLATE_RULES.compactBelowWidth ? s * PLATE_RULES.compactFactor : s;
+  return Math.max(PLATE_RULES.minScreenScale, out); // ekranda 12 px altına inmez
 }
 
 /** Plakayı dünya katmanına koyarken kullanılacak ölçek (kamera zoom'u çarpılınca ekran ölçeğini verir). */
@@ -37130,7 +37767,7 @@ export class SettingsScene extends Phaser.Scene {
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
-    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN SALDIRI %', 'Maça bu saldırı yüzdesiyle başlarsın (boş toprak genişlemesi için). Rakiplere saldırı her zaman %75\'tir.');
+    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlarsın (boş toprak genişlemesi için; askerin sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
     this.confirmRow = this._toggle('confirmBigAttack', 'BÜYÜK SALDIRI ONAYI',
       'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunursan gider (yanlışlıkla büyük saldırıyı önler).');
     this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçersen her rakip saldırısı onay ister.');
@@ -38880,7 +39517,7 @@ export const SETTING_OPTIONS = Object.freeze({
   hudSize: Object.freeze([['small', 'KÜÇÜK'], ['normal', 'NORMAL'], ['large', 'BÜYÜK']]),
   colorblind: Object.freeze([['off', 'KAPALI'], ['protan', 'KIRMIZI ZAYIF'], ['deutan', 'YEŞİL ZAYIF'], ['tritan', 'MAVİ ZAYIF']]),
   haptics: Object.freeze([['off', 'KAPALI'], ['low', 'HAFİF'], ['normal', 'NORMAL'], ['strong', 'GÜÇLÜ']]),
-  defaultAttack: Object.freeze([[10, '%10'], [25, '%25'], [35, '%35'], [50, '%50'], [75, '%75']]),
+  defaultAttack: Object.freeze([[10, '25 KARE'], [25, '60 KARE'], [35, '120 KARE'], [50, '200 KARE'], [75, '320 KARE']]), // Revizyon 41: kimlik = eski %, değer = kare paketi
   bigAttackAt: Object.freeze([[50, '%50 VE ÜZERİ'], [75, '%75']]),
   bigSpend: Object.freeze([[0, 'KAPALI'], [200, '200+ JETON'], [500, '500+ JETON'], [1000, '1.000+ JETON']]),
 });
@@ -39777,6 +40414,7 @@ export const TRADE_CONFIG = Object.freeze({
     goldCost: 25000,
     maxPerOwner: 2,
     radius: 10,              // gümrük menzili (karo)
+    stationRadius: 8,        // Revizyon 41: gemi, bitmiş bir limanın bu kadar karo yakınındaki denize konuşlandırılır
     tollRate: 0.45,          // yükün gümrük payı
     detourMax: 1.8,          // yönlendirilmiş yol / doğrudan yol üst sınırı
   }),
@@ -39801,6 +40439,32 @@ export function pointSegmentDistance(px, py, ax, ay, bx, by) {
   let t = ((px - ax) * dx + (py - ay) * dy) / len2;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Savaş gemisi istasyonu doğrulaması (Revizyon 41; sunucu da istemci de AYNI işlevi kullanır).
+ * `tile` bir DENİZ karosu olmalı ve `ports` (sahibin BİTMİŞ liman kökleri; `taken`: zaten gemisi olanlar hariç) içinden
+ * birine `stationRadius` karoda yakın ve onunla aynı deniz havzasına açılmalı. En yakın uygun liman seçilir.
+ * Dönüş: { ok, root, reason? }  reason: station_not_water | station_far | no_free_port
+ */
+export function warshipStationCheck(map, tile, ports, taken = new Set()) {
+  if (!Number.isInteger(tile) || tile < 0 || tile >= MAP_SIZE) return { ok: false, reason: 'station_not_water' };
+  if (map.terrain[tile] !== TERRAIN.WATER || map.waterBody[tile] === 0) return { ok: false, reason: 'station_not_water' };
+  const R = TRADE_CONFIG.warship.stationRadius;
+  const tx = map.xOf(tile);
+  const ty = map.yOf(tile);
+  const free = ports.filter((r) => !taken.has(r));
+  if (free.length === 0) return { ok: false, reason: 'no_free_port' };
+  let best = -1;
+  let bestD = Infinity;
+  for (const r of free) {
+    const d = Math.hypot(map.buildingCenterX(r) - tx, map.buildingCenterY(r) - ty);
+    if (d > R || d >= bestD) continue;
+    if (!map.getAdjacentWaterBodies(r, new Set()).has(map.waterBody[tile])) continue;
+    bestD = d;
+    best = r;
+  }
+  return best < 0 ? { ok: false, reason: 'station_far' } : { ok: true, root: best };
 }
 
 export class TradeSystem {
@@ -39900,20 +40564,35 @@ export class TradeSystem {
   // -------------------------------------------------------------------
   // SAVAŞ GEMİSİ KONUŞLANDIRMA
   // -------------------------------------------------------------------
-  /** Sahibin bitmiş limanına bir savaş gemisi koyar (altın düşer). */
-  commissionWarship(owner, portTile) {
+  /**
+   * Sahibin bitmiş limanına bir savaş gemisi koyar (altın düşer).
+   * `stationTile` (Revizyon 41) verilirse İNŞA menüsündeki yer seçimidir: limana `stationRadius` karo yakın bir deniz karosu;
+   * -1 ise eski davranış (limanın rıhtımı). Bu durumda `portTile` verilmeyebilir: istasyona en yakın uygun liman seçilir.
+   */
+  commissionWarship(owner, portTile, stationTile = -1) {
     const cfg = TRADE_CONFIG.warship;
     const map = this.map;
     if (!this.combat.troops.isAlive(owner)) return { ok: false, reason: REASON.dead };
-    if (!Number.isInteger(portTile) || portTile < 0 || portTile >= MAP_SIZE) return { ok: false, reason: REASON.noPort };
-    const root = map.rootOf(portTile);
-    if (root < 0 || map.owner[root] !== owner || map.building[root] === 0 || !this.builtPorts(owner).includes(root)) {
-      return { ok: false, reason: REASON.noPort };
-    }
-    if (this.warshipOfPort(root)) return { ok: false, reason: REASON.exists };
     if (this.countWarships(owner) >= cfg.maxPerOwner) return { ok: false, reason: REASON.tooMany };
-    const dock = this.dockFor(root);
-    if (dock < 0) return { ok: false, reason: REASON.noSea };
+    let root;
+    let dock;
+    if (Number.isInteger(stationTile) && stationTile >= 0) {
+      const taken = new Set();
+      for (const w of this.warships.values()) taken.add(w.portRoot);
+      const chk = warshipStationCheck(map, stationTile, this.builtPorts(owner), taken);
+      if (!chk.ok) return { ok: false, reason: chk.reason === 'no_free_port' ? (this.builtPorts(owner).length === 0 ? REASON.noPort : REASON.exists) : chk.reason };
+      root = chk.root;
+      dock = stationTile;
+    } else {
+      if (!Number.isInteger(portTile) || portTile < 0 || portTile >= MAP_SIZE) return { ok: false, reason: REASON.noPort };
+      root = map.rootOf(portTile);
+      if (root < 0 || map.owner[root] !== owner || map.building[root] === 0 || !this.builtPorts(owner).includes(root)) {
+        return { ok: false, reason: REASON.noPort };
+      }
+      if (this.warshipOfPort(root)) return { ok: false, reason: REASON.exists };
+      dock = this.dockFor(root);
+      if (dock < 0) return { ok: false, reason: REASON.noSea };
+    }
     if (!this.economy.spend(owner, cfg.goldCost)) return { ok: false, reason: REASON.gold };
     const w = { id: this.nextId++, owner, portRoot: root, station: dock, since: this.time };
     this.warships.set(w.id, w);
@@ -43001,6 +43680,1348 @@ cat > "js/utils/TestProvidersStub.js" << '__VANTAGE_EOF__'
 export function createTestIapProvider() { return null; }
 export function createTestAuthProvider() { return null; }
 export function createTestAdProvider() { return null; }
+__VANTAGE_EOF__
+
+mkdir -p "js/ui"
+cat > "js/ui/BuildingArt.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/ui/BuildingArt.js
+// Revizyon 42: 2.5D askeri bina çizimleri (Phaser Graphics ile VEKTÖREL; harici PNG yok).
+//
+//   Her bina 0..100 birimlik kare bir tuvale çizilir (eğik izdüşüm: ön yüz + sağ yan yüz + üst yüz, ışık sol-üstten,
+//   gölge SAĞ-ALT köşeye düşer). Çizimler bir Graphics'e yapılır ve `generateTexture` ile DOKUYA pişirilir; harita bu dokuyu
+//   Image olarak gösterir. Yani çizim yalnızca bina ilk göründüğünde BİR KEZ yapılır (doku önbelleği); harita güncellemelerinde
+//   ve karelerde yeniden hesaplanmaz. Renk paleti: mat zeytin / haki / çelik grisi / pas.
+//
+//   Bu dosya saf çizim mantığıdır: yalnızca şu Graphics çağrılarını kullanır (testte kaydedilip PNG'ye çevrilebilir):
+//   fillStyle, lineStyle, fillRect, strokeRect, fillCircle, strokeCircle, fillEllipse, beginPath, moveTo, lineTo,
+//   closePath, fillPath, strokePath, lineBetween.
+// =====================================================================
+
+/** Dünya pikseli başına doku pikseli: en yakın zoom'da (6x) keskin kalır. 1 karo = 8 dünya pikseli. */
+export const BUILDING_ART_RES = 6;
+export const BUILDING_ART_TILE = 8;
+export const TEX_PREFIX_ART = 'bart_';
+
+/** Hangi binanın dokusu sahip rengine bağlı (flama / bayrak). Diğerleri sahipten bağımsız tek doku. */
+export const ART_USES_ACCENT = Object.freeze({ CITY: true, DEFENSE_POST: true, FACTORY: false, PORT: false, SAM: false, MISSILE_SILO: false });
+
+/** Mat askeri palet. Her malzeme: üst (en açık), ön, yan (en koyu). */
+export const ART = Object.freeze({
+  olive:    Object.freeze({ top: 0x7f8652, front: 0x646c3d, side: 0x4a5130 }),
+  oliveDk:  Object.freeze({ top: 0x5f6640, front: 0x4a5030, side: 0x383d25 }),
+  khaki:    Object.freeze({ top: 0xb9ad7e, front: 0x978d62, side: 0x756c4b }),
+  steel:    Object.freeze({ top: 0xa3acb3, front: 0x7d8790, side: 0x5d666e }),
+  steelDk:  Object.freeze({ top: 0x6c757d, front: 0x535b62, side: 0x3d4349 }),
+  rust:     Object.freeze({ top: 0xa9643d, front: 0x874a2c, side: 0x643520 }),
+  concrete: Object.freeze({ top: 0xb0ae9f, front: 0x8f8d80, side: 0x6e6c61 }),
+  roof:     Object.freeze({ top: 0x8d969d, front: 0x6f7880, side: 0x535a61 }),
+  pad: 0x2f352b,
+  padLight: 0x3b4234,
+  padEdge: 0x1b1f19,
+  shadow: 0x0a0c0a,
+  window: 0xffd37a,
+  windowDim: 0x3a4148,
+  warn: 0xd04a30,
+  warnOrange: 0xdc8a3a,
+  water: 0x1b3a52,
+  waterLight: 0x2c5675,
+  wood: 0x6b5a3c,
+  black: 0x101214,
+  white: 0xd6d6c8,
+});
+
+const hash2 = (a, b) => ((Math.imul((a * 73856093) ^ (b * 19349663), 2654435761) >>> 0) % 1000) / 1000;
+
+/** 0..100 birimlik tuval için çizim kalemi. */
+class Pen {
+  constructor(g, size) {
+    this.g = g;
+    this.u = size / 100;
+  }
+
+  _w(w) { return Math.max(1, w * this.u); }
+
+  poly(pts, color, alpha = 1) {
+    const { g, u } = this;
+    g.fillStyle(color, alpha);
+    g.beginPath();
+    g.moveTo(pts[0] * u, pts[1] * u);
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] * u, pts[i + 1] * u);
+    g.closePath();
+    g.fillPath();
+  }
+
+  outline(pts, w, color, alpha = 1, close = true) {
+    const { g, u } = this;
+    g.lineStyle(this._w(w), color, alpha);
+    g.beginPath();
+    g.moveTo(pts[0] * u, pts[1] * u);
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] * u, pts[i + 1] * u);
+    if (close) g.closePath();
+    g.strokePath();
+  }
+
+  line(x1, y1, x2, y2, w, color, alpha = 1) {
+    const { g, u } = this;
+    g.lineStyle(this._w(w), color, alpha);
+    g.lineBetween(x1 * u, y1 * u, x2 * u, y2 * u);
+  }
+
+  rect(x, y, w, h, color, alpha = 1) {
+    const { g, u } = this;
+    g.fillStyle(color, alpha);
+    g.fillRect(x * u, y * u, w * u, h * u);
+  }
+
+  rectLine(x, y, w, h, lw, color, alpha = 1) {
+    const { g, u } = this;
+    g.lineStyle(this._w(lw), color, alpha);
+    g.strokeRect(x * u, y * u, w * u, h * u);
+  }
+
+  circle(x, y, r, color, alpha = 1) {
+    const { g, u } = this;
+    g.fillStyle(color, alpha);
+    g.fillCircle(x * u, y * u, r * u);
+  }
+
+  ring(x, y, r, lw, color, alpha = 1) {
+    const { g, u } = this;
+    g.lineStyle(this._w(lw), color, alpha);
+    g.strokeCircle(x * u, y * u, r * u);
+  }
+
+  ellipse(x, y, w, h, color, alpha = 1) {
+    const { g, u } = this;
+    g.fillStyle(color, alpha);
+    g.fillEllipse(x * u, y * u, w * u, h * u);
+  }
+
+  /**
+   * Eğik kutu. (x, y) = ÖN-SOL-ALT zemin köşesi, w = genişlik, h = yükseklik (yukarı), d = derinlik (sağ-yukarı).
+   * Işık sol-üstten: üst yüz en açık, ön orta, sağ yan en koyu.
+   */
+  box(x, y, w, h, d, pal, opts = {}) {
+    const dx = d * 0.5;
+    const dy = d * 0.36;
+    const top = opts.top ?? pal.top;
+    const front = opts.front ?? pal.front;
+    const side = opts.side ?? pal.side;
+    this.poly([x + w, y, x + w + dx, y - dy, x + w + dx, y - h - dy, x + w, y - h], side);
+    this.rect(x, y - h, w, h, front);
+    this.poly([x, y - h, x + w, y - h, x + w + dx, y - h - dy, x + dx, y - h - dy], top);
+    // ince kenar çizgileri: hacim okunur
+    this.line(x, y - h, x + w, y - h, 0.7, 0xffffff, 0.16);
+    this.line(x + w, y, x + w, y - h, 0.7, 0x000000, 0.28);
+    return { dx, dy, top: y - h - dy, right: x + w + dx };
+  }
+
+  /** Eğik kutunun zemin gölgesi (sağ-alta uzar). */
+  shadowBox(x, y, w, h, d, k = 0.55, alpha = 0.34) {
+    const dx = d * 0.5;
+    const dy = d * 0.36;
+    const sx = h * k;
+    const sy = h * k * 0.32;
+    this.poly([x, y, x + dx, y - dy, x + w + dx, y - dy, x + w + dx + sx, y - dy + sy, x + w + sx, y + sy, x + sx, y + sy], ART.shadow, alpha);
+  }
+
+  /** Dikey silindir (baca, tank): gövde 3 şerit (açık / orta / koyu) + üst elips. (x, y) = sol-alt, w, h. */
+  cyl(x, y, w, h, pal, topColor = null) {
+    const a = w * 0.38;
+    const b = w * 0.34;
+    this.rect(x, y - h, a, h, pal.top);
+    this.rect(x + a, y - h, b, h, pal.front);
+    this.rect(x + a + b, y - h, w - a - b, h, pal.side);
+    this.ellipse(x + w / 2, y, w, w * 0.34, pal.side);
+    this.ellipse(x + w / 2, y - h, w, w * 0.34, topColor ?? pal.top);
+    this.ellipse(x + w / 2, y - h, w * 0.62, w * 0.2, 0x000000, 0.35);
+  }
+
+  /** Silindirin gölgesi (sağ-alt). */
+  shadowCyl(x, y, w, h, k = 0.6, alpha = 0.3) {
+    const sx = h * k;
+    const sy = h * k * 0.3;
+    this.poly([x, y, x + w, y, x + w + sx, y + sy, x + sx, y + sy], ART.shadow, alpha);
+  }
+
+  /** Eğimli dikdörtgen (fırlatma rayı, radar paneli): (x, y) = taban orta, len, açı (derece, 0 = sağ, 90 = yukarı), kalınlık. */
+  bar(x, y, len, deg, th, color, alpha = 1) {
+    const r = (deg * Math.PI) / 180;
+    const c = Math.cos(r);
+    const s = -Math.sin(r);
+    const px = -s * (th / 2);
+    const py = c * (th / 2);
+    this.poly([x + px, y + py, x + c * len + px, y + s * len + py, x + c * len - px, y + s * len - py, x - px, y - py], color, alpha);
+    return { x: x + c * len, y: y + s * len };
+  }
+
+  /** Işıklı pencere ızgarası (ön yüz). Deterministik: bazı pencereler sönük. */
+  windows(x, y, w, h, cols, rows, seed, litRatio = 0.55) {
+    const cw = w / cols;
+    const ch = h / rows;
+    const ww = Math.max(1.2, cw * 0.5);
+    const wh = Math.max(1.4, ch * 0.5);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const lit = hash2(seed + c * 7, r * 13 + seed) < litRatio;
+        this.rect(x + c * cw + (cw - ww) / 2, y + r * ch + (ch - wh) / 2, ww, wh, lit ? ART.window : ART.windowDim, lit ? 0.95 : 0.9);
+      }
+    }
+  }
+
+  /** Işıklı pencere ızgarası (SAĞ yan yüz: paralelogram dilimleri). */
+  sideWindows(x, y, h, d, cols, rows, seed) {
+    const dx = d * 0.5;
+    const dy = d * 0.36;
+    for (let c = 0; c < cols; c++) {
+      const t0 = (c + 0.25) / cols;
+      const t1 = (c + 0.75) / cols;
+      for (let r = 0; r < rows; r++) {
+        const v0 = (r + 0.28) / rows;
+        const v1 = (r + 0.7) / rows;
+        const lit = hash2(seed + c * 11, r * 5 + seed) < 0.5;
+        this.poly([
+          x + dx * t0, y - dy * t0 - h * (1 - v0),
+          x + dx * t1, y - dy * t1 - h * (1 - v0),
+          x + dx * t1, y - dy * t1 - h * (1 - v1),
+          x + dx * t0, y - dy * t0 - h * (1 - v1),
+        ], lit ? 0xe8b862 : ART.windowDim, 0.9);
+      }
+    }
+  }
+
+  /** Zemin tabanı: sıkıştırılmış toprak + ince kenar + deterministik leke. */
+  pad(color = ART.pad, seed = 1) {
+    this.rect(2, 2, 96, 96, ART.padEdge, 0.55);
+    this.rect(3, 3, 94, 94, color, 0.96);
+    this.rect(3, 3, 94, 3, 0xffffff, 0.05);
+    for (let i = 0; i < 26; i++) {
+      const x = 5 + hash2(seed, i) * 88;
+      const y = 5 + hash2(i, seed + 3) * 88;
+      this.rect(x, y, 2 + hash2(i, 5) * 4, 1 + hash2(5, i) * 2, i % 2 ? 0x000000 : 0xffffff, i % 2 ? 0.1 : 0.05);
+    }
+  }
+
+  /** Tel örgü çit (yatay): iki tel + direkler + dikenli zigzag. */
+  fenceH(x1, x2, y, post = 12) {
+    this.line(x1, y, x2, y, 0.9, ART.steel.front, 0.9);
+    this.line(x1, y - 4, x2, y - 4, 0.9, ART.steel.top, 0.75);
+    let up = true;
+    for (let x = x1; x < x2 - 3; x += 4) {
+      this.line(x, up ? y : y - 4, x + 4, up ? y - 4 : y, 0.45, ART.steel.top, 0.5);
+      up = !up;
+    }
+    for (let x = x1; x <= x2 + 0.1; x += post) this.line(x, y + 0.5, x, y - 7, 1.4, ART.steelDk.front, 1);
+  }
+
+  /** Tel örgü çit (dikey, sol ya da sağ kenar). */
+  fenceV(x, y1, y2, post = 12) {
+    this.line(x, y1, x, y2, 0.9, ART.steel.front, 0.85);
+    this.line(x + 3, y1, x + 3, y2, 0.8, ART.steel.top, 0.65);
+    for (let y = y1; y <= y2 + 0.1; y += post) this.line(x - 0.5, y, x + 0.5, y - 7, 1.4, ART.steelDk.front, 1);
+  }
+
+  /** Işık: küçük parlak nokta + yumuşak halka. */
+  lamp(x, y, color, r = 2) {
+    this.circle(x, y, r * 2.6, color, 0.16);
+    this.circle(x, y, r * 1.7, color, 0.28);
+    this.circle(x, y, r, color, 1);
+    this.circle(x - r * 0.25, y - r * 0.25, r * 0.4, 0xffffff, 0.85);
+  }
+}
+
+// ---------------------------------------------------------------------
+// FABRİKA (2x2): iki yüksek baca (duman + ışık), metal çatı panelleri, kamuflaj ağı, tel çit
+// ---------------------------------------------------------------------
+function drawFactory(P) {
+  P.pad(ART.pad, 11);
+  // gölgeler (önce, hepsi sağ-alta)
+  P.shadowBox(10, 90, 52, 24, 22, 0.55, 0.36);
+  P.shadowCyl(52, 62, 8, 40, 0.7, 0.3);
+  P.shadowCyl(62, 58, 8, 48, 0.7, 0.3);
+  P.poly([66, 92, 98, 92, 98, 97, 70, 97], ART.shadow, 0.3);
+
+  // ana salon: haki duvar, çelik çatı
+  P.box(10, 90, 52, 24, 22, ART.khaki, { top: ART.roof.top });
+  // çatı panel dikişleri (derinlik yönünde) + çapraz bağ
+  const dx = 11;
+  const dy = 7.9;
+  for (let k = 1; k < 6; k++) {
+    const x = 10 + (52 * k) / 6;
+    P.line(x, 66, x + dx, 66 - dy, 0.6, ART.steelDk.side, 0.55);
+  }
+  P.line(10, 62, 62 + dx, 66 - dy - 4, 0.5, 0xffffff, 0.12);
+  // çatı penceresi (ışıklık): iki küçük kutu
+  P.box(18, 64, 11, 3, 5, ART.steelDk, { top: 0x9db2bd });
+  P.box(36, 64, 11, 3, 5, ART.steelDk, { top: 0x9db2bd });
+  // ön yüz: pencere şeridi (içeriden ışık) + büyük rampa kapısı
+  P.rect(10, 70, 52, 1.2, 0x000000, 0.2);
+  P.windows(13, 71, 24, 7, 6, 1, 3, 0.8);
+  P.rect(40, 77, 16, 13, ART.rust.side);
+  P.rect(40.8, 77.8, 14.4, 12.2, ART.rust.front);
+  for (let k = 0; k < 5; k++) P.line(40.8, 80.3 + k * 2.4, 55.2, 80.3 + k * 2.4, 0.5, 0x000000, 0.28);
+  P.rect(40, 77, 16, 1.3, ART.warnOrange, 0.9);
+  // yan yüz pencereleri
+  P.sideWindows(62, 90, 24, 22, 3, 2, 5);
+
+  // bacalar: kırmızı-beyaz şeritli, tepede uyarı ışığı
+  const chim = (x, base, h) => {
+    P.cyl(x, base, 8, h, ART.steel);
+    const top = base - h;
+    P.rect(x, top + 2, 8, 3, ART.rust.front);
+    P.rect(x, top + 7, 8, 3, ART.rust.front);
+    P.rect(x, top + 5, 8, 2, ART.white, 0.9);
+    P.rect(x, base - 4, 8, 4, 0x000000, 0.2);
+    P.lamp(x + 4, top - 2.5, ART.warn, 1.7);
+  };
+  chim(52, 62, 40);
+  chim(62, 58, 48);
+  // duman: yukarı sağa sürüklenen yumuşak kabarcıklar
+  for (const [x, y, r, a] of [[70, 7, 4.2, 0.34], [75.5, 3.6, 3.6, 0.28], [80.5, 1.5, 3, 0.2], [60, 18, 3.4, 0.26], [64.5, 14.5, 3, 0.2]]) {
+    P.circle(x, y, r, 0xcfd2cc, a);
+    P.circle(x - r * 0.25, y - r * 0.2, r * 0.6, 0xffffff, a * 0.6);
+  }
+
+  // kamuflaj ağı: sağ-ön siperlik (direkler + ağ + lekeler + ağ gözleri)
+  P.line(70, 92, 70, 78, 1.2, ART.steelDk.front);
+  P.line(95, 92, 95, 78, 1.2, ART.steelDk.front);
+  const net = [66, 81, 90, 73, 98, 79, 98, 91, 70, 91];
+  P.poly(net, ART.oliveDk.front, 0.96);
+  P.poly([72, 80, 82, 76, 88, 80, 80, 86, 73, 87], ART.olive.front, 0.9);
+  P.poly([86, 84, 96, 82, 96, 90, 88, 90], 0x3c4128, 0.9);
+  P.poly([68, 86, 75, 86, 74, 90, 69, 90], 0x3c4128, 0.85);
+  for (let k = 0; k < 8; k++) P.line(68 + k * 4, 91, 76 + k * 3.2, 75.5, 0.35, 0x000000, 0.22);
+  P.outline(net, 0.8, 0x2c3019, 0.9);
+  // ağın altında kasalar
+  P.box(74, 91, 8, 5, 4, ART.rust);
+  P.box(85, 91, 7, 4, 4, ART.olive);
+
+  // tel çit: ön ve sol
+  P.fenceH(5, 95, 97, 11);
+  P.fenceV(5, 52, 97, 11);
+  // zemin şeridi (yük yolu)
+  P.rect(8, 92.5, 56, 2.2, ART.padLight, 0.9);
+}
+
+// ---------------------------------------------------------------------
+// LİMAN (2x2): iskele, küçük askeri nakliye gemisi + konteynerler, vinç kolu + çapraz halatlar
+// ---------------------------------------------------------------------
+function drawPort(P) {
+  P.pad(ART.padLight, 23);
+  // su şeridi (alt)
+  P.rect(3, 78, 94, 19, ART.water, 1);
+  for (let k = 0; k < 7; k++) {
+    P.line(6 + k * 13, 82 + (k % 3) * 4.4, 14 + k * 13, 82 + (k % 3) * 4.4, 0.7, ART.waterLight, 0.5);
+  }
+  P.rect(3, 78, 94, 2, 0x000000, 0.25);
+
+  // iskele: beton + tahta çizgileri
+  P.poly([6, 78, 56, 78, 58, 70, 8, 70], ART.concrete.side);
+  P.poly([6, 78, 56, 78, 56, 76, 6, 76], ART.concrete.front);
+  P.poly([8, 70, 58, 70, 58, 68.6, 8, 68.6], ART.concrete.top);
+
+  // gölgeler
+  P.shadowBox(52, 58, 36, 14, 12, 0.6, 0.3);
+  P.shadowBox(10, 70, 16, 8, 6, 0.9, 0.3);
+  P.shadowBox(30, 70, 16, 8, 6, 0.9, 0.3);
+  P.shadowCyl(44, 76, 4, 50, 0.45, 0.22);
+  P.poly([20, 94, 82, 94, 86, 97, 24, 97], ART.shadow, 0.3);
+
+  // depo (haki, çelik çatı)
+  P.box(52, 58, 36, 14, 12, ART.khaki, { top: ART.roof.top });
+  for (let k = 1; k < 6; k++) P.line(52 + (36 * k) / 6, 44, 52 + (36 * k) / 6 + 6, 44 - 4.3, 0.5, ART.steelDk.side, 0.5);
+  P.rect(60, 52, 12, 6, ART.steelDk.front);
+  P.rect(62, 53.5, 8, 4.5, 0x15181a);
+  P.windows(76, 47, 10, 6, 3, 1, 2, 0.9);
+
+  // konteyner yığını (iskele üstü)
+  P.box(10, 70, 16, 8, 6, ART.rust);
+  for (let k = 1; k < 5; k++) P.line(10 + k * 3.2, 62, 10 + k * 3.2, 70, 0.5, 0x000000, 0.3);
+  P.box(30, 70, 16, 8, 6, ART.olive);
+  for (let k = 1; k < 5; k++) P.line(30 + k * 3.2, 62, 30 + k * 3.2, 70, 0.5, 0x000000, 0.3);
+  P.box(14, 62, 14, 7, 5, ART.steel);
+  for (let k = 1; k < 5; k++) P.line(14 + k * 2.8, 55, 14 + k * 2.8, 62, 0.5, 0x000000, 0.3);
+
+  // askeri nakliye gemisi (su üstünde, hafif eğik görünüm)
+  P.poly([22, 86, 90, 86, 83, 95, 28, 95], 0x34393d);
+  P.poly([22, 86, 90, 86, 88, 83.4, 24, 83.4], ART.steel.front);
+  P.poly([22, 86, 24, 83.4, 20, 82, 17, 86], ART.steel.top);
+  P.poly([28, 95, 83, 95, 82, 96.6, 29, 96.6], 0x000000, 0.28);
+  P.line(24, 90.6, 86, 90.6, 0.7, ART.rust.front, 0.9);
+  // güverte konteynerleri + köprü üstü
+  P.box(30, 83.4, 12, 5, 3, ART.rust);
+  P.box(43, 83.4, 12, 5, 3, ART.olive);
+  P.box(56, 83.4, 10, 5, 3, ART.khaki);
+  P.box(70, 83.4, 12, 8, 5, ART.steel);
+  P.rect(71.5, 77, 8, 2.2, 0x1b2a33);
+  P.line(77, 75, 77, 70, 0.8, ART.steelDk.front);
+  P.poly([77, 70, 82, 71.4, 77, 72.8], ART.warn, 0.9);
+
+  // portal vinç: kule + kafes + yatay kol + çapraz halatlar + kanca
+  const cx = 44;
+  P.poly([cx - 3, 70, cx + 7, 70, cx + 7, 66, cx - 3, 66], ART.steelDk.front);
+  P.line(cx, 68, cx, 20, 2.4, ART.warnOrange, 0.95);
+  P.line(cx + 5, 68, cx + 5, 20, 2.4, ART.warnOrange, 0.95);
+  for (let y = 24; y < 68; y += 8) {
+    P.line(cx, y, cx + 5, y + 8, 0.7, ART.steelDk.side, 0.9);
+    P.line(cx + 5, y, cx, y + 8, 0.7, ART.steelDk.side, 0.7);
+  }
+  P.rect(cx - 2, 17, 11, 4, ART.warnOrange);
+  P.rect(cx - 2, 17, 11, 1.2, 0xffffff, 0.2);
+  // yatay kol (rıhtımdan gemiye uzanır) + karşı ağırlık
+  P.line(cx - 14, 19, 86, 19, 2.2, ART.steel.top);
+  P.line(cx - 14, 21, 86, 21, 1.1, ART.steelDk.front, 0.9);
+  P.rect(cx - 16, 16, 8, 6, ART.rust.front);
+  // çapraz halatlar (kule tepesi -> kol uçları)
+  P.line(cx + 2.5, 14, 84, 19, 0.7, 0xd9d9cc, 0.9);
+  P.line(cx + 2.5, 14, cx - 12, 19, 0.7, 0xd9d9cc, 0.9);
+  P.line(cx + 2.5, 12, cx + 2.5, 17, 1, ART.steel.top);
+  P.line(cx + 2.5, 12, 66, 19, 0.5, 0xd9d9cc, 0.55);
+  // kanca halatı + kanca + asılı konteyner
+  P.line(72, 21, 72, 70, 0.7, 0xc8c8bc, 0.85);
+  P.box(66, 78, 11, 5, 3.5, ART.khaki);
+  P.line(72, 66, 72, 72.5, 0.7, 0xc8c8bc, 0.85);
+  P.rect(70.8, 69, 2.4, 2, ART.steelDk.front);
+  P.lamp(cx + 2.5, 11, ART.warn, 1.4);
+  P.fenceH(5, 52, 49, 11);
+}
+
+// ---------------------------------------------------------------------
+// ŞEHİR (3x3): farklı yükseklikte bitişik bloklar, yanan pencereler, çatıda bayrak direği / radar
+// ---------------------------------------------------------------------
+function drawCity(P, accent) {
+  P.pad(ART.pad, 37);
+  // yollar
+  P.rect(4, 55, 92, 4, 0x20241e, 0.9);
+  P.line(4, 57, 96, 57, 0.8, 0xe3d9a0, 0.4);
+  P.rect(35, 4, 4, 92, 0x20241e, 0.55);
+
+  const blocks = [
+    // x, y(taban), w, h, d, pal, çatı rengi, sütun, satır, tohum
+    { x: 44, y: 54, w: 24, h: 22, d: 9, pal: ART.khaki, top: ART.roof.top, c: 4, r: 3, s: 5 },
+    { x: 72, y: 56, w: 18, h: 16, d: 8, pal: ART.olive, top: ART.oliveDk.top, c: 3, r: 2, s: 9 },
+    { x: 8, y: 52, w: 22, h: 34, d: 10, pal: ART.steel, top: ART.steelDk.top, c: 4, r: 7, s: 2 },
+    { x: 44, y: 92, w: 24, h: 18, d: 8, pal: ART.concrete, top: ART.roof.top, c: 4, r: 3, s: 14 },
+    { x: 8, y: 92, w: 26, h: 12, d: 7, pal: ART.olive, top: ART.oliveDk.top, c: 5, r: 2, s: 21 },
+    { x: 68, y: 92, w: 18, h: 24, d: 9, pal: ART.khaki, top: ART.roof.top, c: 3, r: 4, s: 17 },
+  ];
+  for (const b of blocks) P.shadowBox(b.x, b.y, b.w, b.h, b.d, 0.5, 0.32);
+  const sorted = blocks.slice().sort((a, b) => a.y - b.y);
+  for (const b of sorted) {
+    P.box(b.x, b.y, b.w, b.h, b.d, b.pal, { top: b.top });
+    // üst yüz kenar bandı (parapet) + yan yüz pencereleri
+    P.line(b.x, b.y - b.h - 0.8, b.x + b.w, b.y - b.h - 0.8, 0.8, 0x000000, 0.22);
+    P.windows(b.x + 1.5, b.y - b.h + 2.4, b.w - 3, b.h - 5.5, b.c, b.r, b.s);
+    P.sideWindows(b.x + b.w, b.y, b.h, b.d, 2, Math.max(2, b.r - 1), b.s + 3);
+    // zemin kat girişi
+    P.rect(b.x + b.w / 2 - 2, b.y - 3.6, 4, 3.6, 0x14171a, 0.9);
+  }
+  // en yüksek bloğun çatısında bayrak direği (sahip rengi flama)
+  const tb = blocks[2];
+  const fx = tb.x + 6;
+  const ft = tb.y - tb.h - 3.6;
+  P.line(fx, ft + 2, fx, ft - 12, 1.1, ART.steel.top);
+  P.poly([fx, ft - 12, fx + 9, ft - 9.8, fx, ft - 7.2], accent, 1);
+  P.poly([fx, ft - 12, fx + 9, ft - 9.8, fx, ft - 9.4], 0xffffff, 0.14);
+  P.lamp(fx, ft - 13.2, ART.warn, 1.0);
+  // orta bloğun çatısında hava savunma radarı
+  const rb = blocks[0];
+  const rx = rb.x + 12;
+  const ry = rb.y - rb.h - 3;
+  P.line(rx, ry, rx, ry - 6, 1.4, ART.steelDk.front);
+  P.ellipse(rx, ry - 7, 12, 4.2, ART.steel.top);
+  P.ellipse(rx, ry - 7, 12, 4.2, 0x000000, 0.18);
+  P.ring(rx, ry - 7, 3.5, 0.6, ART.steelDk.side, 0.8);
+  P.line(rx, ry - 7, rx + 5.5, ry - 11.5, 0.9, ART.steelDk.front);
+  P.circle(rx + 5.5, ry - 11.5, 1.1, ART.steel.top);
+  // küçük çatı antenleri
+  const ab = blocks[5];
+  P.line(ab.x + 6, ab.y - ab.h - 3.5, ab.x + 6, ab.y - ab.h - 11, 0.9, ART.steel.top);
+  P.line(ab.x + 3.5, ab.y - ab.h - 8, ab.x + 8.5, ab.y - ab.h - 8, 0.7, ART.steel.top);
+  P.circle(ab.x + 6, ab.y - ab.h - 11.4, 0.9, ART.warn);
+  // sokak ışıkları
+  for (const [x, y] of [[40, 57], [64, 57], [88, 57]]) P.lamp(x, y - 1, ART.window, 0.9);
+}
+
+// ---------------------------------------------------------------------
+// SAVUNMA KARAKOLU (2x2): kum torbası halkası, makineli tüfek yuvası, gözetleme kulesi, tel çit
+// ---------------------------------------------------------------------
+function drawPost(P, accent) {
+  P.pad(ART.pad, 51);
+  // gölgeler
+  P.shadowBox(36, 66, 26, 9, 8, 0.8, 0.3);
+  P.poly([14, 52, 18, 52, 42, 60, 36, 60], ART.shadow, 0.3);
+
+  // gözetleme kulesi (arka-sol): 4 ayak + çapraz bağ + platform + çatı
+  const tx = 10;
+  const tb = 52;
+  P.line(tx, tb, tx + 4, 24, 1.8, ART.wood);
+  P.line(tx + 22, tb, tx + 18, 24, 1.8, ART.wood);
+  P.line(tx + 3, tb, tx + 21, 33, 0.9, ART.wood, 0.85);
+  P.line(tx + 19, tb, tx + 5, 33, 0.9, ART.wood, 0.85);
+  P.line(tx + 2, 38, tx + 20, 38, 0.9, ART.wood, 0.85);
+  P.box(tx - 3, 27, 28, 3, 8, ART.wood, { top: 0x8a7650, front: 0x6b5a3c, side: 0x4a3f2a });
+  P.rect(tx - 3, 14, 28, 13, ART.olive.front);
+  P.poly([tx + 25, 27, tx + 29, 24.1, tx + 29, 11.1, tx + 25, 14], ART.olive.side);
+  P.rect(tx - 1, 17, 24, 5, 0x15181a);
+  P.rect(tx - 1, 17, 24, 1, 0x000000, 0.4);
+  P.poly([tx - 5, 14, tx + 11, 5, tx + 31, 11.1, tx + 29, 12, tx + 25, 14], ART.oliveDk.top);
+  P.poly([tx - 5, 14, tx + 11, 5, tx + 25, 14], ART.oliveDk.front);
+  // kule bayrağı (sahip rengi)
+  P.line(tx + 11, 5, tx + 11, -0.5, 0.9, ART.steel.top);
+  P.poly([tx + 11, -0.5, tx + 19, 1.4, tx + 11, 3.4], accent);
+
+  // kum torbası halkası (iki sıra; arka sıra koyu)
+  const cxr = 56;
+  const cyr = 66;
+  const rx = 38;
+  const ry = 22;
+  const bag = (x, y, w, h, shade) => {
+    const col = shade ? 0x9c8f60 : 0xb3a574;
+    P.ellipse(x, y, w, h, 0x000000, 0.28);
+    P.ellipse(x, y - 0.3, w - 0.7, h - 0.7, col);
+    P.ellipse(x - w * 0.12, y - h * 0.18, w * 0.5, h * 0.35, 0xffffff, 0.16);
+    P.line(x - w * 0.32, y, x + w * 0.32, y, 0.35, 0x000000, 0.28);
+  };
+  const N = 22;
+  for (let k = 0; k < N; k++) {
+    const a = Math.PI * (0.02 + (k / (N - 1)) * 1.96);
+    const x = cxr + Math.cos(a) * rx;
+    const y = cyr + Math.sin(a) * ry;
+    // ön yay (alt yarı) açık bırakılır: giriş
+    if (Math.sin(a) > 0.55 && Math.cos(a) > -0.2 && Math.cos(a) < 0.2) continue;
+    bag(x, y, 8.4, 4.6, Math.sin(a) < 0);
+  }
+  for (let k = 0; k < N - 6; k++) {
+    const a = Math.PI * (0.1 + (k / (N - 7)) * 1.8);
+    const x = cxr + Math.cos(a) * (rx - 5);
+    const y = cyr + Math.sin(a) * (ry - 3) - 2.4;
+    if (Math.sin(a) > 0.5 && Math.cos(a) > -0.22 && Math.cos(a) < 0.22) continue;
+    bag(x, y, 7.6, 4.2, Math.sin(a) < 0);
+  }
+
+  // makineli tüfek yuvası: beton blok + namlu + üç ayaklı + mühimmat kutusu
+  P.box(44, 70, 24, 7, 7, ART.concrete);
+  P.rect(46, 64, 20, 1.6, 0x15181a, 0.85);
+  const gx = 66;
+  const gy = 62;
+  P.line(gx - 6, gy, gx + 12, gy - 6, 2.2, ART.steelDk.front);
+  P.line(gx - 6, gy - 0.8, gx + 12, gy - 6.8, 0.8, ART.steel.top, 0.7);
+  P.line(gx + 12, gy - 6, gx + 16, gy - 7.2, 1.1, ART.black);
+  P.line(gx - 1, gy, gx - 4, gy + 5, 0.9, ART.steelDk.front);
+  P.line(gx + 2, gy - 1.2, gx + 5, gy + 4, 0.9, ART.steelDk.front);
+  P.box(50, 66.4, 6, 2.6, 2.6, ART.olive);
+  P.circle(53, 66.5, 0.6, ART.warnOrange);
+
+  // tel çit (ön) + çapraz dikenli tel
+  P.fenceH(5, 95, 96, 10);
+  P.fenceV(95, 56, 96, 10);
+  // çuval sırası önünde ek yığın
+  bag(83, 80, 7.6, 4.2, false);
+  bag(90, 80, 7.6, 4.2, true);
+  bag(86.6, 77, 7.6, 4.2, false);
+}
+
+// ---------------------------------------------------------------------
+// SAM (3x3): yukarı açılı füze rampaları, çit, radar anteni
+// ---------------------------------------------------------------------
+function drawSam(P) {
+  P.pad(ART.pad, 71);
+  P.rect(8, 44, 84, 3, ART.padLight, 0.85);
+  P.rect(52, 4, 3, 40, ART.padLight, 0.6);
+
+  // radar: arka-sağ, beton kaide + direk + kafes panel
+  P.shadowBox(66, 44, 20, 8, 7, 0.9, 0.3);
+  P.box(66, 44, 20, 8, 7, ART.concrete);
+  P.rect(74, 24, 3.4, 20, ART.steelDk.front);
+  P.rect(74, 24, 1.2, 20, 0xffffff, 0.18);
+  // dönen radar panosu: eğik geniş dikdörtgen + ızgara + kenar
+  P.bar(62, 22, 30, 9, 11, ART.steel.front);
+  P.bar(62, 22, 30, 9, 11, 0x000000, 0.12);
+  P.outline([62, 17.5, 92.6, 22.2, 91.4, 26.8, 62, 26.5], 0.9, ART.steelDk.side, 0.95, true);
+  for (let k = 1; k < 8; k++) P.line(62 + k * 3.9, 17.8 + k * 0.6, 62 + k * 3.8, 26.6 + k * 0.1, 0.4, ART.steelDk.side, 0.55);
+  for (let k = 1; k < 3; k++) P.line(62, 17.6 + k * 3, 92, 22 + k * 1.6, 0.4, ART.steelDk.side, 0.55);
+  P.line(75.5, 24, 75.5, 22, 1, ART.steelDk.front);
+  P.lamp(92.5, 22, ART.warn, 1.3);
+  // ikinci küçük anten (ön-sağ)
+  P.line(88, 62, 88, 44, 1, ART.steel.top);
+  P.circle(88, 43, 1.3, ART.warn);
+  P.line(84, 48, 92, 48, 0.8, ART.steel.top);
+
+  // fırlatma rampaları: 3 adet; taban kutusu + eğik ray + iki füze (beyaz gövde, pas burun)
+  const launcher = (x, y, deg) => {
+    P.shadowBox(x, y, 22, 7, 7, 0.6, 0.32);
+    P.box(x, y, 22, 7, 7, ART.oliveDk);
+    // tekerlekler
+    for (const wx of [x + 3, x + 11, x + 19]) {
+      P.circle(wx, y + 0.4, 1.9, ART.black);
+      P.circle(wx, y + 0.4, 0.8, ART.steel.front);
+    }
+    // ray: taban üstünden yukarı sağa
+    const bx = x + 7;
+    const by = y - 8;
+    P.bar(bx, by, 30, deg, 7.2, ART.steelDk.front);
+    P.bar(bx, by, 30, deg, 2.4, ART.steel.top, 0.65);
+    // iki füze (ray üzerinde yan yana)
+    for (const off of [-1.9, 1.9]) {
+      const r = (deg * Math.PI) / 180;
+      const sx = bx + Math.sin(r) * off * 1.0;
+      const sy = by + Math.cos(r) * off * 1.0;
+      const m = P.bar(sx, sy, 26, deg, 2.6, ART.white);
+      P.bar(sx, sy, 26, deg, 0.9, 0xffffff, 0.55);
+      P.bar(sx + Math.cos(r) * 22, sy - Math.sin(r) * 22, 4, deg, 2.6, ART.rust.front);
+      P.circle(m.x, m.y, 0.9, ART.rust.top);
+    }
+    // destek payandası
+    P.line(bx + 4, by + 3.4, bx + 14, y - 2, 1.1, ART.steelDk.side);
+    P.circle(bx, by, 1.5, ART.steelDk.side);
+  };
+  launcher(8, 94, 58);
+  launcher(34, 90, 62);
+  launcher(60, 94, 55);
+
+  // çit: sol, alt, sağ
+  P.fenceH(4, 96, 98, 12);
+  P.fenceV(4, 46, 98, 12);
+  P.fenceV(96, 56, 98, 12);
+  P.lamp(6, 52, ART.warnOrange, 1);
+}
+
+// ---------------------------------------------------------------------
+// FÜZE SİLOSU (5x5): açık silo kapağı, beton platform, korkuluklar, kırmızı / turuncu uyarı ışıkları
+// ---------------------------------------------------------------------
+function drawSilo(P) {
+  P.pad(0x2a2f27, 83);
+  // yükseltilmiş beton platform (hafif eğik): yan duvar + üst yüz
+  P.poly([8, 86, 92, 86, 92, 91, 8, 91], ART.concrete.side);
+  P.poly([92, 14, 96, 11, 96, 88, 92, 91], ART.concrete.side);
+  P.poly([8, 14, 92, 14, 92, 86, 8, 86], ART.concrete.top);
+  P.poly([8, 14, 92, 14, 96, 11, 12, 11], 0xcfcdbf);
+  P.rect(8, 86, 84, 5, ART.concrete.front);
+  // platform yüzeyi: panel çizgileri + lekeler
+  for (let k = 1; k < 6; k++) P.line(8 + k * 14, 14, 8 + k * 14, 86, 0.5, 0x000000, 0.12);
+  for (let k = 1; k < 5; k++) P.line(8, 14 + k * 14.4, 92, 14 + k * 14.4, 0.5, 0x000000, 0.12);
+  for (let i = 0; i < 18; i++) {
+    P.rect(10 + hash2(i, 3) * 78, 16 + hash2(3, i) * 66, 3 + hash2(i, 9) * 5, 1.2, i % 2 ? 0x000000 : 0xffffff, i % 2 ? 0.08 : 0.07);
+  }
+  // sağ-alt gölge (platformun kenarı yere değil kendi yüzeyine: iç gölge)
+  P.poly([8, 82, 92, 82, 92, 86, 8, 86], 0x000000, 0.12);
+
+  // tehlike şeridi (ön kenar): turuncu / siyah
+  for (let k = 0; k < 14; k++) {
+    const x = 10 + k * 5.8;
+    P.poly([x, 84.5, x + 3, 84.5, x + 5.4, 89.5, x + 2.4, 89.5], k % 2 ? 0x15181a : ART.warnOrange, 0.95);
+  }
+
+  // silo: dış beton halka + açık delik + içerideki füze burnu + yarım açık kapak kanatları
+  const sx = 50;
+  const sy = 50;
+  P.ellipse(sx + 3.6, sy + 5.2, 54, 40, ART.shadow, 0.35);
+  P.ellipse(sx, sy + 2, 52, 38, ART.concrete.side);
+  P.ellipse(sx, sy, 52, 38, ART.concrete.top);
+  P.ellipse(sx, sy, 44, 31, 0x8a887a);
+  P.ellipse(sx, sy, 38, 26, 0x17191a);
+  P.ellipse(sx, sy + 1.4, 32, 20, 0x0c0d0e);
+  // delik içi derinlik halkaları
+  P.ring(sx, sy + 0.6, 15, 0.6, 0x2a2d2e, 0.9);
+  P.ring(sx, sy + 1.6, 11, 0.6, 0x1f2224, 0.9);
+  // içerideki füze: koni + gövde ucu
+  P.poly([sx - 4, sy + 4, sx, sy - 12, sx + 4, sy + 4], 0xcbc9b8);
+  P.poly([sx - 4, sy + 4, sx, sy - 12, sx - 1.4, sy + 3], 0xffffff, 0.35);
+  P.poly([sx, sy - 12, sx + 4, sy + 4, sx + 1.6, sy + 4], 0x000000, 0.25);
+  P.poly([sx - 1.6, sy - 8, sx, sy - 12, sx + 1.6, sy - 8], ART.rust.top);
+  P.ellipse(sx, sy + 4, 8, 3, 0x000000, 0.4);
+  // kapak kanatları: yanlara açılmış, menteşeli eğik levhalar (tehlike şeritli)
+  const leaf = (hx, hy, dir) => {
+    const ox = dir * 21;
+    P.poly([hx, hy, hx + ox, hy - 9, hx + ox, hy - 21, hx, hy - 8], ART.steelDk.front);
+    P.poly([hx, hy - 8, hx + ox, hy - 21, hx + ox * 0.92, hy - 22.4, hx - dir * 1.2, hy - 9.2], ART.steel.top);
+    for (let k = 0; k < 4; k++) {
+      const t0 = k / 4;
+      const t1 = (k + 0.5) / 4;
+      P.poly([
+        hx + ox * t0, hy - 9 * t0 - 8 * (1 - t0) * 0.0 - (1 - t0) * 0, hx + ox * t1, hy - 9 * t1,
+        hx + ox * t1, hy - 9 * t1 - 8 - 4 * t1, hx + ox * t0, hy - 9 * t0 - 8 - 4 * t0,
+      ], k % 2 ? 0x15181a : ART.warnOrange, 0.82);
+    }
+    P.line(hx, hy, hx + ox, hy - 9, 0.8, 0x000000, 0.4);
+  };
+  leaf(sx - 22, sy - 4, -1);
+  leaf(sx + 22, sy - 4, 1);
+  // hidrolik piston
+  P.line(sx - 22, sy - 3, sx - 28, sy - 11, 1.1, ART.steel.top);
+  P.line(sx + 22, sy - 3, sx + 28, sy - 11, 1.1, ART.steel.top);
+
+  // kontrol bunkeri (sol-ön) + anten; kablo silo halkasına gider
+  P.shadowBox(14, 76, 14, 10, 6, 0.8, 0.3);
+  P.box(14, 76, 14, 10, 6, ART.oliveDk, { top: ART.olive.top });
+  P.rect(17, 70, 8, 3, ART.window, 0.85);
+  P.line(25, 63, 25, 51, 0.9, ART.steel.top);
+  P.line(22.5, 55, 27.5, 55, 0.7, ART.steel.top);
+  P.circle(25, 50.4, 1, ART.warn);
+  P.line(30, 74, 38, 62, 1.1, 0x15181a, 0.9);
+  P.line(31, 76, 40, 64, 0.7, ART.warn, 0.55);
+
+  // korkuluk: çevre direkleri + iki yatay ray (çelik); köşelerde uyarı ışıkları
+  const rail = (x1, y1, x2, y2) => {
+    P.line(x1, y1 - 3.6, x2, y2 - 3.6, 0.8, ART.steel.top, 0.95);
+    P.line(x1, y1 - 1.8, x2, y2 - 1.8, 0.6, ART.steel.front, 0.8);
+  };
+  rail(10, 83, 90, 83);
+  for (let x = 10; x <= 90; x += 10) P.line(x, 83, x, 79.2, 1.1, ART.steelDk.front);
+  rail(10, 20, 90, 20);
+  for (let x = 10; x <= 90; x += 10) P.line(x, 20, x, 16.2, 1.1, ART.steelDk.front);
+  P.line(10, 20, 10, 83, 0.8, ART.steel.top, 0.9);
+  P.line(90, 20, 90, 83, 0.8, ART.steel.top, 0.9);
+  for (let y = 20; y <= 83; y += 12.6) {
+    P.line(10, y, 10, y - 4, 1.1, ART.steelDk.front);
+    P.line(90, y, 90, y - 4, 1.1, ART.steelDk.front);
+  }
+  P.lamp(10, 16, ART.warn, 1.7);
+  P.lamp(90, 16, ART.warnOrange, 1.7);
+  P.lamp(10, 80, ART.warnOrange, 1.7);
+  P.lamp(90, 80, ART.warn, 1.7);
+}
+
+const DRAWERS = Object.freeze({
+  FACTORY: drawFactory,
+  PORT: drawPort,
+  CITY: drawCity,
+  DEFENSE_POST: drawPost,
+  SAM: drawSam,
+  MISSILE_SILO: drawSilo,
+});
+
+export const ART_IDS = Object.freeze(Object.keys(DRAWERS));
+
+/** Sahip rengi gerekmeyen binalarda tek doku; gerekenlerde renk de anahtara girer. */
+export function buildingArtKey(id, accent = 0xffffff) {
+  const a = ART_USES_ACCENT[id] ? (accent >>> 0).toString(16).padStart(6, '0') : 'x';
+  return `${TEX_PREFIX_ART}${id}_${a}`;
+}
+
+/** Kenar uzunluğu (karo) -> doku boyu (piksel). */
+export function buildingArtTexSize(sizeTiles) {
+  return Math.round(sizeTiles * BUILDING_ART_TILE * BUILDING_ART_RES);
+}
+
+/**
+ * Bina çizimini verilen Graphics'e (0,0)-(size,size) alanına çizer. Saf çizim: sahne gerekmez (testte kaydedici Graphics verilir).
+ * @returns {boolean} bilinen bir bina ise true
+ */
+export function drawBuildingArt(g, id, texSize, accent = 0xc9a24a) {
+  const fn = DRAWERS[id];
+  if (!fn) return false;
+  fn(new Pen(g, texSize), accent);
+  return true;
+}
+
+/**
+ * Binanın dokusunu bir kez üretir (varsa yeniden üretmez) ve anahtarını döndürür; üretilemezse null.
+ * Çağıran taraf bu dokuyu Image olarak gösterir: harita her güncellendiğinde yeniden ÇİZİM yapılmaz.
+ */
+export function ensureBuildingArt(scene, id, sizeTiles, accent = 0xc9a24a) {
+  if (!DRAWERS[id] || !scene || !scene.textures || !scene.add) return null;
+  const key = buildingArtKey(id, accent);
+  if (scene.textures.exists(key)) return key;
+  const S = buildingArtTexSize(sizeTiles);
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  try {
+    drawBuildingArt(g, id, S, accent);
+    g.generateTexture(key, S, S);
+  } finally {
+    g.destroy();
+  }
+  return key;
+}
+
+// ---------------------------------------------------------------------
+// KONVOY KAMYONU (Revizyon 43): küçük askeri nakliye kamyonu; (0,0) merkez, SAĞA bakar (kabin sağda). Dünya pikseli ölçeğinde
+// (≈13 x 7 px). Sahibin rengi kasa üstündeki şeritte. Çağıran taraf yön için scaleX = -1 kullanır.
+// ---------------------------------------------------------------------
+export const TRUCK_W = 13;
+export const TRUCK_H = 7;
+
+export function drawTruck(g, accent = 0xc9a24a) {
+  // zemin gölgesi (sağ-alt)
+  g.fillStyle(ART.shadow, 0.32);
+  g.fillEllipse(1.2, 3.5, 13, 3);
+  // tekerlekler
+  g.fillStyle(ART.black, 1);
+  for (const x of [-4.6, -2.1, 4.4]) g.fillCircle(x, 2.7, 1.5);
+  g.fillStyle(ART.steel.front, 1);
+  for (const x of [-4.6, -2.1, 4.4]) g.fillCircle(x, 2.7, 0.6);
+  // kasa: zeytin, üstte açık şerit, sağ yan koyu, sahip rengi şeridi
+  g.fillStyle(ART.olive.front, 1);
+  g.fillRect(-7, -3.4, 9.6, 5.6);
+  g.fillStyle(ART.olive.top, 1);
+  g.fillRect(-7, -3.4, 9.6, 1.2);
+  g.fillStyle(ART.olive.side, 1);
+  g.fillRect(1.4, -2.2, 1.2, 4.4);
+  g.fillStyle(accent, 1);
+  g.fillRect(-7, -0.5, 9.6, 1.3);
+  g.lineStyle(0.5, 0x000000, 0.35);
+  g.strokeRect(-7, -3.4, 9.6, 5.6);
+  // kabin: haki gövde, koyu ön cam, açık çatı
+  g.fillStyle(ART.khaki.front, 1);
+  g.fillRect(2.9, -2.4, 4.1, 4.4);
+  g.fillStyle(ART.khaki.top, 1);
+  g.fillRect(2.9, -2.4, 4.1, 0.9);
+  g.fillStyle(0x1b2a33, 1);
+  g.fillRect(5.1, -1.5, 1.7, 1.6);
+  g.fillStyle(ART.steelDk.front, 1);
+  g.fillRect(6.6, 0.6, 0.9, 1.4);
+  g.fillStyle(ART.window, 0.9);
+  g.fillRect(6.9, 0.7, 0.6, 0.6);
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/systems"
+cat > "js/systems/Convoy.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/systems/Convoy.js
+// KONVOY (Revizyon 43): Fabrika ile Şehir arasında OTOMATİK YOL kurulur; fabrikadan çıkan kamyonlar şehre gider ve
+// şehre ulaştıkça altın kazandırır. Sunucu yetkilidir (Trade.js ile aynı kalıp); istemci yalnızca yolu çizer ve olayları oynatır.
+//
+//   YOL     : bitmiş her Fabrika, menzildeki (maxRoadTiles) en yakın bitmiş Şehirlere (en çok maxLinksPerFactory) kara yolu açar.
+//             Güzergâh RoadPath.roadRoute (yalnızca kara; dolambaçlı yol kısa mesafeyi kısıtlar: maxPathFactor).
+//             Rakibin Şehri de hedef olabilir (karşılıklı ticaret); SAVAŞTA olduğun rakibe yol AÇILMAZ ve açık yol kapanır.
+//   KAMYON  : her yolda intervalMs'de bir kamyon çıkar (yolda en çok maxTrucksPerLink, odada maxTrucksTotal).
+//   GELİR   : yük = (cargoBase + cargoPerTile x yol uzunluğu), yığındaki fabrika sayısıyla biraz artar ve her Fabrikanın dakikalık
+//             geliri için TAVAN vardır (capRate x o Fabrikanın geliri): yakın kurulan Fabrika + Şehir çiftleri kazandırır ama
+//             mevcut gelire en çok +%25 ekler.
+//             Kendi Şehrine: yükün tamamı sana. Rakip Şehrine (barışta): %70 sana, %30 Şehrin sahibine (karşılıklı).
+//   KESME   : kamyon, savaşta olduğun birinin toprağından geçerken (ya da o toprağı ele geçirince) YAĞMALANIR:
+//             yükün %50'si yağmalayana gider, kamyon yok olur. Hedef Şehir savaştaki birine geçtiyse varışta aynı kural.
+// Olaylar combat.events kuyruğuna yazılır (convoy:launch / convoy:arrive / convoy:raid / convoy:lost).
+// =====================================================================
+import { OWNER, OWNER_ARRAY_SIZE, MAP_SIZE, MAP_WIDTH } from './Map.js';
+import { factoryIncomePerMinute } from '../config.js';
+import { roadRoute, hasCachedRoad } from './RoadPath.js';
+import { routePoint, routeLength } from './SeaPath.js';
+
+export const CONVOY_CONFIG = Object.freeze({
+  rescanMs: 6000,               // yol taraması aralığı
+  minRoadTiles: 5,              // bundan yakın Fabrika - Şehir çiftine yol açılmaz (kamyon anlamsız)
+  maxRoadTiles: 32,             // kuş uçuşu üst sınır (karo)
+  maxPathFactor: 1.6,           // yol uzunluğu <= kuş uçuşu x bu (aşırı dolambaç yok)
+  maxLinksPerFactory: 3,        // bir Fabrikadan çıkan en çok yol
+  maxCandidates: 6,             // yol hesabı için bakılan en yakın aday sayısı
+  routeBudgetPerScan: 30,       // tarama başına en çok YENİ A* hesabı (sunucuyu kilitlemesin)
+  intervalMs: 20000,            // bir yoldan kamyon çıkma aralığı
+  jitterMs: 2500,
+  maxTrucksPerLink: 2,
+  maxTrucksTotal: 96,
+  tilesPerSecond: 3.2,          // kamyon hızı
+  minTravelMs: 3000,
+  cargoBase: 120,
+  cargoPerTile: 14,
+  cargoMax: 520,
+  stackBonus: 0.4,              // yığındaki her ek Fabrika için yük artışı (en çok 5 fabrika sayılır)
+  capRate: 0.25,                // Fabrika başına dakikalık konvoy geliri <= bu x o Fabrikanın geliri
+  srcShare: 0.7,                // rakip Şehre giden yükte gönderenin payı (kalan Şehrin sahibine)
+  raidShare: 0.5,               // yağmada yağmalayanın aldığı pay
+});
+
+const trucksPerMinute = () => 60000 / CONVOY_CONFIG.intervalMs;
+
+function mulberry32(a) {
+  return function rng() {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export class ConvoySystem {
+  /** @param {{map:object, combat:object, economy:object, seed?:number}} deps */
+  constructor({ map, combat, economy, seed = 1 }) {
+    this.map = map;
+    this.combat = combat;
+    this.economy = economy;
+    this.rng = mulberry32((seed ^ 0x5eed0c01) >>> 0);
+    this.links = new Map();      // anahtar (fabrika kökü * MAP_SIZE + şehir kökü) -> yol
+    this.trucks = new Map();     // id -> kamyon
+    this.nextId = 1;
+    this.version = 1;            // yol listesi değişince artar (istemciye yalnızca değişince gönderilir)
+    this._nextAt = new Map();    // yol anahtarı -> sıradaki kamyon zamanı (ms)
+    this._lastScan = -Infinity;
+    this._income = new Float64Array(OWNER_ARRAY_SIZE); // beklenen dakikalık konvoy geliri (HUD)
+    this.stats = { launched: 0, delivered: 0, raided: 0, lost: 0, gold: 0 };
+  }
+
+  get time() { return this.combat.time; }
+
+  _emit(evt) { this.combat.events.push(evt); }
+
+  _alive(o) { return o >= OWNER.FIRST_PLAYER && o <= OWNER.LAST_PLAYER && this.combat.troops.isAlive(o); }
+
+  /** İki oyuncu şu an savaşta mı? (birinin diğerine aktif saldırısı var). Müttefikler asla savaşta sayılmaz. */
+  atWar(a, b) {
+    if (a === b || a === OWNER.NONE || b === OWNER.NONE) return false;
+    if (this.combat.diplomacy.areAllied(a, b)) return false;
+    const k = this.combat.attackKeys;
+    return k.has(`${a}:${b}`) || k.has(`${b}:${a}`);
+  }
+
+  /** Sahibin bitmiş yerleşim kökleri (Fabrika / Şehir) + yığın sayısı. */
+  _builtRoots(owner, id) {
+    const map = this.map;
+    const out = [];
+    const seen = new Set();
+    for (const t of map.getOwnedBuildingTiles(owner, id)) {
+      const r = map.rootOf(t);
+      if (r < 0 || seen.has(r)) continue;
+      seen.add(r);
+      if (map.owner[r] === owner && map.isBuilt(r)) out.push(r);
+    }
+    out.sort((a, b) => a - b);
+    return out;
+  }
+
+  /** Yığındaki fabrika sayısına göre yük çarpanı ve o Fabrikanın dakikalık gelir tavanı. */
+  _factoryCaps(root) {
+    const n = Math.max(1, this.map.builtAt(root));
+    const mult = 1 + CONVOY_CONFIG.stackBonus * (Math.min(n, 5) - 1);
+    return { mult, capPerMin: CONVOY_CONFIG.capRate * factoryIncomePerMinute(n) };
+  }
+
+  _cargoFor(link) {
+    const c = CONVOY_CONFIG;
+    const { mult, capPerMin } = this._factoryCaps(link.f);
+    const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * link.length) * mult;
+    let linksOfFactory = 0;
+    for (const l of this.links.values()) if (l.f === link.f) linksOfFactory++;
+    const share = capPerMin / Math.max(1, linksOfFactory) / trucksPerMinute(); // bu yolun tavan payı (kamyon başına)
+    return Math.max(0, Math.round(Math.min(raw, share)));
+  }
+
+  // -------------------------------------------------------------------
+  // YOL TARAMASI
+  // -------------------------------------------------------------------
+  _scan() {
+    const map = this.map;
+    const c = CONVOY_CONFIG;
+    let budget = c.routeBudgetPerScan;
+    const factories = [];
+    const cities = [];
+    for (let o = OWNER.FIRST_PLAYER; o <= OWNER.LAST_PLAYER; o++) {
+      if (!this._alive(o)) continue;
+      for (const r of this._builtRoots(o, 'FACTORY')) factories.push({ root: r, owner: o });
+      for (const r of this._builtRoots(o, 'CITY')) cities.push({ root: r, owner: o });
+    }
+    const next = new Map();
+    for (const f of factories) {
+      const fx = map.xOf(f.root);
+      const fy = map.yOf(f.root);
+      const cands = [];
+      for (const ct of cities) {
+        if (this.atWar(f.owner, ct.owner)) continue;
+        const crow = Math.hypot(map.xOf(ct.root) - fx, map.yOf(ct.root) - fy);
+        if (crow < c.minRoadTiles || crow > c.maxRoadTiles) continue;
+        cands.push({ ...ct, crow });
+      }
+      cands.sort((a, b) => a.crow - b.crow || a.root - b.root);
+      const good = [];
+      for (const ct of cands.slice(0, c.maxCandidates)) {
+        if (!hasCachedRoad(map, f.root, ct.root)) {
+          if (budget <= 0) continue;     // bütçe doldu: sonraki taramada denenir
+          budget--;
+        }
+        const rt = roadRoute(map, f.root, ct.root);
+        if (!rt.ok || rt.length > ct.crow * c.maxPathFactor || rt.length < c.minRoadTiles) continue;
+        good.push({ ct, rt });
+      }
+      good.sort((a, b) => a.rt.length - b.rt.length || a.ct.root - b.ct.root);
+      for (const { ct, rt } of good.slice(0, c.maxLinksPerFactory)) {
+        const key = f.root * MAP_SIZE + ct.root;
+        next.set(key, {
+          key, f: f.root, c: ct.root, owner: f.owner, cityOwner: ct.owner, tiles: rt.tiles, length: rt.length,
+          cargo: 0, // aşağıda hesaplanır
+        });
+      }
+    }
+    // değişim var mı? (anahtar kümesi ya da şehir sahibi)
+    let changed = next.size !== this.links.size;
+    if (!changed) for (const [k, l] of next) { const o = this.links.get(k); if (!o || o.cityOwner !== l.cityOwner || o.owner !== l.owner) { changed = true; break; } }
+    this.links = next;
+    for (const l of this.links.values()) l.cargo = this._cargoFor(l);
+    this._income.fill(0);
+    for (const l of this.links.values()) {
+      const perMin = l.cargo * trucksPerMinute();
+      if (l.cityOwner === l.owner) this._income[l.owner] += perMin;
+      else { this._income[l.owner] += perMin * c.srcShare; this._income[l.cityOwner] += perMin * (1 - c.srcShare); }
+    }
+    for (const k of [...this._nextAt.keys()]) if (!this.links.has(k)) this._nextAt.delete(k);
+    if (changed) this.version++;
+  }
+
+  /** Beklenen dakikalık konvoy geliri (HUD gelir göstergesi için). */
+  incomePerMinute(owner) { return this._income[owner] || 0; }
+
+  /** İstemciye giden yol listesi: [anahtar, fabrika sahibi, şehir sahibi, ara nokta karoları...] */
+  roadList() {
+    const out = [];
+    for (const l of this.links.values()) out.push([l.key, l.owner, l.cityOwner, ...l.tiles]);
+    return out;
+  }
+
+  // -------------------------------------------------------------------
+  // KAMYONLAR
+  // -------------------------------------------------------------------
+  _trucksOfLink(key) {
+    let n = 0;
+    for (const t of this.trucks.values()) if (t.link === key) n++;
+    return n;
+  }
+
+  /** Güzergâhın bir karosu `owner` ile savaştaki birine mi ait? (kuruluşta kontrol; savaş sonradan başlarsa yağma tick'te) */
+  _routeBlocked(owner, tiles) {
+    const total = routeLength(tiles);
+    const steps = Math.max(1, Math.ceil(total));
+    for (let i = 0; i <= steps; i++) {
+      const p = routePoint(tiles, i / steps);
+      const t = Math.floor(p.y) * MAP_WIDTH + Math.floor(p.x);
+      const to = this.map.owner[t];
+      if (to !== OWNER.NONE && to !== owner && this.atWar(owner, to)) return true;
+    }
+    return false;
+  }
+
+  _launch(link) {
+    const c = CONVOY_CONFIG;
+    const cargo = link.cargo > 0 ? link.cargo : this._cargoFor(link);
+    if (cargo <= 0) return false;
+    if (this._routeBlocked(link.owner, link.tiles)) return false;
+    const now = this.time;
+    const dur = Math.max(c.minTravelMs, Math.round((link.length / c.tilesPerSecond) * 1000));
+    const truck = {
+      id: this.nextId++, link: link.key, owner: link.owner, srcRoot: link.f, dstRoot: link.c, dstOwner: link.cityOwner,
+      tiles: link.tiles, cargo, departAt: now, arriveAt: now + dur,
+    };
+    this.trucks.set(truck.id, truck);
+    this.stats.launched++;
+    this._emit({
+      type: 'convoy:launch', id: truck.id, link: link.key, owner: truck.owner, to: truck.dstOwner,
+      fromTile: link.f, toTile: link.c, cargo, departAt: now, arriveAt: truck.arriveAt, durationMs: dur,
+    });
+    return true;
+  }
+
+  _pos(truck, now) {
+    const f = Math.max(0, Math.min(1, (now - truck.departAt) / Math.max(1, truck.arriveAt - truck.departAt)));
+    const p = routePoint(truck.tiles, f);
+    return Math.floor(p.y) * MAP_WIDTH + Math.floor(p.x);
+  }
+
+  _raid(truck, raider, tile, why) {
+    this.trucks.delete(truck.id);
+    const amount = Math.floor(truck.cargo * CONVOY_CONFIG.raidShare);
+    if (this._alive(raider) && amount > 0) this.economy.add(raider, amount);
+    this.stats.raided++;
+    this.stats.gold += amount;
+    this._emit({ type: 'convoy:raid', id: truck.id, owner: truck.owner, raider, amount, cargo: truck.cargo, tile, why });
+  }
+
+  _deliver(truck) {
+    const map = this.map;
+    this.trucks.delete(truck.id);
+    const cur = map.owner[truck.dstRoot];
+    const cityOk = map.building[truck.dstRoot] !== 0 && map.isBuilt(truck.dstRoot) && cur !== OWNER.NONE && this._alive(cur);
+    if (!cityOk) {
+      this.stats.lost++;
+      this._emit({ type: 'convoy:lost', id: truck.id, owner: truck.owner, tile: truck.dstRoot, reason: 'city_lost' });
+      return;
+    }
+    if (cur !== truck.owner && this.atWar(truck.owner, cur)) { this._raid(truck, cur, truck.dstRoot, 'city_captured'); return; }
+    let ownerAmt = truck.cargo;
+    let cityAmt = 0;
+    if (cur !== truck.owner) {
+      ownerAmt = Math.floor(truck.cargo * CONVOY_CONFIG.srcShare);
+      cityAmt = truck.cargo - ownerAmt;
+    }
+    if (this._alive(truck.owner) && ownerAmt > 0) this.economy.add(truck.owner, ownerAmt);
+    else ownerAmt = 0;
+    if (cityAmt > 0) this.economy.add(cur, cityAmt);
+    this.stats.delivered++;
+    this.stats.gold += ownerAmt + cityAmt;
+    this._emit({ type: 'convoy:arrive', id: truck.id, owner: truck.owner, to: cur, tile: truck.dstRoot, srcAmount: ownerAmt, dstAmount: cityAmt });
+  }
+
+  tick() {
+    const now = this.time;
+    const c = CONVOY_CONFIG;
+
+    // Yoldaki kamyonlar: kaynak fabrika gitti mi, yağma, varış
+    for (const t of [...this.trucks.values()]) {
+      if (!this._alive(t.owner) || this.map.owner[t.srcRoot] !== t.owner) {
+        this.trucks.delete(t.id);
+        this.stats.lost++;
+        this._emit({ type: 'convoy:lost', id: t.id, owner: t.owner, tile: t.srcRoot, reason: 'factory_lost' });
+        continue;
+      }
+      const tile = this._pos(t, now);
+      const to = this.map.owner[tile];
+      if (to !== OWNER.NONE && to !== t.owner && this.atWar(t.owner, to)) { this._raid(t, to, tile, 'road'); continue; }
+      if (now >= t.arriveAt) this._deliver(t);
+    }
+
+    // Yol taraması + yeni kamyonlar
+    if (now - this._lastScan >= c.rescanMs) {
+      this._lastScan = now;
+      this._scan();
+    }
+    for (const l of this.links.values()) {
+      if (!this._nextAt.has(l.key)) { this._nextAt.set(l.key, now + 3000 + Math.floor(this.rng() * c.intervalMs * 0.5)); continue; }
+      if (now < this._nextAt.get(l.key)) continue;
+      if (this.trucks.size >= c.maxTrucksTotal || this._trucksOfLink(l.key) >= c.maxTrucksPerLink) continue; // sıra kaybolmaz
+      this._nextAt.set(l.key, now + c.intervalMs + Math.floor(this.rng() * c.jitterMs));
+      this._launch(l);
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // KAYIT / GERİ YÜKLEME (yollar türetilmiştir: geri yüklemede taramayla yeniden kurulur)
+  // -------------------------------------------------------------------
+  exportState() {
+    return {
+      nextId: this.nextId,
+      trucks: [...this.trucks.values()].map((t) => ({ id: t.id, link: t.link, owner: t.owner, srcRoot: t.srcRoot, dstRoot: t.dstRoot, dstOwner: t.dstOwner, tiles: t.tiles, cargo: t.cargo, departAt: t.departAt, arriveAt: t.arriveAt })),
+      nextAt: [...this._nextAt],
+      stats: { ...this.stats },
+    };
+  }
+
+  importState(s) {
+    this.trucks.clear();
+    this._nextAt.clear();
+    this.links.clear();
+    this._lastScan = -Infinity;
+    this.version++;
+    if (!s || typeof s !== 'object') return;
+    const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+    const isOwner = (o) => Number.isInteger(o) && o >= OWNER.FIRST_PLAYER && o <= OWNER.LAST_PLAYER;
+    const inMap = (t) => Number.isInteger(t) && t >= 0 && t < MAP_SIZE;
+    this.nextId = Math.max(1, Math.floor(num(s.nextId, 1)));
+    for (const t of Array.isArray(s.trucks) ? s.trucks : []) {
+      if (!t || !isOwner(t.owner) || !inMap(t.srcRoot) || !inMap(t.dstRoot) || !Array.isArray(t.tiles) || t.tiles.length < 2 || !t.tiles.every(inMap)) continue;
+      this.trucks.set(t.id, {
+        id: t.id, link: num(t.link), owner: t.owner, srcRoot: t.srcRoot, dstRoot: t.dstRoot, dstOwner: isOwner(t.dstOwner) ? t.dstOwner : 0,
+        tiles: t.tiles.slice(), cargo: num(t.cargo), departAt: num(t.departAt), arriveAt: num(t.arriveAt),
+      });
+      this.nextId = Math.max(this.nextId, t.id + 1);
+    }
+    for (const p of Array.isArray(s.nextAt) ? s.nextAt : []) if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) this._nextAt.set(p[0], p[1]);
+    if (s.stats && typeof s.stats === 'object') for (const k of Object.keys(this.stats)) this.stats[k] = num(s.stats[k]);
+  }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/systems"
+cat > "js/systems/RoadPath.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/systems/RoadPath.js
+// KARA YOLU (Revizyon 43): fabrika ile şehir arasındaki yol, yalnızca KARA karolarından geçen en kısa güzergâhtır.
+// Saf ve belirleyici (deterministik): sunucu (süre / mesafe / yağma) ve istemci (yol çizimi) aynı sonucu görür.
+//
+//   roadRoute(map, from, to) : { ok, tiles:[ara noktalar], length } - 8 yönlü A*, köşe kesme YOK, yayla biraz pahalı;
+//                              ara noktalar yalnızca yön değişimlerinde tutulur (düz parçalar birebir doğrudur).
+// Rotalar harita başına önbelleğe alınır (kara / su yapısı oyun boyunca sabittir); olumsuz sonuçlar da saklanır.
+// Arama bütçesi sınırlıdır (maxExpand): uzak / ulaşılamaz uçlar sunucuyu kilitleyemez.
+// =====================================================================
+import { TERRAIN, MAP_WIDTH, MAP_HEIGHT, MAP_SIZE } from './Map.js';
+
+const SQRT2 = Math.SQRT2;
+const NEIGHBORS = Object.freeze([
+  [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+  [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2],
+]);
+export const ROAD_SEARCH = Object.freeze({ maxExpand: 5000, highlandCost: 0.6 });
+
+const caches = new WeakMap(); // terrain dizisi -> Map(anahtar -> rota)
+const gScore = new Float32Array(MAP_SIZE);
+const cameFrom = new Int32Array(MAP_SIZE);
+const stamp = new Uint32Array(MAP_SIZE);
+const closed = new Uint32Array(MAP_SIZE);
+let gen = 0;
+
+const isLand = (map, x, y) => x >= 0 && y >= 0 && x < MAP_WIDTH && y < MAP_HEIGHT && map.terrain[y * MAP_WIDTH + x] !== TERRAIN.WATER;
+
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const k = this.k; const v = this.v;
+    let i = k.length;
+    k.push(key); v.push(val);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] < key || (k[p] === key && v[p] <= val)) break;
+      k[i] = k[p]; v[i] = v[p]; i = p;
+    }
+    k[i] = key; v[i] = val;
+  }
+
+  pop() {
+    const k = this.k; const v = this.v;
+    const top = v[0];
+    const lk = k.pop(); const lv = v.pop();
+    const n = k.length;
+    if (n > 0) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && (k[c + 1] < k[c] || (k[c + 1] === k[c] && v[c + 1] < v[c]))) c++;
+        if (lk < k[c] || (lk === k[c] && lv <= v[c])) break;
+        k[i] = k[c]; v[i] = v[c]; i = c;
+      }
+      k[i] = lk; v[i] = lv;
+    }
+    return top;
+  }
+}
+
+function aStar(map, a, b, maxExpand) {
+  gen++;
+  const bx = b % MAP_WIDTH;
+  const by = (b / MAP_WIDTH) | 0;
+  const h = (x, y) => {
+    const dx = Math.abs(x - bx);
+    const dy = Math.abs(y - by);
+    return (dx + dy) + (SQRT2 - 2) * Math.min(dx, dy);
+  };
+  const heap = new Heap();
+  gScore[a] = 0; stamp[a] = gen; cameFrom[a] = -1;
+  heap.push(h(a % MAP_WIDTH, (a / MAP_WIDTH) | 0), a);
+  let expanded = 0;
+  while (heap.size > 0) {
+    const cur = heap.pop();
+    if (closed[cur] === gen) continue;
+    closed[cur] = gen;
+    if (cur === b) {
+      const out = [];
+      for (let t = b; t !== -1; t = cameFrom[t]) out.push(t);
+      return out.reverse();
+    }
+    if (++expanded > maxExpand) return null;
+    const cx = cur % MAP_WIDTH;
+    const cy = (cur / MAP_WIDTH) | 0;
+    for (const [dx, dy, w] of NEIGHBORS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!isLand(map, nx, ny)) continue;
+      // köşe kesme yok: çapraz harekette iki yan karo da kara olmalı
+      if (dx !== 0 && dy !== 0 && (!isLand(map, cx + dx, cy) || !isLand(map, cx, cy + dy))) continue;
+      const n = ny * MAP_WIDTH + nx;
+      const step = w + (map.terrain[n] === TERRAIN.HIGHLAND ? ROAD_SEARCH.highlandCost : 0);
+      const g = gScore[cur] + step;
+      if (stamp[n] === gen && g >= gScore[n]) continue;
+      stamp[n] = gen; gScore[n] = g; cameFrom[n] = cur;
+      heap.push(g + h(nx, ny), n);
+    }
+  }
+  return null;
+}
+
+/** Yoğun karo yolundan yalnızca yön değişimi noktalarını bırakır (ilk ve son dahil). */
+export function compressPath(dense) {
+  if (dense.length <= 2) return dense.slice();
+  const out = [dense[0]];
+  let pdx = Math.sign((dense[1] % MAP_WIDTH) - (dense[0] % MAP_WIDTH));
+  let pdy = Math.sign(((dense[1] / MAP_WIDTH) | 0) - ((dense[0] / MAP_WIDTH) | 0));
+  for (let i = 2; i < dense.length; i++) {
+    const dx = Math.sign((dense[i] % MAP_WIDTH) - (dense[i - 1] % MAP_WIDTH));
+    const dy = Math.sign(((dense[i] / MAP_WIDTH) | 0) - ((dense[i - 1] / MAP_WIDTH) | 0));
+    if (dx !== pdx || dy !== pdy) { out.push(dense[i - 1]); pdx = dx; pdy = dy; }
+  }
+  out.push(dense[dense.length - 1]);
+  return out;
+}
+
+/**
+ * İki karo arasındaki doğru parçası tamamen KARADAN mı geçiyor? (0,25 karo adımla örnekler; sahile sürtünmemek için
+ * doğrunun iki yanındaki ±0,3 karo da kara olmalı.)
+ */
+export function landLineClear(map, a, b) {
+  const ax = (a % MAP_WIDTH) + 0.5;
+  const ay = ((a / MAP_WIDTH) | 0) + 0.5;
+  const bx = (b % MAP_WIDTH) + 0.5;
+  const by = ((b / MAP_WIDTH) | 0) + 0.5;
+  const len = Math.hypot(bx - ax, by - ay);
+  const n = Math.max(1, Math.ceil(len * 4));
+  const nx = len > 0 ? -(by - ay) / len : 0;
+  const ny = len > 0 ? (bx - ax) / len : 0;
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n;
+    const y = ay + ((by - ay) * i) / n;
+    if (!isLand(map, Math.floor(x), Math.floor(y))) return false;
+    if (!isLand(map, Math.floor(x + nx * 0.3), Math.floor(y + ny * 0.3))) return false;
+    if (!isLand(map, Math.floor(x - nx * 0.3), Math.floor(y - ny * 0.3))) return false;
+  }
+  return true;
+}
+
+/** Doğrudan görüş ile sadeleştirme (ip çekme): her adımda görülebilen en uzak noktaya atlar. Hiçbir parça denize değmez. */
+export function simplifyPath(map, dense) {
+  if (dense.length <= 2) return dense.slice();
+  const out = [dense[0]];
+  let anchor = 0;
+  while (anchor < dense.length - 1) {
+    let far = anchor + 1;
+    for (let j = dense.length - 1; j > anchor + 1; j--) {
+      if (landLineClear(map, dense[anchor], dense[j])) { far = j; break; }
+    }
+    out.push(dense[far]);
+    anchor = far;
+  }
+  return out;
+}
+
+const dist = (a, b) => Math.hypot((a % MAP_WIDTH) - (b % MAP_WIDTH), ((a / MAP_WIDTH) | 0) - ((b / MAP_WIDTH) | 0));
+function pathLength(tiles) {
+  let len = 0;
+  for (let i = 1; i < tiles.length; i++) len += dist(tiles[i - 1], tiles[i]);
+  return len;
+}
+
+/**
+ * `from` ve `to` kara karolarıdır (genellikle bina kökleri). Dönüş: { ok, tiles, length }.
+ * ok=false: ikisinden biri su / farklı kara parçaları / bütçe aşıldı.
+ */
+export function roadRoute(map, from, to, maxExpand = ROAD_SEARCH.maxExpand) {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= MAP_SIZE || to >= MAP_SIZE) {
+    return { ok: false, tiles: [], length: 0 };
+  }
+  let cache = caches.get(map.terrain);
+  if (!cache) { cache = new Map(); caches.set(map.terrain, cache); }
+  const key = from * MAP_SIZE + to;
+  let r = cache.get(key);
+  if (r) return r;
+  if (map.terrain[from] === TERRAIN.WATER || map.terrain[to] === TERRAIN.WATER) {
+    r = { ok: false, tiles: [], length: 0 };
+  } else if (from === to) {
+    r = { ok: true, tiles: [from], length: 0 };
+  } else {
+    const dense = aStar(map, from, to, maxExpand);
+    if (!dense) r = { ok: false, tiles: [], length: 0 };
+    else {
+      const tiles = simplifyPath(map, dense);
+      r = { ok: true, tiles, length: pathLength(tiles) };
+    }
+  }
+  cache.set(key, r);
+  return r;
+}
+
+/** Önbellekte bu çift için bir sonuç var mı? (sunucu, tarama başına yeni hesap bütçesini buradan sayar) */
+export function hasCachedRoad(map, from, to) {
+  const cache = caches.get(map.terrain);
+  return !!(cache && cache.has(from * MAP_SIZE + to));
+}
 __VANTAGE_EOF__
 
 [ -f .env.development ] || cp .env.example .env.development

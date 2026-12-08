@@ -26,7 +26,7 @@ export const SETTING_OPTIONS = Object.freeze({
   hudSize: Object.freeze([['small', 'KÜÇÜK'], ['normal', 'NORMAL'], ['large', 'BÜYÜK']]),
   colorblind: Object.freeze([['off', 'KAPALI'], ['protan', 'KIRMIZI ZAYIF'], ['deutan', 'YEŞİL ZAYIF'], ['tritan', 'MAVİ ZAYIF']]),
   haptics: Object.freeze([['off', 'KAPALI'], ['low', 'HAFİF'], ['normal', 'NORMAL'], ['strong', 'GÜÇLÜ']]),
-  defaultAttack: Object.freeze([[10, '%10'], [25, '%25'], [35, '%35'], [50, '%50'], [75, '%75']]),
+  defaultAttack: Object.freeze([[10, '25 KARE'], [25, '60 KARE'], [35, '120 KARE'], [50, '200 KARE'], [75, '320 KARE']]), // Revizyon 41: kimlik = eski %, değer = kare paketi
   bigAttackAt: Object.freeze([[50, '%50 VE ÜZERİ'], [75, '%75']]),
   bigSpend: Object.freeze([[0, 'KAPALI'], [200, '200+ JETON'], [500, '500+ JETON'], [1000, '1.000+ JETON']]),
 });

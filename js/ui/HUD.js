@@ -17,9 +17,10 @@
 // Oyun içinde SAYAÇ gösterilmez; yalnızca lobi geri sayımı vardır.
 // =====================================================================
 import { BUILDINGS, BOMBS, MILITARY_RANKS, GAME_RULES, RANKED, getRankedInfo, rankedLeavePenalty, buildTimeMs } from '../config.js';
-import { COMBAT_CONFIG, defensePostMultiplierAt } from '../systems/Combat.js';
+import { COMBAT_CONFIG, defensePostMultiplierAt, neutralPackageTiles } from '../systems/Combat.js';
 import { BUILDING_IDS, BUILDING_SIZE, OWNER, isPlayerOwner, isTribeOwner } from '../systems/Map.js';
 import { NET_STATUS } from '../systems/Emitter.js';
+import { TRADE_CONFIG } from '../systems/Trade.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
 import { TR, t } from '../i18n/tr.js';
 import { pressFeedback } from './Widgets.js';
@@ -96,7 +97,9 @@ const SEL_BTN_H = 48; // dokunma alanı en az 48 (Material); düğmeler arası 8
 const SEL_BTN_STEP = SEL_BTN_H + TOUCH.gap;
 
 // İNŞA menüsü (ortada, 3 sütun x 2 satır bina kartı)
-const BM_COLS = 3;
+let BM_COLS = 3; // Revizyon 41: 7 kart (6 bina + savaş gemisi) olunca 4 sütun
+// Savaş gemisi İNŞA menüsünde bina gibi bir kart olarak durur (yer seçimi limana yakın DENİZ karosudur)
+const WARSHIP_DEF = Object.freeze({ id: 'WARSHIP', name: 'Savaş Gemisi', goldCost: TRADE_CONFIG.warship.goldCost, icon: 'b_warship', color: 0x4f7fa8 });
 const BM_GAP = TOUCH.gap;
 const BM_HEAD = 60;   // sağ üstte 48x48 kapat düğmesi + altındaki kartlarla >= 8 px boşluk
 const BM_PAD = 12;
@@ -138,6 +141,11 @@ const DRAG_HINT = Object.freeze({
   ruins: 'bomba krateri (süreli yasak)',
   not_coastal: 'kıyıya kurulmalı',
   not_enough_gold: 'yeterli altın yok',
+  station_not_water: 'denize dokun (kara değil)',
+  station_far: 'limana en çok 8 karo yakın olmalı',
+  no_free_port: 'boş bitmiş liman yok',
+  too_many_warships: 'en çok 2 savaş gemisi',
+  no_port: 'önce bitmiş bir liman gerekir',
 });
 
 // Taktiksel gösterge renkleri
@@ -697,7 +705,7 @@ export class HUD {
   // -------------------------------------------------------------------
   _buildPercentBar() {
     this.pctIc = this._icon('target', 13, THEME.textDim, 12);
-    this.pctLabel = this._text('SALDIRI GÜCÜ', 10, PAL_CSS.dim, true);
+    this.pctLabel = this._text('GENİŞLEME • KARE', 10, PAL_CSS.dim, true);
     // Alt kontrol "dock"u: opak metal şerit
     this.dock = this._rect(10, DOCK_H, COLOR.panel, 1, 8, null);
     this.dock.setInteractive();
@@ -707,7 +715,7 @@ export class HUD {
       register: (g) => this._reg(g, 8.5),
     });
     this.pctBtns = COMBAT_CONFIG.attackPercents.map((p) =>
-      this._button(`%${p}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 16, name: `pct${p}`, bar: true })
+      this._button(`${neutralPackageTiles(p)}`, TOUCH.bar, TOUCH.bar, () => this.setPercent(p), { size: 15, name: `pct${p}`, bar: true })
     );
     // GERİ ÇEK: yalnızca saldırı varken görünür; çubuğun ORTASINDA, iki yanından en az 16 px uzakta (kazara basılmasın)
     this.attackChip = this._button('GERİ ÇEK', 96, TOUCH.bar, () => this.world.requestRetreatAll(), {
@@ -764,12 +772,15 @@ export class HUD {
     const t = this.selTile;
     const o = t === null ? OWNER.NONE : map.owner[t];
     // Rakip / kabile saldırısında yüzde seçilmez: evdeki askerin %75'i gider. Boş toprakta seçili yüzde geçerli.
+    // Sahipsiz toprakta (Revizyon 41) düğme KARE paketi seçer: gösterge paket + asker bedelidir.
     const pctUsed = t !== null && !w.isMine(o) ? w.attackPercentFor(o, this.selectedPercent) : this.selectedPercent;
-    const committed = Math.floor((w.getDisplayTroops() * pctUsed) / 100);
-    const power = `${formatNumber(committed)} asker`;
-    if (t === null || w.phase !== 'playing') return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+    const plan = w.expansionPlan(this.selectedPercent);
+    const neutralSel = t === null || o === OWNER.NONE;
+    const committed = neutralSel ? plan.spend : Math.floor((w.getDisplayTroops() * pctUsed) / 100);
+    const power = neutralSel ? `${plan.tiles} karo • ~${formatNumber(plan.spend)} asker` : `${formatNumber(committed)} asker`;
+    if (t === null || w.phase !== 'playing') return { ...TACTIC.info, text: neutralSel ? `PAKET: ${power}` : `GÜÇ: ${power}` };
 
-    if (w.isMine(o)) return { ...TACTIC.info, text: `GÜÇ: ${power}` };
+    if (w.isMine(o)) return { ...TACTIC.info, text: `GÜÇ: ${formatNumber(Math.floor((w.getDisplayTroops() * pctUsed) / 100))} asker` };
     if (committed < COMBAT_CONFIG.minAttackTroops) {
       return { ...TACTIC.risky, text: `YETERSİZ ASKER (${power})` };
     }
@@ -840,7 +851,7 @@ export class HUD {
       size: 16,
       name: 'build-close',
     });
-    this.bmCards = BUILDING_IDS.map((id) => this._makeBuildCard(id));
+    this.bmCards = [...BUILDING_IDS, 'WARSHIP'].map((id) => this._makeBuildCard(id));
 
     // Yer seçme sırasında üstte durum bandı (ad, fiyat, geçerlilik) ve altta İNŞA ET / İPTAL
     this.dgBanner = this._reg(
@@ -877,7 +888,7 @@ export class HUD {
   }
 
   _makeBuildCard(id) {
-    const def = BUILDINGS[id];
+    const def = id === 'WARSHIP' ? WARSHIP_DEF : BUILDINGS[id];
     const bg = this._rect(BM_CARD_W, BM_CARD_H, COLOR.card, 1, 89, null);
     bg.setInteractive({ useHandCursor: true });
     plate(this.scene, bg, {
@@ -891,7 +902,7 @@ export class HUD {
     const icon = this._icon(def.icon, 30, def.color, 90);
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(`${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text(id === 'WARSHIP' ? 'limana yakın deniz' : `${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
     const card = {
       id, bg, icon, name, cost, size, glow, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
       setPos: (x, y, cw = BM_CARD_W, ch = BM_CARD_H) => {
@@ -939,6 +950,7 @@ export class HUD {
     const w = this.w;
     const h = this.h;
     this._resizeRect(this.bmDim, w, h);
+    BM_COLS = this.bmCards.length > 6 ? 4 : 3;
     const rows = Math.ceil(this.bmCards.length / BM_COLS);
     const maxW = w - SAFE.left - SAFE.right - 16;
     const maxH = h - SAFE.top - SAFE.bottom - 8;
@@ -993,6 +1005,22 @@ export class HUD {
   _pickBuilding(id) {
     const w = this.world;
     if (w.phase !== 'playing' || w.eliminated) return;
+    if (id === 'WARSHIP') { // Revizyon 41: savaş gemisi İNŞA menüsünde; limana yakın denizde yer seçilir
+      const st = w.warshipBuildState();
+      if (!st.ok) {
+        this._toast(st.reason === 'no_port' ? 'Savaş gemisi için önce bitmiş bir Liman gerekir.'
+          : st.reason === 'too_many_warships' ? 'En çok 2 savaş gemisi konuşlandırabilirsiniz.'
+          : 'Bitmiş her limanın zaten savaş gemisi var.', 'warn');
+        return;
+      }
+      if (w.stats.gold < st.cost) {
+        this._toast(`Savaş gemisi için ${formatNumber(st.cost)} altın gerekir.`, 'warn');
+        return;
+      }
+      this._closeBuildMenu();
+      this.scene.beginWarshipPlace();
+      return;
+    }
     const price = w.buildingCostNow(id);
     if (w.stats.gold < price) {
       this._toast(`${BUILDINGS[id].name} için ${formatNumber(price)} altın gerekir.`, 'warn');
@@ -1005,6 +1033,12 @@ export class HUD {
   _buildStatus(d) {
     let txt;
     let bg = THEME_CSS.card;
+    if (d.id === 'WARSHIP') {
+      const name = WARSHIP_DEF.name;
+      if (d.tile === null || d.tile === undefined) return { txt: `${name}  •  limanının yakınındaki denize dokun`, bg };
+      if (d.valid) return { txt: `${name}  •  uygun yer (${formatNumber(WARSHIP_DEF.goldCost)}, gümrük menzili 10 karo)`, bg: THEME_CSS.greenDeep };
+      return { txt: `${name}  •  ${DRAG_HINT[d.reason] || 'buraya konamaz'}`, bg: THEME_CSS.redDeep };
+    }
     const name = BUILDINGS[d.id].name;
     if (d.tile === null || d.tile === undefined) {
       txt = `${name}  •  haritaya dokunarak yerini seç`;
@@ -1083,6 +1117,13 @@ export class HUD {
     if (this.world.phase !== 'playing' || this.world.eliminated) return;
     const gold = this.world.stats.gold;
     this.bmCards.forEach((c) => {
+      if (c.id === 'WARSHIP') { // sabit fiyat; liman yoksa / hak bittiyse soluk
+        const st = this.world.warshipBuildState();
+        const wl = formatNumber(st.cost);
+        if (c._priceLabel !== wl) { c._priceLabel = wl; c.cost.setText(wl); }
+        c.setAffordable(st.ok && gold >= st.cost);
+        return;
+      }
       // Bina fiyat merdiveni: kart, sıradaki (güncel) fiyatı gösterir
       const price = this.world.buildingCostNow(c.id);
       const label = formatNumber(price);
@@ -2617,14 +2658,14 @@ export class HUD {
       const targetAlive = o === OWNER.NONE || w.isAlive(o);
       const border = w.getBorderOwners().has(o);
       actions.push({
-        label: ruin ? 'HARABE (ALINAMAZ)' : o === OWNER.NONE ? `GENİŞLE %${pct}` : border ? 'SALDIR' : w.needsNaval(t) ? 'ADA: ÇIKARMA GEREKİR' : 'SINIR YOK',
+        label: ruin ? 'HARABE (ALINAMAZ)' : o === OWNER.NONE ? `GENİŞLE ${neutralPackageTiles(pct)} KARE` : border ? 'SALDIR' : w.needsNaval(t) ? 'ADA: ÇIKARMA GEREKİR' : 'SINIR YOK',
         enabled: alive && targetAlive && border && !allied && !ruin,
         fill: COLOR.btnDanger,
         fn: () => w.requestAttack(o, pct, t),
       });
       if ((map.isCoastal(t) || w.needsNaval(t)) && !ruin) {
         actions.push({
-          label: o === OWNER.NONE ? `DENİZ ÇIKARMASI %${pct}` : 'ÇIKARMA',
+          label: o === OWNER.NONE ? `DENİZ ÇIKARMASI ${neutralPackageTiles(pct)} KARE` : 'ÇIKARMA',
           enabled: alive && targetAlive && !allied && w.hasPort(),
           fill: COLOR.btnActive,
           fn: () => w.requestNaval(t, pct),

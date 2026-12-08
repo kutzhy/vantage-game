@@ -52,11 +52,11 @@ export const BUILDINGS = Object.freeze({
   }),
   FACTORY: Object.freeze({
     id: 'FACTORY', name: 'Fabrika', goldCost: 55000, size: 2,
-    icon: 'b_factory', color: 0xc28b35, desc: 'Dakikada +12K altın üretir (yığında her ek Fabrika biraz daha verimsiz).',
+    icon: 'b_factory', color: 0xc28b35, desc: 'Dakikada +12K altın üretir (yığında her ek Fabrika biraz daha verimsiz). Yakın Şehirlere kamyon gönderir: ek gelir.',
   }),
   CITY: Object.freeze({
     id: 'CITY', name: 'Şehir', goldCost: 65000, size: 3,
-    icon: 'b_city', color: 0x8a9a45, desc: 'Asker kapasitesini +25K artırır.',
+    icon: 'b_city', color: 0x8a9a45, desc: 'Asker kapasitesini +25K artırır. Yakın Fabrikalardan kamyon gelir.',
   }),
   SAM: Object.freeze({
     id: 'SAM', name: 'SAM', goldCost: 75000, size: 3,
@@ -778,7 +778,7 @@ export const NET_EVENTS = Object.freeze({
   // --- Faz 3: İstemci -> Sunucu eylemleri ---
   ACTION_ATTACK: 'action:attack',      // { target, percent }
   ACTION_NAVAL: 'action:naval',        // { portTile, destTile, percent }
-  ACTION_WARSHIP: 'action:warship',    // { portTile }  (Liman'a savaş gemisi / gümrük konuşlandır; Revizyon 35)
+  ACTION_WARSHIP: 'action:warship',    // { portTile } | { stationTile }  (savaş gemisi / gümrük; Revizyon 35, İNŞA menüsü yer seçimi Revizyon 41)
   ACTION_BUILD: 'action:build',        // { tile, building }
   ACTION_DEMOLISH: 'action:demolish',  // { tile }  (kendi yığınından BİR bina yık; iade yok)
   ACTION_CANCEL_BUILD: 'action:cancelBuild', // { id }  (inşayı iptal et; altının %50'si iade, Revizyon 29)

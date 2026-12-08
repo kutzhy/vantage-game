@@ -1153,7 +1153,8 @@ export class StoreScene extends Phaser.Scene {
     const left = Math.floor((this.w - (cols * cw + (cols - 1) * GAP)) / 2);
     const rowH = ch + GAP;
     const rows = Math.ceil(items.length / cols);
-    const poolRows = Math.min(rows, Math.ceil(this._viewH() / rowH) + 2);
+    // Revizyon 41: üstte 1 + altta 2 tampon satır (kaydırırken yeni satır ekran dışında hazırlanır, görünür karede kurulmaz)
+    const poolRows = Math.min(rows, Math.ceil(this._viewH() / rowH) + 4);
 
     const pool = [];
     for (let i = 0; i < poolRows * cols; i++) pool.push(this._makeCard(cw, ch));
@@ -1466,8 +1467,13 @@ export class StoreScene extends Phaser.Scene {
   _updateGrid(force) {
     const g = this._grid;
     if (!g) return;
-    const firstRow = Math.max(0, Math.floor((this.scroll - g.top) / g.rowH));
+    // Revizyon 41: üstte 1 tampon satır; satır aralığı DEĞİŞMEDİYSE hiçbir şey yapma (eskiden her kaydırma karesinde tüm kartlar
+    // gizlenip yeniden atanıyor, parmak olayları + atalet aynı karede birden çok kez çağırıyordu: takılmanın ana sebebi).
+    const firstRow = Math.max(0, Math.floor((this.scroll - g.top) / g.rowH) - 1);
     const lastRow = Math.min(g.rows - 1, firstRow + g.poolRows - 1);
+    if (!force && g._first === firstRow && g._last === lastRow) return;
+    g._first = firstRow;
+    g._last = lastRow;
 
     if (force) g.pool.forEach((c) => { c.stamp = ''; });
     g.pool.forEach((c) => c.container.setVisible(false));
@@ -2304,8 +2310,10 @@ export class StoreScene extends Phaser.Scene {
       this._applyScroll();
       if (this.scroll <= 0 || this.scroll >= this._maxScroll()) this.vel = 0;
     }
-    // Canlı önizlemeler (animasyonlu çerçeve / rozet / efekt): kaliteye göre seyreltilir (UiRuntime.previewTick)
-    if (previewTick(this, time)) {
+    // Canlı önizlemeler (animasyonlu çerçeve / rozet / efekt): kaliteye göre seyreltilir (UiRuntime.previewTick).
+    // Revizyon 41: parmak kaydırırken ya da atalet sürerken ÇİZİLMEZ (kaydırma 60 fps kalsın); dururken kaldığı yerden sürer.
+    const scrolling = !!(this._drag && this._drag.moved) || Math.abs(this.vel) > 0.4;
+    if (!scrolling && previewTick(this, time)) {
       if (this.tab === 'frame' && this._grid) {
         for (const c of this._grid.pool) {
           if (c.frameItem && c.container.visible) this._drawFramePreview(c, c.frameItem, time);

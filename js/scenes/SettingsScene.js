@@ -204,7 +204,7 @@ export class SettingsScene extends Phaser.Scene {
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
-    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN SALDIRI %', 'Maça bu saldırı yüzdesiyle başlarsın (boş toprak genişlemesi için). Rakiplere saldırı her zaman %75\'tir.');
+    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlarsın (boş toprak genişlemesi için; askerin sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
     this.confirmRow = this._toggle('confirmBigAttack', 'BÜYÜK SALDIRI ONAYI',
       'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunursan gider (yanlışlıkla büyük saldırıyı önler).');
     this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçersen her rakip saldırısı onay ister.');
