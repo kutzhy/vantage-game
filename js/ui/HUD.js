@@ -41,6 +41,8 @@ import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { MatchReportPanel } from './MatchReport.js';
 import { reportYouLine } from '../data/social.js';
 import { EMOTES, getEmote, emotePrice } from '../data/emotes.js';
+import { ModalHost } from './Modal.js';
+import { HOWTO_DOC } from '../data/howto.js';
 import { TOUCH, SAFE, readSafeInsets, dockRowLayout, hitPadFor } from './Layout.js';
 
 const FONT = FONT_FAMILY; // Rajdhani (askeri / teknik); emoji YOK, ikonlar js/ui/Icons.js
@@ -208,6 +210,7 @@ export class HUD {
     this._lastTime = 0;
     this.leaveOpen = false;
     this.menuOpen = false;
+    this.guide = null;       // Rehber penceresi (ModalHost; ilk açılışta oluşturulur)
     this._marshalRows = [];
     this._flameDrawn = false;
 
@@ -481,8 +484,12 @@ export class HUD {
     this.mnDim.on('pointerdown', () => this.closeMenu());
     this.mnPanel = this._panel(MN_W, 240, 92, PAL.info);
     this.mnTitle = this._title('MENÜ', 20, THEME_CSS.text, 93).setOrigin(0.5, 0);
-    this.mnSound = this._button('SES AYARLARI', MN_W - 40, TOUCH.bar, () => this._menuSound(), {
+    this.mnSound = this._button('SES', (MN_W - 48) / 2, TOUCH.bar, () => this._menuSound(), {
       name: 'menu-sound', depth: 93, size: 15, display: true,
+    });
+    // Revizyon 46: REHBER (NASIL OYNANIR) oyun içinden de açılır; SES ile yan yana durur (menü yüksekliği artmaz)
+    this.mnGuide = this._button('REHBER', MN_W - 40, TOUCH.bar, () => this._menuGuide(), {
+      name: 'menu-guide', depth: 93, size: 15, display: true,
     });
     this.mnStay = this._button('DEVAM ET', MN_W - 40, TOUCH.bar, () => this.closeMenu(), {
       name: 'menu-stay', depth: 93, size: 15, display: true, fill: COLOR.btnGood,
@@ -496,6 +503,7 @@ export class HUD {
   _setMenuVisible(v) {
     [this.mnDim, this.mnPanel, this.mnTitle].forEach((o) => o.setVisible(v));
     this.mnSound.setVisible(v && !!this.volPanel);
+    this.mnGuide.setVisible(v);
     this.mnStay.setVisible(v);
     this.mnLeave.setVisible(v && this.world.phase === 'playing');
   }
@@ -525,6 +533,25 @@ export class HUD {
     if (this.volPanel) this.volPanel.setOpen(true);
   }
 
+  _menuGuide() {
+    this.closeMenu();
+    this.openGuide();
+  }
+
+  /** NASIL OYNANIR penceresi (7 sayfa): MENÜ > REHBER ve eğitimin son "Komutan Brifingi" adımı. Maç arkada sürer. */
+  openGuide() {
+    if (!this.guide) this.guide = new ModalHost(this.scene, { audio: this.audio, depth: 100 });
+    if (this.guide.isOpen) return;
+    this.scene.cancelBuildDrag();
+    this.scene.cancelBombTargeting();
+    this._closeBuildMenu();
+    this._closeBombMenu();
+    this._closeEmoteMenu();
+    this.guide.pages({ title: HOWTO_DOC.title, pages: HOWTO_DOC.pages });
+  }
+
+  get guideOpen() { return !!(this.guide && this.guide.isOpen); }
+
   _menuLeave() {
     this.closeMenu();
     this.openLeave();
@@ -536,8 +563,8 @@ export class HUD {
     this._resizeRect(this.mnDim, w, h);
     const inMatch = this.world.phase === 'playing';
     const hasSound = !!this.volPanel;
-    // başlık 46 + [SES] 56 + 8 + [DEVAM] 56 + (AYRIL varsa 24 + 56) + 16
-    let ph = 46 + (hasSound ? TOUCH.bar + TOUCH.gap : 0) + TOUCH.bar + (inMatch ? MN_GAP_DANGER + TOUCH.bar : 0) + 16;
+    // başlık 46 + [SES | REHBER] 56 + 8 + [DEVAM] 56 + (AYRIL varsa 24 + 56) + 16
+    let ph = 46 + TOUCH.bar + TOUCH.gap + TOUCH.bar + (inMatch ? MN_GAP_DANGER + TOUCH.bar : 0) + 16;
     ph = Math.min(ph, h - SAFE.top - SAFE.bottom - 8);
     const cxs = SAFE.left + (w - SAFE.left - SAFE.right) / 2;
     const x = Math.round(cxs - MN_W / 2);
@@ -546,15 +573,23 @@ export class HUD {
     this.mnPanel.setPosition(x, y);
     this.mnTitle.setPosition(cxs, y + 12);
     let cy = y + 46;
+    const half = Math.floor((MN_W - 48) / 2);
     if (hasSound) {
+      this.mnSound.resize(half, TOUCH.bar);
       this.mnSound.setPos(x + 20, cy);
-      cy += TOUCH.bar + TOUCH.gap;
+      this.mnGuide.resize(MN_W - 48 - half, TOUCH.bar);
+      this.mnGuide.setPos(x + 28 + half, cy);
+    } else {
+      this.mnGuide.resize(MN_W - 40, TOUCH.bar);
+      this.mnGuide.setPos(x + 20, cy);
     }
+    cy += TOUCH.bar + TOUCH.gap;
     this.mnStay.setPos(x + 20, cy);
     cy += TOUCH.bar + MN_GAP_DANGER;
     this.mnLeave.setPos(x + 20, cy);
     this.mnLeave.setVisible(this.menuOpen && inMatch);
     this.mnSound.setVisible(this.menuOpen && hasSound);
+    this.mnGuide.setVisible(this.menuOpen);
   }
 
   // -------------------------------------------------------------------
@@ -1152,7 +1187,7 @@ export class HUD {
 
   /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt çubuk, açık pencereler) */
   blocksMap(x, y) {
-    if (this.leaveOpen || this.menuOpen || this.buildMenuOpen) return true;
+    if (this.leaveOpen || this.menuOpen || this.buildMenuOpen || this.guideOpen) return true;
     if (y < TOP_H) return true;
     if (y > this.h - DOCK_H) return true;
     const b = this._emBox;
@@ -3170,6 +3205,8 @@ export class HUD {
     this.volPanel = null;
     if (this.report) this.report.destroy(); // Maç Raporu paneli
     this.report = null;
+    if (this.guide) this.guide.close(); // Rehber penceresi
+    this.guide = null;
     for (const o of this.objs) {
       if (o && o.destroy) o.destroy();
     }

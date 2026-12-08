@@ -20,6 +20,7 @@ import { NET_STATUS } from '../systems/Emitter.js';
 import { authReasonText } from '../systems/Auth.js';
 import { GameSettings } from '../systems/GameSettings.js';
 import { APP_VERSION, openLegal } from '../data/legal.js';
+import { HOWTO_DOC } from '../data/howto.js';
 import { SETTING_OPTIONS, optionLabel } from '../data/settings.js';
 import { AUTH_WARNING } from './AuthScene.js';
 import { COLORS, text, title, rect, button, ToastManager } from '../ui/Widgets.js';
@@ -209,7 +210,12 @@ export class SettingsScene extends Phaser.Scene {
       'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunursan gider (yanlışlıkla büyük saldırıyı önler).');
     this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçersen her rakip saldırısı onay ister.');
     this.spendRow = this._seg('bigSpend', 'BÜYÜK HARCAMA ONAYI', 'Mağazada bu tutar ve üzeri Jeton harcamada onay penceresi çıkar.');
-    this.rows.play.push(this.hapticRow, this.attackRow, this.confirmRow, this.bigAtRow, this.spendRow);
+    // Revizyon 46: kalıcı rehber (Apple: oyuncu istediği an kuralları yeniden okuyabilsin)
+    this.guideRow = new ButtonRow(this, {
+      audio: a, desc: 'REHBER', buttons: [{ key: 'howto', label: 'NASIL OYNANIR', fill: COLORS.btn, onTap: () => this._openHowto() }],
+    });
+    this.howtoBtn = this.guideRow.btns.howto;
+    this.rows.play.push(this.guideRow, this.hapticRow, this.attackRow, this.confirmRow, this.bigAtRow, this.spendRow); // rehber en üstte: kaydırmadan bulunur
 
     // --- ERİŞİLEBİLİRLİK
     this.textRow = this._seg('textSize', 'YAZI BOYUTU', 'Tüm menü ve oyun yazıları.');
@@ -433,6 +439,11 @@ export class SettingsScene extends Phaser.Scene {
         else this._refresh();
       },
     });
+  }
+
+  _openHowto() {
+    if (this._locked()) return;
+    this.modal.pages({ title: HOWTO_DOC.title, pages: HOWTO_DOC.pages });
   }
 
   _legal(kind) {

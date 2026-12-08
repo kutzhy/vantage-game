@@ -52,6 +52,7 @@ import { getEmote, emoteLook } from '../data/emotes.js';
 import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { Tutorial } from '../ui/Tutorial.js';
+import { ContextHints } from '../ui/Hints.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
 const SCAFFOLD_ALPHA_MIN = 0.34;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
@@ -210,6 +211,8 @@ export class GameScene extends Phaser.Scene {
     this.hud = new HUD(this, this.world, (obj) => this.cameras.main.ignore(obj));
     // İlk maç rehberi: yalnızca hesabın ilk normal maçında çalışır (bkz. ui/Tutorial.js)
     this.tutorial = new Tutorial(this, this.hud, this.world, this.matchMode);
+    // Bağlamsal ipuçları (Revizyon 46): ilk kez karşılaşılan durumlarda tek seferlik kısa şerit (eğitim sürerken bekler)
+    this.hints = new ContextHints(this, this.hud, this.world, this.tutorial);
 
     this._bindInput();
     this._bindWorld();
@@ -2472,6 +2475,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.hud) this.hud.update(time, delta);
     if (this.tutorial) this.tutorial.update(time, delta);
+    if (this.hints) this.hints.update(time);
   }
 
   _cleanup() {
@@ -2490,6 +2494,8 @@ export class GameScene extends Phaser.Scene {
     if (this.tweens && this.tweens.killAll) this.tweens.killAll();
     if (this.tutorial) this.tutorial.destroy();
     this.tutorial = null;
+    if (this.hints) this.hints.destroy();
+    this.hints = null;
     if (this._emotes) {
       for (const e of this._emotes.values()) { if (e.box && e.box.destroy) e.box.destroy(); }
       this._emotes.clear();

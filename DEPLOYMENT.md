@@ -271,3 +271,9 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - Sunucu davranışı: savaş gemisi çıkarma müdahalesi (`navalIntercept`, %70 kayıp, 15 sn bekleme), YÖRÜNGE bombası, yeni bomba fiyatları ve yığın çarpanları. Tek yapılandırma noktaları: `js/config.js` (BOMBS), `js/systems/Trade.js` (cargo / intercept), `js/systems/Combat.js`.
 - Kozmetik veri: `wship` / `tship` / `lship` slotları (75 ürün) `js/data/catalogExt.js` + `js/data/cosmetics.js`. Mevcut hesaplarda sahiplik alanları geriye dönük uyumludur (yeni slotlar boş başlar).
 - Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.
+
+## Revizyon 46 (eğitim, ipuçları, rehber)
+
+- Yalnızca istemci değişti: `js/ui/Tutorial.js`, yeni `js/ui/Hints.js`, `js/data/howto.js`, HUD (MENÜ > REHBER), Ayarlar. Sunucu ve ağ protokolü AYNI; eski sunucuyla uyumludur.
+- İpucu ve rehber durumu cihazda tutulur (`localStorage`: `vantage.hints.v1`, `vantage.howto.v1`); sunucuda yeni alan yok.
+- Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.
