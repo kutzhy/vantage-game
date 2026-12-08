@@ -5,7 +5,7 @@
 // =====================================================================
 export const TR = Object.freeze({
   matchEnd: Object.freeze({
-    conquest: "Haritanın %80'i fethedildi.",
+    conquest: "Haritanın %60'ı fethedildi.",
     time: 'Süre doldu: en çok toprağa sahip komutan kazandı.',
     abandoned: 'Tüm oyuncular ayrıldığı için maç sona erdi.',
     eliminated: 'Elendin! Tüm insan komutanlar elendiği için maç sona erdi.',

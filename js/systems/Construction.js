@@ -27,6 +27,8 @@ export class ConstructionSystem {
     this.nextId = 1;
     // Yığın tamamen kalkınca (bomba, fetih, yıkım) o köke ait kayıtlar iadesiz düşer
     map.onBuildingRemoved = (root) => this.dropRoot(root);
+    // Fetihle devredilen yığının İSKELE parçaları (inşa halindekiler) geçmez: kayıtları iadesiz düşer; bitmiş binalar fetheden oyuncuya geçer
+    map.onBuildingCaptured = (root) => this.dropRoot(root);
   }
 
   /** Sahibin şu an süren inşa sayısı. */

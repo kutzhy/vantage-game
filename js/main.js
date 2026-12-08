@@ -119,6 +119,7 @@ async function boot() {
   // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
   setTimeout(hideBootScreen, 6000);
   applyOrientationState();
+  syncCanvasBoundsSoon();
 }
 
 // ---------------------------------------------------------------------
@@ -163,6 +164,35 @@ async function lockLandscape() {
     await ScreenOrientation.lock({ orientation: 'landscape' });
   } catch (_) { /* web'de eklenti yok; yoksay */ }
 }
+
+// ---------------------------------------------------------------------
+// DOKUNMA İSABETİ (Revizyon 44): Phaser, tuvalin ekrandaki konumunu / ölçeğini yalnızca 'resize' olaylarında önbelleğe alır.
+// Mobil WebView'da adres çubuğu / sistem çubukları / klavye değişince bazen 'resize' gelmez ya da gecikir; önbellek bayatlayınca
+// dokunuşlar HEDEFTEN KAYIK düşer ("tam tıklamıyor"). Çözüm: görünür alan her değiştiğinde ve HER DOKUNUŞTAN HEMEN ÖNCE
+// tuval sınırlarını yeniden ölç; tuval boyu ebeveynle uyuşmuyorsa ölçeği de yenile.
+// ---------------------------------------------------------------------
+function syncCanvasBounds(full = false) {
+  if (!game || !game.scale) return;
+  try {
+    const parent = document.getElementById('game');
+    const sc = game.scale;
+    if (full || (parent && (Math.abs(parent.clientWidth - sc.width) > 1 || Math.abs(parent.clientHeight - sc.height) > 1))) sc.refresh();
+    else sc.updateBounds();
+  } catch (_) { /* ölçek yöneticisi henüz hazır değil */ }
+}
+function syncCanvasBoundsSoon() {
+  syncCanvasBounds(true);
+  setTimeout(() => syncCanvasBounds(true), 120);
+  setTimeout(() => syncCanvasBounds(true), 600);
+}
+['resize', 'orientationchange', 'pageshow', 'focus'].forEach((ev) => window.addEventListener(ev, syncCanvasBoundsSoon));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncCanvasBoundsSoon);
+  window.visualViewport.addEventListener('scroll', () => syncCanvasBounds(false));
+}
+// capture: Phaser'ın tuval dinleyicisinden ÖNCE çalışır
+document.addEventListener('pointerdown', () => syncCanvasBounds(false), { capture: true, passive: true });
+document.addEventListener('touchstart', () => syncCanvasBounds(false), { capture: true, passive: true });
 
 window.addEventListener('resize', applyOrientationState);
 window.addEventListener('orientationchange', () => setTimeout(applyOrientationState, 150));

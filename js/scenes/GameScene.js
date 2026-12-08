@@ -32,7 +32,7 @@ import {
 import { BUILDINGS, stackBadgeText } from '../config.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
 import { COMBAT_CONFIG } from '../systems/Combat.js';
-import { TRADE_CONFIG } from '../systems/Trade.js';
+import { TRADE_CONFIG, warshipPatrolPlan, warshipPatrolPoint } from '../systems/Trade.js';
 import { seaRoute, routePoint } from '../systems/SeaPath.js';
 import { HUD } from '../ui/HUD.js';
 import { drawFlameFrame } from '../ui/Neon.js';
@@ -47,12 +47,15 @@ import { MapRenderer } from '../ui/MapRenderer.js';
 import { THEME, THEME_CSS, TERRAIN_COLORS, FONT_FAMILY } from '../ui/Theme.js';
 import { drawIcon, makeIcon, setIcon, BUILDING_ICON } from '../ui/Icons.js';
 import { ensureBuildingArt, drawTruck } from '../ui/BuildingArt.js';
+import { ensureShipArt, shipScale, SHIP_TEX_W, SHIP_TEX_H } from '../ui/ShipArt.js';
 import { getEmote, emoteLook } from '../data/emotes.js';
 import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { Tutorial } from '../ui/Tutorial.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
+const SCAFFOLD_ALPHA_MIN = 0.34;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_ALPHA_MAX = 0.85;
 // Gemi gövdesi sanal kutuda (72x44) çizilir, ölçekle küçültülür (kozmetik süsleri bu kutuya göre tasarlıdır)
 const SHIP_BOX_W = 72;
 const SHIP_BOX_H = 44;
@@ -123,7 +126,7 @@ const DRAG_REASONS = Object.freeze({
   station_not_water: 'Savaş gemisi denize konur: bir su karosuna dokun.',
   station_far: 'Savaş gemisi limana en çok 8 karo yakın olmalı.',
   no_free_port: 'Savaş gemisi için boş bitmiş liman yok.',
-  too_many_warships: 'En çok 2 savaş gemisi konuşlandırabilirsiniz.',
+  too_many_warships: 'Savaş gemisi sınırına ulaştınız.',
   no_port: 'Önce bitmiş bir Liman gerekir.',
 });
 
@@ -154,6 +157,7 @@ export class GameScene extends Phaser.Scene {
     this.troopPool = new Map(); // Revizyon 41: asker sayısı ayrı Text (altın renk)
     this.platePool = new Map(); // isim plakası: rütbe, amblem, bayrak, çerçeve (etiketin arkasında)
     this._badgePool = [];       // yığın rozeti metinleri ("ŞEHİR x3")
+    this._scaffoldArt = new Map(); // Revizyon 44: iskele kökü -> 2.5D görsel (ilerlemeye göre saydamlığı değişir)
     this._artPool = [];         // Revizyon 42: bina 2.5D görselleri (dokuya pişirilmiş Image'lar; harita güncellemesinde yeniden ÇİZİLMEZ)
     this._badgeList = [];
     this._emotes = new Map();   // Askeri İşaret: sahip -> { box, back, icon, id, age, active, cx, cy }
@@ -354,10 +358,12 @@ export class GameScene extends Phaser.Scene {
    * İSKELE (inşa halindeki bina): soluk zemin + kesik kenar + çapraz payandalar; simge YOK (etkisiz olduğu görünsün).
    * İlerleme çubuğu ayrı katmanda (_drawConstruction) çizilir.
    */
-  _drawScaffoldShape(g, px, py, size, accent) {
+  _drawScaffoldShape(g, px, py, size, accent, fill = true) {
     const W = size * TILE;
-    g.fillStyle(THEME.shadow, 0.55);
-    g.fillRect(px + 0.5, py + 0.5, W - 1, W - 1);
+    if (fill) {
+      g.fillStyle(THEME.shadow, 0.55);
+      g.fillRect(px + 0.5, py + 0.5, W - 1, W - 1);
+    }
     g.lineStyle(1, accent, 0.9);
     const seg = 3;
     // kesik kenar (iskele): her kenar 3 px çizgi / 2 px boşluk
@@ -368,9 +374,13 @@ export class GameScene extends Phaser.Scene {
       g.lineBetween(px + 0.5, py + k, px + 0.5, py + k + e);
       g.lineBetween(px + W - 0.5, py + k, px + W - 0.5, py + k + e);
     }
-    g.lineStyle(1, accent, 0.45);
+    g.lineStyle(1, accent, fill ? 0.45 : 0.3);
     g.lineBetween(px + 1, py + 1, px + W - 1, py + W - 1);
     g.lineBetween(px + W - 1, py + 1, px + 1, py + W - 1);
+    if (!fill) { // köşe direkleri: iskele hissi (görselin üstünde)
+      g.lineStyle(1.5, accent, 0.9);
+      for (const [cx, cy] of [[px + 1, py + 1], [px + W - 1, py + 1], [px + 1, py + W - 1], [px + W - 1, py + W - 1]]) g.strokeRect(cx - 1, cy - 1, 2, 2);
+    }
   }
 
   /** İnşa ilerleme çubukları: her iskelenin altında ince bar (kendi inşalarım açık, diğerleri soluk). */
@@ -392,6 +402,16 @@ export class GameScene extends Phaser.Scene {
       const bw = size * TILE;
       const mine = c.owner === w.youOwner;
       const k = w.constructionProgress(first);
+      const map = w.map;
+      if (map.pending[c.root] > 0 && map.pending[c.root] >= map.stack[c.root]) {
+        // Revizyon 44: iskele çizgileri görselin ÜSTÜNDE; görsel inşa ilerledikçe belirginleşir
+        const o = map.owner[c.root];
+        const rgb = w.ownerRGB;
+        const acc = o ? (rgb[o * 3] << 16) | (rgb[o * 3 + 1] << 8) | rgb[o * 3 + 2] : THEME.text;
+        this._drawScaffoldShape(g, px, py, size, acc, false);
+        const img = this._scaffoldArt && this._scaffoldArt.get(c.root);
+        if (img && img.active !== false) img.setAlpha(SCAFFOLD_ALPHA_MIN + (SCAFFOLD_ALPHA_MAX - SCAFFOLD_ALPHA_MIN) * Math.max(0, Math.min(1, k)));
+      }
       g.fillStyle(THEME.shadow, 0.85);
       g.fillRect(px, py + bw - 3, bw, 3);
       g.fillStyle(mine ? THEME.gold : THEME.steel, 0.95);
@@ -406,6 +426,7 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const stacks = [];
     let artUsed = 0;
+    this._scaffoldArt.clear();
 
     for (let i = 0; i < MAP_SIZE; i++) {
       const code = map.building[i];
@@ -418,7 +439,16 @@ export class GameScene extends Phaser.Scene {
       const px = (i % MAP_WIDTH) * TILE;
       const py = ((i / MAP_WIDTH) | 0) * TILE;
       if (map.pending[i] > 0 && map.pending[i] >= map.stack[i]) {
-        this._drawScaffoldShape(g, px, py, size, accent); // yalnızca iskele: etkisiz, savunmasız
+        // Revizyon 44: iskele de BİTMİŞ binanın 2.5D çizimini taşır (soluk, ilerledikçe belirginleşir); iskele çizgileri ve ilerleme çubuğu
+        // üst katmanda (_drawConstruction). Etkisiz, savunmasız olduğu çizgilerden + soluklıktan okunur.
+        const artKey = ensureBuildingArt(this, id, size, accent);
+        this._drawBuildingShape(g, id, px, py, size, 0.6, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, !!artKey);
+        if (artKey) {
+          const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN);
+          this._scaffoldArt.set(i, img);
+        } else {
+          this._drawScaffoldShape(g, px, py, size, accent);
+        }
       } else {
         const artKey = ensureBuildingArt(this, id, size, accent); // doku yalnızca ilk görünüşte üretilir (önbellek)
         this._drawBuildingShape(g, id, px, py, size, 1, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, !!artKey);
@@ -499,8 +529,8 @@ export class GameScene extends Phaser.Scene {
     this._sail(truck, road.tiles, Math.max(500, e.durationMs || 3000), face, () => truck.destroy());
   }
 
-  /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut atanır, çizim yok). */
-  _showArt(k, key, px, py, size) {
+  /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut / saydamlık atanır, çizim yok). */
+  _showArt(k, key, px, py, size, alpha = 1) {
     let img = this._artPool[k];
     if (!img) {
       img = this._addWorld(this.add.image(0, 0, key).setOrigin(0, 0), 2.05); // plakanın (2) üstünde, inşa çubuğunun (2.2) altında
@@ -509,8 +539,10 @@ export class GameScene extends Phaser.Scene {
     if (img._key !== key) { img.setTexture(key); img._key = key; }
     img.setPosition(px, py);
     img.setDisplaySize(size * TILE, size * TILE);
+    img.setAlpha(alpha);
     img._used = true;
     img.setVisible(this._shownLod >= 1);
+    return img;
   }
 
   /**
@@ -645,7 +677,7 @@ export class GameScene extends Phaser.Scene {
     const tile = d.tile;
     const id = d.id;
     this.buildDrag = null;
-    this.ghostGfx.clear();
+    this._clearGhost();
     const sent = id === 'WARSHIP' ? this.world.requestWarshipAt(tile) : this.world.requestBuild(tile, id);
     if (this.hud) this.hud.endBuildDrag(sent);
     this._updateLod();
@@ -679,9 +711,35 @@ export class GameScene extends Phaser.Scene {
     else d.valid = true;
   }
 
+  /** Hayaleti tamamen temizler: vektör katman + 2.5D görsel. */
+  _clearGhost() {
+    this.ghostGfx.clear();
+    if (this._ghostArt) this._ghostArt.setVisible(false);
+  }
+
+  /**
+   * Hayalet görseli (Revizyon 44): bina / gemi, haritada bitmiş halinin AYNI 2.5D çizimidir (tek Image, doku önbellekten).
+   * Geçersiz yerde kırmızımsı tonlanır ve soluklaşır.
+   */
+  _showGhostArt(key, x, y, w, h, alpha, valid, centered = false) {
+    let img = this._ghostArt;
+    if (!img) {
+      img = this._addWorld(this.add.image(0, 0, key), 7.1);
+      this._ghostArt = img;
+    }
+    if (img._key !== key) { img.setTexture(key); img._key = key; }
+    img.setOrigin(centered ? 0.5 : 0, centered ? 0.5 : 0);
+    img.setPosition(x, y);
+    img.setDisplaySize(w, h);
+    img.setAlpha(alpha);
+    if (valid) img.clearTint(); else img.setTint(0xff9a9a);
+    img.setVisible(true);
+  }
+
   _drawGhost() {
     const g = this.ghostGfx;
     g.clear();
+    if (this._ghostArt) this._ghostArt.setVisible(false);
     const d = this.buildDrag;
     if (!d || d.tile === null) return;
     const map = this.world.map;
@@ -709,7 +767,12 @@ export class GameScene extends Phaser.Scene {
         g.fillRect(x * TILE, y * TILE, TILE, TILE);
       }
     }
-    this._drawBuildingShape(g, d.id, px, py, size, d.valid ? 0.95 : 0.5, col);
+    const ownerRgb = this.world.ownerRGB;
+    const me = this.world.youOwner;
+    const myAccent = me ? (ownerRgb[me * 3] << 16) | (ownerRgb[me * 3 + 1] << 8) | ownerRgb[me * 3 + 2] : THEME.text;
+    const artKey = ensureBuildingArt(this, d.id, size, myAccent);
+    this._drawBuildingShape(g, d.id, px, py, size, d.valid ? 0.95 : 0.5, col, null, !!artKey);
+    if (artKey) this._showGhostArt(artKey, px, py, W, W, d.valid ? 0.95 : 0.6, d.valid);
     g.lineStyle(2 / Math.max(0.5, this.zoom * 0.6), col, 1);
     g.strokeRect(px, py, W, W);
 
@@ -744,10 +807,16 @@ export class GameScene extends Phaser.Scene {
     // gümrük menzili
     g.lineStyle(1.5, col, 0.8);
     g.strokeCircle(x, y, TRADE_CONFIG.warship.radius * TILE);
-    // gemi gövdesi (basit): baş sivri
-    const s = TILE * 1.1;
-    g.fillStyle(col, d.valid ? 0.95 : 0.55);
-    g.fillTriangle(x - s * 1.2, y - s * 0.5, x - s * 1.2, y + s * 0.5, x + s * 1.3, y);
+    // Revizyon 44: gemi, haritadaki savaş gemisiyle AYNI 2.5D model (sahibimin skini); yerleşince devriye atar
+    const key = ensureShipArt(this, 'WARSHIP', this._shipStyle(this.world.youOwner));
+    if (key) {
+      const sc = shipScale(SHIP_TEX_W, 'WARSHIP', this.zoom, 1);
+      this._showGhostArt(key, x, y, SHIP_TEX_W * sc.sx, SHIP_TEX_H * sc.sy, d.valid ? 0.95 : 0.6, d.valid, true);
+    } else {
+      const s = TILE * 1.1;
+      g.fillStyle(col, d.valid ? 0.95 : 0.55);
+      g.fillTriangle(x - s * 1.2, y - s * 0.5, x - s * 1.2, y + s * 0.5, x + s * 1.3, y);
+    }
     g.lineStyle(2 / Math.max(0.5, this.zoom * 0.6), col, 1);
     g.strokeCircle(x, y, TILE * 0.9);
   }
@@ -755,7 +824,7 @@ export class GameScene extends Phaser.Scene {
   cancelBuildDrag() {
     if (!this.buildDrag) return;
     this.buildDrag = null;
-    this.ghostGfx.clear();
+    this._clearGhost();
     if (this.hud) this.hud.endBuildDrag(false);
     this._updateLod();
   }
@@ -1257,6 +1326,7 @@ export class GameScene extends Phaser.Scene {
     this._viewDirty = true;
     this._updateLod();
     this._rescaleLabels();
+    this._rescaleShips();
     this._drawSelection();
   }
 
@@ -1992,6 +2062,12 @@ export class GameScene extends Phaser.Scene {
       case 'bomb:intercepted':
         this.fx.intercepted(e.tile, e.id);
         break;
+      case 'building:captured':
+        if (e.attacker === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA ELE GEÇTİ', THEME_CSS.greenSoft || THEME_CSS.text);
+        else if (e.owner === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA KAYBEDİLDİ', THEME_CSS.redSoft);
+        this._buildingsDirty = true;
+        this._roadsDirty = true;
+        break;
       case 'building:destroyed':
         if (e.owner === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA YIKILDI', THEME_CSS.redSoft);
         this._buildingsDirty = true;
@@ -2057,21 +2133,21 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Deniz çıkarması: sunucu süreyi deniz rotasının uzunluğuna göre hesaplar; animasyon aynı rotayı burada oynar. */
+  /**
+   * Deniz çıkarması (Revizyon 44: ok yerine 2.5D ÇIKARMA GEMİSİ modeli). Sunucu süreyi deniz rotasının uzunluğuna göre hesaplar;
+   * animasyon aynı rotayı burada oynar. Gemi sahibinin gemi skinini taşır; pruva gidiş yönüne göre aynalanır.
+   */
   _playShip(e) {
     const map = this.world.map;
     if (!e || !(e.fromTile >= 0) || !(e.toTile >= 0)) return;
     const route = seaRoute(map, e.fromTile, e.toTile);
     if (!route.ok) return; // rota yok: sunucu zaten başlatmaz
-    const color = this._ownerColor(e.attacker);
-    const ship = this._addWorld(
-      this.add.triangle(0, 0, 0, -9, 7, 8, -7, 8, color).setStrokeStyle(2, THEME.text, 1),
-      this.shipLayerDepth
-    );
-    ship.setScale(1 / Math.max(this.zoom, 0.6));
+    const ship = this._shipGfx(e.attacker, 'LANDING');
+    this._scaleShip(ship, TRADE_SHIP_SCALE, 1);
     this._sail(ship, route.tiles, e.durationMs || 3000, (p) => {
-      if (Math.abs(p.dx) + Math.abs(p.dy) > 1e-6) ship.setRotation(Math.atan2(p.dy, p.dx) + Math.PI / 2);
-    }, () => ship.destroy());
+      const dir = p.dx >= 0 ? 1 : -1;
+      if (Math.abs(p.dx) > 1e-6 && ship.shipDir !== dir) this._scaleShip(ship, TRADE_SHIP_SCALE, dir);
+    }, () => this._dropShip(ship));
   }
 
   /**
@@ -2086,7 +2162,7 @@ export class GameScene extends Phaser.Scene {
     const leg1 = seaRoute(map, e.fromTile, hasVia ? e.viaTile : e.toTile);
     const leg2 = hasVia ? seaRoute(map, e.viaTile, e.toTile) : null;
     if (!leg1.ok || (hasVia && !leg2.ok)) return;
-    const ship = this._shipGfx(e.owner);
+    const ship = this._shipGfx(e.owner, 'TRADE');
     const total = Math.max(500, e.durationMs || 3000);
     const firstMs = hasVia && e.viaAt > e.departAt ? Math.max(300, e.viaAt - e.departAt) : total;
     const face = (p) => {
@@ -2095,34 +2171,74 @@ export class GameScene extends Phaser.Scene {
     };
     this._scaleShip(ship, TRADE_SHIP_SCALE, 1);
     this._sail(ship, leg1.tiles, firstMs, face, () => {
-      if (!hasVia) { ship.destroy(); return; }
-      this._sail(ship, leg2.tiles, Math.max(300, total - firstMs), face, () => ship.destroy());
+      if (!hasVia) { this._dropShip(ship); return; }
+      this._sail(ship, leg2.tiles, Math.max(300, total - firstMs), face, () => this._dropShip(ship));
     });
   }
 
   /**
-   * Gemi gövdesi: sahibin kuşandığı GEMİ SKİNİ (kind / c1 / c2); yoksa sahip rengiyle düz gövde.
-   * Ticaret ve savaş gemisi aynı boyayı taşır (Revizyon 35).
+   * Gemi stili: sahibin kuşandığı GEMİ SKİNİ (kind / c1 gövde / c2 vurgu); skin yoksa mat gri gövde + sahip rengi vurgusu
+   * (gövde rengi doku üretiminde sahip rengiyle ılımlı harmanlanır). Ticaret, savaş ve çıkarma gemisi aynı boyayı taşır.
    */
-  _shipGfx(owner) {
-    const g = this._addWorld(this.add.graphics(), this.shipLayerDepth);
+  _shipStyle(owner) {
     const skin = this.world.ownerCosmetic(owner, 'ship');
     const kind = skin && skin.kind ? skin.kind : 'plain';
-    const hull = skin && Number.isFinite(skin.c1) ? skin.c1 : this._ownerColor(owner);
-    const accent = skin && Number.isFinite(skin.c2) ? skin.c2 : THEME.text;
-    drawShipHull(g, -SHIP_BOX_W / 2, -SHIP_BOX_H / 2, SHIP_BOX_W, SHIP_BOX_H, kind, hull, accent);
-    g.skin = { kind, hull, accent };
-    return g;
+    const hull = skin && Number.isFinite(skin.c1) ? skin.c1 : null;
+    const accent = skin && Number.isFinite(skin.c2) ? skin.c2 : this._ownerColor(owner);
+    return { kind, hull, accent };
   }
 
-  /** Gemiyi yakınlaştırmaya göre ölçekler; dir = +1 sağa / -1 sola bakar (pruva sağdadır). */
+  /**
+   * Gemi nesnesi (Revizyon 44): sınıfın (TRADE / WARSHIP / LANDING) 2.5D dokusu Image olarak gösterilir; doku bir kez pişirilir,
+   * hareket sırasında yeniden çizim yok. Doku üretilemezse eski vektör gövde (drawShipHull) yedek olarak çizilir.
+   */
+  _shipGfx(owner, cls = 'TRADE') {
+    const style = this._shipStyle(owner);
+    const skin = { kind: style.kind, hull: style.hull, accent: style.accent };
+    const key = ensureShipArt(this, cls, style);
+    let obj;
+    if (key) {
+      obj = this._addWorld(this.add.image(0, 0, key), this.shipLayerDepth);
+      obj.shipCls = cls;
+    } else {
+      obj = this._addWorld(this.add.graphics(), this.shipLayerDepth);
+      const hull = style.hull !== null ? style.hull : this._ownerColor(owner);
+      drawShipHull(obj, -SHIP_BOX_W / 2, -SHIP_BOX_H / 2, SHIP_BOX_W, SHIP_BOX_H, style.kind, hull, style.hull !== null ? style.accent : THEME.text);
+    }
+    obj.skin = skin;
+    if (!this._shipSet) this._shipSet = new Set();
+    this._shipSet.add(obj);
+    return obj;
+  }
+
+  /** Gemiyi sahneden kaldırır (kayıt + nesne). */
+  _dropShip(obj) {
+    if (this._shipSet) this._shipSet.delete(obj);
+    if (obj && obj.destroy) obj.destroy();
+  }
+
+  /** Gemiyi yakınlaştırmaya göre ölçekler (ekranda sabit piksel boyu); dir = +1 sağa / -1 sola bakar (pruva sağdadır). */
   _scaleShip(g, base, dir = 1) {
     g.shipDir = dir;
     g.shipBase = base;
+    if (g.shipCls) {
+      const sc = shipScale(g.width || 1, g.shipCls, this.zoom, dir);
+      g.setScale(sc.sx, sc.sy);
+      return;
+    }
     g.setScale((dir * base) / Math.max(this.zoom, 0.6), base / Math.max(this.zoom, 0.6));
   }
 
-  /** Savaş gemileri: sunucu listesinden kalıcı işaretler (kendi gemim için gümrük menzili halkası). */
+  /** Zoom değişince açık tüm gemiler yeniden ölçeklenir (ekranda aynı boy). */
+  _rescaleShips() {
+    if (!this._shipSet) return;
+    for (const g of this._shipSet) if (g.active !== false) this._scaleShip(g, g.shipBase || TRADE_SHIP_SCALE, g.shipDir || 1);
+  }
+
+  /**
+   * Savaş gemileri: sunucu listesinden kalıcı işaretler (kendi gemim için gümrük menzili halkası). Gemi istasyonunda durmaz:
+   * halkanın içinde devriye atar (`_tickWarships`). Liman fetihle el değiştirince gemi de yeni sahibinin rengine / skinine geçer.
+   */
   _syncWarships(list) {
     const map = this.world.map;
     if (!this._warshipObjs) this._warshipObjs = new Map();
@@ -2133,23 +2249,43 @@ export class GameScene extends Phaser.Scene {
       const x = (map.xOf(w.tile) + 0.5) * TILE;
       const y = (map.yOf(w.tile) + 0.5) * TILE;
       let o = this._warshipObjs.get(w.id);
+      if (o && o.owner !== w.owner) { // devredildi: yeni sahibin boyası ve halka rengi
+        this._dropShip(o.hull);
+        if (o.ring) o.ring.destroy();
+        this._warshipObjs.delete(w.id);
+        o = null;
+      }
       if (!o) {
-        const hull = this._shipGfx(w.owner);
+        const hull = this._shipGfx(w.owner, 'WARSHIP');
         hull.setPosition(x, y);
         const color = this._ownerColor(w.owner);
         const ring = w.owner === me
           ? this._addWorld(this.add.circle(x, y, TRADE_CONFIG.warship.radius * TILE, color, 0.07).setStrokeStyle(1, color, 0.55), this.shipLayerDepth - 1)
           : null;
-        o = { hull, ring };
+        o = { hull, ring, owner: w.owner, plan: warshipPatrolPlan(map, w.tile, w.id), tile: w.tile };
         this._warshipObjs.set(w.id, o);
       }
-      this._scaleShip(o.hull, WARSHIP_SCALE, 1);
+      this._scaleShip(o.hull, WARSHIP_SCALE, o.hull.shipDir || 1);
     }
     for (const [id, o] of [...this._warshipObjs]) {
       if (seen.has(id)) continue;
-      o.hull.destroy();
+      this._dropShip(o.hull);
       if (o.ring) o.ring.destroy();
       this._warshipObjs.delete(id);
+    }
+    this._tickWarships();
+  }
+
+  /** Devriye animasyonu: her savaş gemisi kendi halkasında yavaşça döner; hafif dalgalanma. Çalışma süresi: gemi sayısı kadar basit hesap. */
+  _tickWarships() {
+    if (!this._warshipObjs || this._warshipObjs.size === 0) return;
+    const now = this.world.gameNow ? this.world.gameNow() : this.time.now;
+    for (const o of this._warshipObjs.values()) {
+      const p = warshipPatrolPoint(o.plan, now);
+      const bob = Math.sin(now / 520 + o.tile) * 0.12;
+      o.hull.setPosition(p.x * TILE, (p.y + bob * 0.1) * TILE);
+      const dir = p.dx >= 0 ? 1 : -1;
+      if (Math.abs(p.dx) > 1e-4 && o.hull.shipDir !== dir) this._scaleShip(o.hull, WARSHIP_SCALE, dir);
     }
   }
 
@@ -2197,6 +2333,7 @@ export class GameScene extends Phaser.Scene {
     if (this.mapRenderer) this.mapRenderer.update(time);
     if (this.settings) this.settings.frame(time, delta);
     this._animatePlates(time);
+    this._tickWarships();
     this._tickEmotes(delta);
     this.world.tickClock();
     this._stepGlide(delta);

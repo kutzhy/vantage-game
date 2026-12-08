@@ -142,7 +142,7 @@ const REASON_TEXT = Object.freeze({
   no_sea_route: 'Bu kıyıya deniz yolu yok.',
   too_many_naval: 'Çok fazla çıkarma yolda.',
   warship_exists: 'Bu limanda zaten bir savaş gemisi var.',
-  too_many_warships: 'En çok 2 savaş gemisi konuşlandırabilirsiniz.',
+  too_many_warships: 'Savaş gemisi sınırına ulaştınız.',
   no_sea: 'Bu limanın açık denize çıkışı yok.',
   station_not_water: 'Savaş gemisi denize konur.',
   station_far: 'Limana çok uzak: en çok 8 karo yakında.',
@@ -1444,6 +1444,18 @@ export class ClientWorld extends Emitter {
       case 'warship:commission':
         if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi konuşlandı: yakınından geçen yabancı ticaret gemileri limanınıza yönlendirilir.', kind: 'good' });
         break;
+      case 'building:captured': {
+        // Revizyon 44: fetihle bina YIKILMAZ, fetheden oyuncuya geçer
+        const nm = BUILDINGS[e.building] ? BUILDINGS[e.building].name : 'Bina';
+        if (e.attacker === me) this.emit('toast', { text: `${nm} ele geçirildi!`, kind: 'good' });
+        else if (e.owner === me) this.emit('toast', { text: `${nm} düşmana geçti!`, kind: 'warn' });
+        this.emit('buildingCaptured', e);
+        break;
+      }
+      case 'warship:captured':
+        if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi limanla birlikte ele geçirildi!', kind: 'good' });
+        else if (e.from === me) this.emit('toast', { text: 'Savaş geminiz limanla birlikte düşmana geçti!', kind: 'warn' });
+        break;
       case 'warship:sunk':
         if (e.owner === me) this.emit('toast', { text: e.why === 'port_lost' ? 'Limanınızı kaybettiniz: savaş gemisi battı.' : 'Savaş geminiz battı.', kind: 'warn' });
         break;
@@ -1941,7 +1953,6 @@ export class ClientWorld extends Emitter {
     if (!info || !info.mine || info.id !== 'PORT') return { ok: false, reason: 'no_port', cost };
     if (info.built <= 0) return { ok: false, reason: 'no_port', cost };
     if (this.warshipAtPort(info.root)) return { ok: false, reason: 'warship_exists', cost, has: true };
-    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
     if (this.stats.gold < cost) return { ok: false, reason: 'not_enough_gold', cost };
     return { ok: true, cost };
   }
@@ -1955,7 +1966,6 @@ export class ClientWorld extends Emitter {
     const ports = [];
     for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) ports.push(r);
     if (ports.length === 0) return { ok: false, reason: 'no_port' };
-    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships' };
     const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
     return warshipStationCheck(map, tile, ports, taken);
   }
@@ -1967,7 +1977,6 @@ export class ClientWorld extends Emitter {
     let hasPort = false;
     for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) { hasPort = true; break; }
     if (!hasPort) return { ok: false, reason: 'no_port', cost };
-    if (this.myWarshipCount() >= TRADE_CONFIG.warship.maxPerOwner) return { ok: false, reason: 'too_many_warships', cost };
     const taken = new Set(this.warships.filter((w) => w.owner === this.youOwner).map((w) => w.root));
     let free = false;
     for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r) && !taken.has(r)) { free = true; break; }
@@ -2017,7 +2026,7 @@ export class ClientWorld extends Emitter {
     return this.network.sendWarship(chk.root, tile);
   }
 
-  /** "SAVAŞ GEMİSİ": limana gümrük gemisi konuşlandır (25K altın). Gönderildiyse true. */
+  /** "SAVAŞ GEMİSİ": limana gümrük gemisi konuşlandır (60K altın). Gönderildiyse true. */
   requestWarship(tile) {
     if (!this._canAct()) return false;
     const st = this.warshipState(tile);

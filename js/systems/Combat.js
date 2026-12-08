@@ -25,6 +25,7 @@ import {
   OWNER,
   TERRAIN,
   BUILDING_CODE,
+  BUILDING_ID_BY_CODE,
   mulberry32,
   isPlayerOwner,
   OWNER_ARRAY_SIZE,
@@ -141,7 +142,8 @@ export const COMBAT_CONFIG = Object.freeze({
     holeBonus: 0.6,
     highlandPenalty: 1.5,
     jitter: 0.5,                    // ızgara kalıbını bozan deterministik sapma
-    reachedExtraTiles: 30,          // hedef alındıktan sonra pekiştirilen karo sayısı
+    reachedExtraTiles: 30,          // hedef alındıktan sonra pekiştirilen karo sayısı (yalnızca endOnReached açıkken)
+    endOnReached: false,            // Revizyon 44: false = rakip saldırısı hedefe varınca BİTMEZ; asker / erişilebilir toprak bitene kadar sürer
   }),
   ruinPruneEveryMs: 2000,
 
@@ -1200,9 +1202,10 @@ export class Combat {
         this._endAttack(attack, 'limit');
         return;
       }
-      // Sahipsiz toprakta "hedefe ulaşıldı" bitişi YOK: paket dolana (veya asker / sınır bitene) kadar sürer.
-      if (target !== OWNER.NONE && attack.reachedExtra !== null && attack.reachedExtra <= 0) {
-        this._endAttack(attack, 'reached');   // hedefe ulaşıldı ve çevre pekiştirildi
+      // Revizyon 44: RAKİP saldırısı da "hedefe ulaşıldı" diye BİTMEZ: asker tükenene ya da erişilebilir tüm toprak alınana kadar sürer
+      // (eskiden hedef karo + 30 karo pekiştirmeden sonra duruyordu). Hedef karo yalnızca cephenin YÖNÜNÜ belirler.
+      if (cfg.wave.endOnReached && target !== OWNER.NONE && attack.reachedExtra !== null && attack.reachedExtra <= 0) {
+        this._endAttack(attack, 'reached');
         return;
       }
     }
@@ -1247,9 +1250,17 @@ export class Combat {
 
     // Fetih altını çarpanı: hedefin karosu saldıranın >= 2 katıysa x1,5; yarısından azsa x0,5 (fetihten ÖNCEki sayılarla)
     const goldMult = target === OWNER.NONE ? 1 : conquestRatioMultiplier(map.tileCount[attacker], map.tileCount[target]);
-    map.setOwner(tile, attacker);
+    // Revizyon 44: karoda BİTMİŞ bina varsa yıkılmaz, tüm kaplama alanıyla fetheden oyuncuya GEÇER (liman, şehir, fabrika...)
+    const cap = map.captureTile(tile, attacker);
     attack.captured = (attack.captured || 0) + 1;
-    if (map.lastDestroyedRoot >= 0) {
+    if (cap) {
+      for (const t of cap.tiles) if (t !== tile) { this.tileChanges.push(t, attacker); if (attack.seeds) attack.seeds.delete(t); }
+      this.buildingChanges.push(cap.root, map.packedAt(cap.root));
+      this.events.push({
+        type: 'building:captured', root: cap.root, tile, attacker, owner: cap.old, building: BUILDING_ID_BY_CODE[map.building[cap.root]],
+        count: cap.captured, lostPending: cap.lostPending,
+      });
+    } else if (map.lastDestroyedRoot >= 0) {
       // Bina karosu ele geçti: çok karolu bina bölünemez, yıkılır
       this.buildingChanges.push(map.lastDestroyedRoot, 0);
       this.events.push({ type: 'building:destroyed', root: map.lastDestroyedRoot, tile, by: attacker, owner: target, count: map.lastDestroyedCount || 1 });

@@ -35,6 +35,8 @@ import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, weightFor, onFill } from './Theme.js';
 import { playStorm } from './Storm.js';
 import { makeIcon, setIcon, BOMB_ICON, rankIconId } from './Icons.js';
+import { ensureBuildingArt } from './BuildingArt.js';
+import { ensureShipArt, SHIP_TEX_W, SHIP_TEX_H } from './ShipArt.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { MatchReportPanel } from './MatchReport.js';
 import { reportYouLine } from '../data/social.js';
@@ -144,7 +146,7 @@ const DRAG_HINT = Object.freeze({
   station_not_water: 'denize dokun (kara değil)',
   station_far: 'limana en çok 8 karo yakın olmalı',
   no_free_port: 'boş bitmiş liman yok',
-  too_many_warships: 'en çok 2 savaş gemisi',
+  too_many_warships: 'savaş gemisi sınırı',
   no_port: 'önce bitmiş bir liman gerekir',
 });
 
@@ -433,7 +435,7 @@ export class HUD {
 
     this.conqIc = this._icon('globe', 13, THEME.orange, 12);
     this.conqLbl = this._text('FETİH', 10, PAL_CSS.dim, true);
-    this.conqVal = this._text('%0.0 / %80', 13, THEME_CSS.text, true);
+    this.conqVal = this._text('%0.0 / %60', 13, THEME_CSS.text, true);
     this.conqBar = this._bar(100, 5, COLOR.conquest);
 
     // Tek MENÜ düğmesi (sağ üst): SES AYARLARI ve OYUNDAN AYRIL artık onun içinde (kazara basma yok, üst çubuk sadece bilgi)
@@ -887,6 +889,38 @@ export class HUD {
     this._setBuildMenuVisible(false);
   }
 
+  /** Oyuncunun rengi (bina / gemi görsellerinde sahip vurgusu). */
+  _myAccent() {
+    const w = this.world;
+    const me = w && w.youOwner;
+    const rgb = w && w.ownerRGB;
+    return me && rgb ? (rgb[me * 3] << 16) | (rgb[me * 3 + 1] << 8) | rgb[me * 3 + 2] : 0xc9a24a;
+  }
+
+  /** İNŞA kartı görseli: { key, w, h } (ekran px) ya da doku üretilemezse null. Doku önbellekten gelir. */
+  _cardArtKey(id) {
+    const accent = this._myAccent();
+    if (id === 'WARSHIP') {
+      const key = ensureShipArt(this.scene, 'WARSHIP', { kind: 'plain', hull: null, accent });
+      return key ? { key, w: 38, h: Math.round((38 * SHIP_TEX_H) / SHIP_TEX_W) } : null;
+    }
+    const key = ensureBuildingArt(this.scene, id, BUILDING_SIZE[id] || 2, accent);
+    return key ? { key, w: 36, h: 36 } : null;
+  }
+
+  /** Menü açılırken: sahip rengine bağlı görseller (Şehir, Karakol, Gemi) oyuncunun rengine güncellenir. */
+  _refreshCardArt() {
+    if (!this.bmCards) return;
+    for (const c of this.bmCards) {
+      if (!c.icon || !c.icon._artId) continue;
+      const art = this._cardArtKey(c.id);
+      if (art && c.icon._key !== art.key) {
+        c.icon.setTexture(art.key);
+        c.icon._key = art.key;
+      }
+    }
+  }
+
   _makeBuildCard(id) {
     const def = id === 'WARSHIP' ? WARSHIP_DEF : BUILDINGS[id];
     const bg = this._rect(BM_CARD_W, BM_CARD_H, COLOR.card, 1, 89, null);
@@ -899,7 +933,16 @@ export class HUD {
     // İkonun arkasında mat, köşeli ikon plakası (parlama yok)
     const glow = this._reg(this.scene.add.rectangle(0, 0, 40, 40, THEME.panel, 1).setOrigin(0.5), 89.2);
     glow.setStrokeStyle(1, THEME.line, 1);
-    const icon = this._icon(def.icon, 30, def.color, 90);
+    // Revizyon 44: kart görseli, haritadaki BİTMİŞ binanın / geminin AYNI 2.5D çizimidir (düz ikon değil); doku yoksa düz ikon yedek
+    const art = this._cardArtKey(id);
+    let icon;
+    if (art) {
+      icon = this._reg(this.scene.add.image(0, 0, art.key), 90);
+      icon.setDisplaySize(art.w, art.h);
+      icon._artId = id;
+    } else {
+      icon = this._icon(def.icon, 30, def.color, 90);
+    }
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
     const size = this._text(id === 'WARSHIP' ? 'limana yakın deniz' : `${BUILDING_SIZE[id]}x${BUILDING_SIZE[id]} karo`, 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
@@ -988,6 +1031,7 @@ export class HUD {
     this.buildMenuOpen = true;
     this._layoutBuildMenu();
     this._setBuildMenuVisible(true);
+    this._refreshCardArt();
     this._refreshBuildStrip(true);
     this._syncHomeButton();
   }
@@ -1009,7 +1053,7 @@ export class HUD {
       const st = w.warshipBuildState();
       if (!st.ok) {
         this._toast(st.reason === 'no_port' ? 'Savaş gemisi için önce bitmiş bir Liman gerekir.'
-          : st.reason === 'too_many_warships' ? 'En çok 2 savaş gemisi konuşlandırabilirsiniz.'
+          : st.reason === 'too_many_warships' ? 'Savaş gemisi sınırına ulaştınız.'
           : 'Bitmiş her limanın zaten savaş gemisi var.', 'warn');
         return;
       }

@@ -1,6 +1,6 @@
 // =====================================================================
 // VANTAGE: World PvP - js/systems/Map.js
-// Gerçek dünya haritası (240x95), karo sahipliği, binalar, komşuluk,
+// Gerçek dünya haritası (380x150), karo sahipliği, binalar, komşuluk,
 // stratejik boğazlar ve deniz havzaları.
 //
 // Sunucu yetkilidir: harita durumu (owner/building) sadece sunucuda
@@ -12,11 +12,11 @@ import { BUILDINGS, GAME_RULES, LOBBY, PASSIVE_TRIBES, footprintOffset } from '.
 // ---------------------------------------------------------------------
 // SABİTLER
 // ---------------------------------------------------------------------
-export const MAP_WIDTH = 240;
-export const MAP_HEIGHT = 95;
+export const MAP_WIDTH = 380;
+export const MAP_HEIGHT = 150;
 export const MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
 
-// Projeksiyon: eşdikdörtgen. 1 karo ~ 1.5 derece.
+// Projeksiyon: eşdikdörtgen. 1 karo ~ 0.95 derece.
 const LON_MIN = -180;
 const LAT_TOP = 83;
 const LAT_BOTTOM = -58;
@@ -402,6 +402,7 @@ export class GameMap {
     this.pendingCount = new Uint32Array(OWNER_ARRAY_SIZE * BUILDING_SLOTS); // (sahip, tür) başına inşa halindeki bina sayısı
     this.onBuildingRemoved = null;             // (kök, sahip, kod, sayı) => void: yığın tamamen kalkınca (inşa kayıtlarını düşürmek için)
     this.lastDestroyedRoot = -1;               // setOwner'ın yıktığı son binanın kökü
+    this.onBuildingCaptured = null;            // (root, eskiSahip, yeniSahip, kod, kaybolanİskele) fetihle bina devri (Revizyon 44)
     this.lastDestroyedCount = 0;               // ...ve o yığındaki bina sayısı
     this.tileCount = new Uint32Array(OWNER_ARRAY_SIZE);
     this.buildingCount = new Uint32Array(OWNER_ARRAY_SIZE * BUILDING_SLOTS); // (sahip, tür) başına TOPLAM bina (yığınlar dahil)
@@ -476,6 +477,60 @@ export class GameMap {
     if (old !== OWNER.NONE) this.tileCount[old]--;
     if (newOwner !== OWNER.NONE) this.tileCount[newOwner]++;
     return old;
+  }
+
+  /**
+   * FETİH (Revizyon 44): `i` karosunu `newOwner`a geçirir. Karoda BİTMİŞ bina varsa bina YIKILMAZ, tüm yığınıyla (bitmiş olanlar) fetheden
+   * oyuncuya geçer; çok karolu bina bölünemeyeceği için kaplama alanının TÜM karoları birlikte el değiştirir (hepsi eski sahibindeydi).
+   * İnşa halindeki (iskele) parçalar geçmez: yığından düşer; bitmiş bina yoksa yerleşimin tamamı yıkılır (eski davranış).
+   * @returns {{old:number, root:number, captured:number, lostPending:number, tiles:number[]}|null}
+   *   Bina devri olduysa ayrıntı (`tiles`: el değiştiren TÜM karolar, `i` dahil); aksi halde null (karo normal `setOwner` ile geçti ya da yıkım olduysa
+   *   `lastDestroyedRoot` dolu).
+   */
+  captureTile(i, newOwner) {
+    this.lastDestroyedRoot = -1;
+    this.lastDestroyedCount = 0;
+    const r = this.root[i];
+    if (r === 0 || this.building[i] === 0 || newOwner === OWNER.NONE) {
+      this.setOwner(i, newOwner);
+      return null;
+    }
+    const root = r - 1;
+    const old = this.owner[root];
+    if (old === newOwner || this.terrain[i] === TERRAIN.WATER) return null;
+    const code = this.building[root];
+    const total = this.stack[root];
+    const pend = this.pending[root];
+    const built = total - pend;
+    if (built <= 0 || old === OWNER.NONE) {
+      this.setOwner(i, newOwner);
+      return null;
+    }
+    const size = BUILDING_SIZE_BY_CODE[code];
+    const tiles = [];
+    for (const t of this.footprintTiles(root, size)) {
+      if (this.root[t] === r) tiles.push(t);
+    }
+    // sayaçlar: eski sahipten tüm yığın (iskeleler dahil) düşer, yeni sahibe yalnızca bitmiş olanlar eklenir
+    const k0 = old * BUILDING_SLOTS + code;
+    const k1 = newOwner * BUILDING_SLOTS + code;
+    this.buildingCount[k0] -= total;
+    this.pendingCount[k0] -= pend;
+    this._setFor(old, code).delete(root);
+    this.stack[root] = built;
+    this.pending[root] = 0;
+    this.buildingCount[k1] += built;
+    this._setFor(newOwner, code).add(root);
+    for (const t of tiles) {
+      if (this.terrain[t] === TERRAIN.WATER) continue;
+      const prev = this.owner[t];
+      if (prev === newOwner) continue;
+      this.owner[t] = newOwner;
+      if (prev !== OWNER.NONE) this.tileCount[prev]--;
+      this.tileCount[newOwner]++;
+    }
+    if (this.onBuildingCaptured) this.onBuildingCaptured(root, old, newOwner, code, pend);
+    return { old, root, captured: built, lostPending: pend, tiles };
   }
 
   tilesOwned(ownerId) { return this.tileCount[ownerId]; }

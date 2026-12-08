@@ -206,7 +206,7 @@ const GAME = Object.freeze({
   maxDtSeconds: 0.5,           // olay döngüsü takılırsa bir tick'te en fazla bu kadar ilerle
   maxTickErrors: 30,           // art arda bu kadar tick hatasında (3 sn) oda kapatılır: donmuş oda sonsuza dek kalmasın
   statsEveryTicks: 10,         // asker / istatistik yayını: 100 ms x 10 = 1 sn
-  humanSpawnDistance: 10,      // insan oyuncular arası en az karo mesafesi
+  humanSpawnDistance: 18,      // insan oyuncular arası en az karo mesafesi (Revizyon 44: harita 380x150 oldu; 60 kişide medyan komşu ~18 karo)
   humanClaimRadius: 4,         // insan başlangıç bölgesi yarıçapı (AI komutanlarla aynı; 5x5 silo sığar)
   maxActionsPerSecond: 12,     // oyuncu başına eylem hız sınırı (anti-spam)
 });
@@ -749,7 +749,7 @@ function tickRoom(room) {
     }
   }
 
-  // Zafer: haritanın %80'i fethedildi
+  // Zafer: haritanın %60'ı fethedildi
   if (g.combat.winnerId !== null) {
     endMatch(room, g.combat.winnerId, 'conquest');
     return;

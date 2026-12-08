@@ -1,7 +1,7 @@
 // =====================================================================
 // VANTAGE: World PvP - js/ui/MapRenderer.js   (Revizyon 36-9: "organik harita")
 //
-// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (240x95 ızgara,
+// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (380x150 ızgara,
 // sahiplik, savaş) AYNEN kalır; bu dosya yalnızca o veriyi "boyanmış" bir haritaya çevirir.
 // Eski sistem: karo başına 1 piksel + 8x NEAREST büyütme + 4 px'lik blok katmanlar (kare kare görünüm).
 //

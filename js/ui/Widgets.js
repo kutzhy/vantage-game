@@ -78,32 +78,48 @@ export function rect(scene, x, y, w, h, fill, alpha = 1, depth = 10, stroke = nu
  */
 export function pressFeedback(scene, bg, txt, icon = null) {
   if (!scene || !scene.tweens || !bg || bg.active === false) return;
+  const DY = 2;
+  const live = (o) => !!o && o.active !== false;
   const prev = bg._press;
   if (prev && prev.tween) prev.tween.stop();
-  const bx = prev ? prev.bx : bg.x;
-  const by = prev ? prev.by : bg.y;
-  const tx = prev ? prev.tx : txt && txt.active !== false ? txt.x : 0;
-  const ty = prev ? prev.ty : txt && txt.active !== false ? txt.y : 0;
-  const ix = prev ? prev.ix : icon && icon.active !== false ? icon.x : 0;
-  const iy = prev ? prev.iy : icon && icon.active !== false ? icon.y : 0;
-  const st = { bx, by, tx, ty, ix, iy, tween: null };
-  bg._press = st;
-  const DY = 2;
-
-  const set = (down) => {
-    if (bg.active === false) return;
-    bg._pressed = down;
-    bg.setPosition(bx, by + (down ? DY : 0));
-    if (txt && txt.active !== false) txt.setPosition(tx, ty + (down ? DY : 0));
-    if (icon && icon.active !== false) icon.setPosition(ix, iy + (down ? DY : 0));
+  // Revizyon 44: önceki basış bitmeden yeni basış gelirse, nesneler basık konumda duruyorsa ESKİ taban konumu kullanılır;
+  // arada bir yerleşim (setPos) onları taşıdıysa güncel konum yeni tabandır (eskiden bayat konuma geri sıçrıyordu).
+  const base = (o, saved) => {
+    if (!live(o)) return { x: 0, y: 0 };
+    if (prev && saved && o.x === saved.px && o.y === saved.py) return { x: saved.x, y: saved.y };
+    return { x: o.x, y: o.y };
   };
-  set(true);
+  const st = {
+    b: base(bg, prev && prev.b), t: base(txt, prev && prev.t), i: base(icon, prev && prev.i), tween: null,
+  };
+  bg._press = st;
+
+  // down: tabanın DY aşağısı ve o konum KAYDEDİLİR. up: nesne hâlâ o konumdaysa tabana döner; arada yerleşim taşıdıysa DOKUNULMAZ
+  // (tap yerleşimi değiştirdiyse düğme eski yerine geri zıplayıp dokunma alanını kaydırmaz).
+  const put = (o, key) => {
+    if (!live(o)) return;
+    o.setPosition(st[key].x, st[key].y + DY);
+    st[key].px = o.x;
+    st[key].py = o.y;
+  };
+  const restore = (o, key) => {
+    if (!live(o)) return;
+    if (o.x === st[key].px && o.y === st[key].py) o.setPosition(st[key].x, st[key].y);
+  };
+  bg._pressed = true;
+  put(bg, 'b');
+  put(txt, 't');
+  put(icon, 'i');
   st.tween = scene.tweens.addCounter({
     from: 0,
     to: 1,
     duration: 130,
     onComplete: () => {
-      set(false);
+      if (bg.active === false) return;
+      bg._pressed = false;
+      restore(bg, 'b');
+      restore(txt, 't');
+      restore(icon, 'i');
       if (bg._press === st) bg._press = null;
     },
   });

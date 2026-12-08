@@ -11,8 +11,8 @@ export const GAME_RULES = Object.freeze({
   // Oyun içinde geri sayım / maç sayacı GÖSTERİLMEZ.
   showInGameTimer: false,
 
-  // Maç, bir takım/oyuncu haritanın %80'ini fethedince biter.
-  winConquestPercent: 80,
+  // Maç, bir takım/oyuncu haritanın %60'ini fethedince biter.
+  winConquestPercent: 60,
 
   // MAÇ SÜRE SINIRI: Bu süre dolduğunda maç anında biter ve en çok karoya
   // sahip oyuncu 1. olur (eşitlikte asker sayısı, sonra düşük sahip no).

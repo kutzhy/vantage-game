@@ -1532,3 +1532,17 @@ Gerçek cihazda / maçta denenecekler:
 - [ ] Kalabalık odada (çok bina) kaydırma / zoom akıcı kalır.
 
 Otomatik testler: sunucu `t80` (RoadPath, Convoy), istemci `t81` (yol listesi, olaylar, çizim, kamyon).
+
+## Revizyon 44 (bina görselleri, savaş gemisi devriyesi, fetihte bina devri, sonuna kadar saldırı, gemi modelleri, tıklama, 380x150 harita)
+
+Gerçek cihazda / maçta denenecekler:
+- [ ] İNŞA menüsündeki kart görselleri, yerleştirirken sürüklediğin hayalet ve haritadaki bitmiş bina AYNI 2.5D çizimdir; inşaat halindeki bina soluk başlar, ilerledikçe belirginleşir, üstünde iskele çizgileri + ilerleme çubuğu vardır.
+- [ ] Liman kur, SAVAŞ GEMİSİ (60K) al: gemi durmaz, gümrük çemberi içinde yavaşça devriye atar (kıyıya yakın limanda daha küçük halka). Zoom yakın / uzak: gemi ekranda hemen hemen aynı boyda kalır.
+- [ ] Ticaret gemisi ve çıkarma gemisi artık ok değil, gövdeli / yelkenli / konteynerli model; yön değiştirince aynalanır; skin kuşanınca renkleri değişir.
+- [ ] Bir rakip şehri (limanı, fabrikası olan) ele geçir: binalar yıkılmaz, sana geçer ("Bina ele geçirildi" bildirimi); liman + savaş gemisi de sana geçer. Rakibin inşaat halindeki binası kaybolur.
+- [ ] Rakibe saldır: hedef alınınca durmaz, asker bitene ya da bağlı toprak bitene kadar devam eder.
+- [ ] Zafer: haritanın %60'ı fethedilince maç biter (HUD'daki "%x / %60"); süre sınırı aynıdır.
+- [ ] 60 kişilik / dolu lobide: başlangıç noktaları arası açıktır (iç içe doğmuyorsun), kaydırma / zoom akıcı, harita dokuları yüklenirken takılma yok; eski telefonda bellek sorunu yok.
+- [ ] TIKLAMA: Giriş, Lobi, Menü, Mağaza, oyun içi HUD düğmelerine parmağın ucuyla / kenarına dokun; adres çubuğu açılıp kapandıktan, ekranı döndürdükten, uygulamadan çıkıp dönünce de dokunduğun yere basıyor mu? Hızlı art arda dokunuşta düğme yerinden kayıyor mu? Sorun sürerse cihaz modeli + ekranı bildir.
+
+Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), istemci `t82` (ShipArt, devriye, basış geri yükleme, tuval sınırı), güncellenen `t53` / `t70` / `t72` ve 380x150 haritaya uyarlanan testler.

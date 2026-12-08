@@ -38,9 +38,9 @@ export const AI_BEHAVIOR = Object.freeze({
   thinkJitter: 0.15,
   slowPhaseIntervalMultiplier: 2,
 
-  tribeSpawnMinDistance: 6,
+  tribeSpawnMinDistance: 9,   // Revizyon 44: harita 380x150 (eskiden 6)
   tribeClaimRadius: 2,
-  commanderSpawnMinDistance: 7,
+  commanderSpawnMinDistance: 12,  // Revizyon 44 (eskiden 7)
   commanderClaimRadius: 4,   // 4: 5x5 Füze Silosu başlangıç bölgesine sığar
 
   buildIntervalMs: 20000,

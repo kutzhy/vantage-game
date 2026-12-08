@@ -45,10 +45,10 @@ export const ART = Object.freeze({
   white: 0xd6d6c8,
 });
 
-const hash2 = (a, b) => ((Math.imul((a * 73856093) ^ (b * 19349663), 2654435761) >>> 0) % 1000) / 1000;
+export const hash2 = (a, b) => ((Math.imul((a * 73856093) ^ (b * 19349663), 2654435761) >>> 0) % 1000) / 1000;
 
 /** 0..100 birimlik tuval için çizim kalemi. */
-class Pen {
+export class Pen {
   constructor(g, size) {
     this.g = g;
     this.u = size / 100;

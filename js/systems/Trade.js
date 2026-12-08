@@ -18,10 +18,11 @@
 // işlevle aynı yolu çizer). Süre, yük ve eşleşme mesafesi KUŞ UÇUŞU değil rota uzunluğuna göredir.
 //
 // SAVAŞ GEMİSİ (GÜMRÜK)
-//   - Her bitmiş Limana en çok BİR savaş gemisi (sahip başına en çok maxPerOwner) altınla konuşlandırılır.
-//     Gemi limanın yanındaki deniz karosunda (rıhtım) bekler; liman yıkılır / el değiştirirse BATAR.
+//   - Her bitmiş Limana en çok BİR savaş gemisi (Revizyon 44: sahip başına genel sınır YOK; sınır, bitmiş liman sayısıdır) altınla konuşlandırılır.
+//     Gemi limanın yanındaki deniz karosunda (rıhtım) devriye atar; liman YIKILIRSA batar, fetihle EL DEĞİŞTİRİRSE limanla birlikte
+//     fetheden oyuncuya geçer (Revizyon 44: ele geçirilen binalar yıkılmaz).
 //   - Deniz rotası savaş gemisinin menzilinden (radius karo) GEÇEN yabancı ticaret gemisi, kalkışta limanımıza
-//     YÖNLENDİRİLİR: kaynak -> bizim rıhtım -> asıl hedef. Rıhtımda yükün tollRate kadarı GÜMRÜK olarak
+//     YÖNLENDİRİLİR: kaynak -> bizim rıhtım -> asıl hedef. Rıhtımda yükün tollRate (%50) kadarı GÜMRÜK olarak
 //     savaş gemisi sahibine ödenir; kalanı normal şekilde bölüşülür.
 //   - Muaf: kendi gemimiz, kaynağı / alıcısı biz olan gemi, kaynağı / alıcısı müttefikimiz olan gemi.
 //   - Sapma çok uzunsa (detourMax x doğrudan yol) gemi yönlendirilmez.
@@ -53,14 +54,83 @@ export const TRADE_CONFIG = Object.freeze({
   srcShare: 0.5,             // yükün gönderen liman sahibine düşen oranı
   dockSearchRadius: 5,       // rıhtım (deniz karosu) arama yarıçapı
   warship: Object.freeze({
-    goldCost: 25000,
-    maxPerOwner: 2,
+    goldCost: 60000,         // Revizyon 44: 25.000 -> 60.000 (değerli birim; ~35 gümrükte kendini öder)
     radius: 10,              // gümrük menzili (karo)
     stationRadius: 8,        // Revizyon 41: gemi, bitmiş bir limanın bu kadar karo yakınındaki denize konuşlandırılır
-    tollRate: 0.45,          // yükün gümrük payı
+    tollRate: 0.5,           // yükün gümrük payı (Revizyon 44: 0,45 -> 0,50; pahalılaşan gemiyi dengeler)
     detourMax: 1.8,          // yönlendirilmiş yol / doğrudan yol üst sınırı
   }),
 });
+
+// ---------------------------------------------------------------------
+// SAVAŞ GEMİSİ DEVRİYESİ (Revizyon 44): gemi istasyonunda DURMAZ; gümrük çemberinin içinde, istasyonun çevresinde yavaşça devriye atar.
+// Yalnızca GÖRSEL: sunucu hâlâ istasyon karosunu bilir (gümrük, yönlendirme). Rota, harita + gemi kimliğinden DETERMİNİSTİK türer
+// (sunucu bir şey yayınlamaz, tüm istemciler gemiyi aynı yerde görür). Devriye halkası yalnızca SU karolarında kalır; kıyıya yakın
+// istasyonlarda halka küçülür, hiç sığmazsa gemi istasyonunda sallanır.
+// ---------------------------------------------------------------------
+export const PATROL = Object.freeze({
+  radiusTiles: 3.6,       // en geniş devriye yarıçapı (gümrük çemberi 10 karo; gemi çemberin içinde kalır)
+  aspect: 0.5,            // elips yassılığı (ry = rx * aspect)
+  speedTilesPerSec: 0.8,  // devriye hızı (ticaret gemisi 4 karo/sn; devriye yavaş)
+  samples: 36,            // halkanın su denetimi için örnek sayısı
+  shrink: Object.freeze([1, 0.75, 0.55, 0.35]),
+});
+
+/**
+ * Savaş gemisi devriye planı: { cx, cy, rx, ry, rot, periodMs, phaseMs, still }. Tüm sayılar karo birimindedir (merkez = karo merkezi).
+ * `still` true ise halka sığmadı: gemi istasyonunda kalır (yalnızca hafif sallanır).
+ */
+export function warshipPatrolPlan(map, station, id = 0) {
+  const cx = map.xOf(station) + 0.5;
+  const cy = map.yOf(station) + 0.5;
+  const h = Math.imul((id | 0) + 1, 2654435761) >>> 0;
+  const rot = ((h % 1000) / 1000) * Math.PI;
+  const body = map.waterBody[station];
+  const waterAt = (x, y) => {
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    if (!map.inBounds(tx, ty)) return false;
+    const i = map.idx(tx, ty);
+    return map.terrain[i] === TERRAIN.WATER && map.waterBody[i] === body;
+  };
+  for (const k of PATROL.shrink) {
+    const rx = PATROL.radiusTiles * k;
+    const ry = rx * PATROL.aspect;
+    let good = true;
+    for (let s = 0; s < PATROL.samples && good; s++) {
+      const th = (s / PATROL.samples) * Math.PI * 2;
+      const ex = rx * Math.cos(th);
+      const ey = ry * Math.sin(th);
+      if (!waterAt(cx + ex * Math.cos(rot) - ey * Math.sin(rot), cy + ex * Math.sin(rot) + ey * Math.cos(rot))) good = false;
+    }
+    if (!good) continue;
+    const perim = 2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2);
+    const periodMs = Math.max(1000, Math.round((perim / PATROL.speedTilesPerSec) * 1000));
+    return { cx, cy, rx, ry, rot, periodMs, phaseMs: (h >>> 7) % periodMs, still: false };
+  }
+  return { cx, cy, rx: 0, ry: 0, rot: 0, periodMs: 4000, phaseMs: h % 4000, still: true };
+}
+
+/** Planın t anındaki konumu (karo birimi) ve gidiş yönü: { x, y, dx, dy }. dx / dy yön işaretidir (gemi dx'e göre aynalanır). */
+export function warshipPatrolPoint(plan, nowMs) {
+  if (plan.still) {
+    const w = Math.sin(((nowMs + plan.phaseMs) / plan.periodMs) * Math.PI * 2);
+    return { x: plan.cx, y: plan.cy + w * 0.05, dx: 1, dy: 0 };
+  }
+  const th = (((nowMs + plan.phaseMs) % plan.periodMs) / plan.periodMs) * Math.PI * 2;
+  const ex = plan.rx * Math.cos(th);
+  const ey = plan.ry * Math.sin(th);
+  const vx = -plan.rx * Math.sin(th);
+  const vy = plan.ry * Math.cos(th);
+  const c = Math.cos(plan.rot);
+  const s = Math.sin(plan.rot);
+  return {
+    x: plan.cx + ex * c - ey * s,
+    y: plan.cy + ex * s + ey * c,
+    dx: vx * c - vy * s,
+    dy: vx * s + vy * c,
+  };
+}
 
 const REASON = Object.freeze({
   dead: 'attacker_dead',
@@ -124,7 +194,7 @@ export class TradeSystem {
     this._nextAt = new Map();    // liman kökü -> sıradaki gemi zamanı (ms)
     this._docks = new Map();     // liman kökü -> rıhtım karosu (-1 = yok)
     this._lastScan = -Infinity;
-    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0 };
+    this.stats = { launched: 0, delivered: 0, tolled: 0, tollGold: 0, tradeGold: 0, lost: 0, sunk: 0, seized: 0 };
   }
 
   get time() { return this.combat.time; }
@@ -215,7 +285,6 @@ export class TradeSystem {
     const cfg = TRADE_CONFIG.warship;
     const map = this.map;
     if (!this.combat.troops.isAlive(owner)) return { ok: false, reason: REASON.dead };
-    if (this.countWarships(owner) >= cfg.maxPerOwner) return { ok: false, reason: REASON.tooMany };
     let root;
     let dock;
     if (Number.isInteger(stationTile) && stationTile >= 0) {
@@ -437,7 +506,18 @@ export class TradeSystem {
     for (const w of [...this.warships.values()]) {
       const r = w.portRoot;
       if (!this.combat.troops.isAlive(w.owner)) { this._sinkWarship(w, 'eliminated'); continue; }
-      if (this.map.owner[r] !== w.owner || this.map.building[r] === 0 || !this.map.isBuilt(r)) this._sinkWarship(w, 'port_lost');
+      if (this.map.building[r] === 0 || !this.map.isBuilt(r)) { this._sinkWarship(w, 'port_lost'); continue; }
+      const cur = this.map.owner[r];
+      if (cur === w.owner) continue;
+      // Revizyon 44: liman fetihle EL DEĞİŞTİRDİ (bina yıkılmıyor, fetheden oyuncuya geçiyor) -> rıhtımdaki savaş gemisi de limanla birlikte geçer
+      if (cur !== OWNER.NONE && this.combat.troops.isAlive(cur)) {
+        const from = w.owner;
+        w.owner = cur;
+        this.stats.seized = (this.stats.seized || 0) + 1;
+        this._emit({ type: 'warship:captured', id: w.id, owner: cur, from, root: r, tile: w.station });
+      } else {
+        this._sinkWarship(w, 'port_lost');
+      }
     }
 
     // Yoldaki gemiler: gümrük, varış
