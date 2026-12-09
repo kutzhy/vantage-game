@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import { Network } from './systems/Network.js';
 import { ClientWorld } from './systems/ClientWorld.js';
 import { GameScene } from './scenes/GameScene.js';
+import { SplashScene } from './scenes/SplashScene.js';
 import { AuthScene } from './scenes/AuthScene.js';
 import { MenuScene } from './scenes/MenuScene.js';
 import { SettingsScene } from './scenes/SettingsScene.js';
@@ -25,6 +26,8 @@ import { AuthService } from './systems/Auth.js';
 import { Haptics } from './utils/Haptics.js';
 import { GameSettings } from './systems/GameSettings.js';
 import { loadFonts } from './ui/Theme.js';
+import { installBackButton } from './utils/BackButton.js';
+import { fadeTo } from './utils/Transitions.js';
 
 // ---------------------------------------------------------------------
 // Ortak servisler (tüm sahneler registry üzerinden erişir)
@@ -38,7 +41,7 @@ const ads = new AdsService(world);
 const iap = new IAPService(world);
 const auth = new AuthService(world);
 // Cihaz ayarları (kalite, FPS, pil / ısı, erişilebilirlik); başka servislerden ÖNCE kurulur ki ilk çizimler doğru kaliteyle yapılsın
-const settings = new GameSettings({ haptics: Haptics });
+const settings = new GameSettings({ haptics: Haptics, audio }); // audio: güç modu (pil tasarrufu) müziği kapatır
 
 // ---------------------------------------------------------------------
 // Phaser yapılandırması
@@ -75,8 +78,8 @@ const config = {
 
   fps: { target: 60 },
 
-  // Scene Manager: Giriş (ilk sahne; bağlı hesap varsa doğrudan Menü'ye geçer), Menü, Ayarlar, Oyun, Mağaza, Envanter, Görevler, Sezon, Profil, Liderlik, Ranked.
-  scene: [AuthScene, MenuScene, SettingsScene, GameScene, StoreScene, InventoryScene, QuestScene, SeasonScene, ProfileScene, LeaderboardScene, RankedScene],
+  // Scene Manager: Kutzhy Games açılışı (Revizyon 49; ilk sahne) -> Giriş (bağlı hesap varsa doğrudan Menü'ye geçer), Menü, Ayarlar, Oyun, Mağaza, Envanter, Görevler, Sezon, Profil, Liderlik, Ranked.
+  scene: [SplashScene, AuthScene, MenuScene, SettingsScene, GameScene, StoreScene, InventoryScene, QuestScene, SeasonScene, ProfileScene, LeaderboardScene, RankedScene],
 
   callbacks: {
     // Sahneler oluşturulmadan ÖNCE servisleri kaydet
@@ -116,6 +119,7 @@ async function boot() {
   await loadFonts(2500);
   game = new Phaser.Game(config);
   window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
+  installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
   // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
   setTimeout(hideBootScreen, 6000);
   applyOrientationState();

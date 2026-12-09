@@ -415,11 +415,13 @@ export const TUTORIAL = Object.freeze({
   bonusGold: 70000,          // başlangıç altınına eklenir (60K + 70K = Fabrika 55K + Şehir 65K)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
-  matchMaxMinutes: 8,        // eğitim maçı süre sınırı (Ani Ölüm yok)
-  maxAttempts: 2,            // eğitim en çok 2 kez dayatılır (yarıda bırakanı sonsuza dek zorlamasın)
+  matchMaxMinutes: 5,        // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 47: 8 -> 5 (bitiş kartı zaten 60 sn sonra kapatır)
+  endCardSeconds: 60,        // Revizyon 47: eğitim bitiş kartı (GERÇEK MAÇA GİR / ANA MENÜ); seçim yapılmazsa ANA MENÜ
+  maxAttempts: 5,            // Revizyon 48: eğitim ZORUNLU (atlama yok); yalnızca takılıp kalan oyuncu sonsuza dek hapsolmasın diye 5 başlatılmış denemeden sonra serbest
 });
 
-// Boş slotları dolduran Aktif AI Komutanlar
+// Boş slotları dolduran Aktif AI Komutanlar. ESKİ sabit liste: Revizyon 48'den beri sunucu js/data/botNames.js (rütbe + soyad, 1000+ isim) kullanır;
+// bu liste yalnızca geriye dönük uyumluluk için durur.
 export const AI_COMMANDERS = Object.freeze([
   'Kmd. Volkov',
   'Kmd. Hayes',
@@ -806,6 +808,8 @@ export const NET_EVENTS = Object.freeze({
   ACCOUNT_BUY_ARCHIVE: 'account:buyArchive',         // {id} (ack)  Arşiv ürünü (biten sezonun münhasır ürünü; Jeton); fiyatı SUNUCU belirler, iade yok
   ACCOUNT_BUY_TIER_SKIP: 'account:buyTierSkip',     // {count} (ack)  Kademe Atlatma (Jeton -> Sezon XP); fiyatı SUNUCU belirler, iade yok
   ACCOUNT_LINK: 'account:link',          // { provider:'google'|'apple', subject, label? } (ack) -> { ok, mode, accountId, secret?, wallet }
+  ACCOUNT_RECOVERY_CREATE: 'account:recoveryCreate', // {} (ack) -> { ok, code:'ABCDE-FGHJK', wallet }  Kurtarma Kodu üretir (eskisi geçersiz olur; kod yalnızca bu yanıtta gelir)
+  ACCOUNT_RECOVER: 'account:recover',    // { code } (ack) -> { ok, accountId, secret, wallet }  kodla hesaba girer (yeni cihaz anahtarı; sağlayıcıdan bağımsız)
   ACCOUNT_LOGOUT: 'account:logout',      // {} (ack)  soketin hesap bağını çözer; hesap SİLİNMEZ
   ACCOUNT_DELETE: 'account:delete',      // { accountId?, secret } (ack)  hesabı KALICI siler (accounts.json + .bak)
   ACCOUNT_STATE: 'account:state',        // { ok, accountId?, secret?, wallet }
@@ -820,7 +824,7 @@ export const NET_EVENTS = Object.freeze({
   EMOTE_SHOW: 'emote:show',            // { from, id }  yalnızca sınır komşularına / sahibi kamerada görenlere
   TUTORIAL_PROGRESS: 'tutorial:progress', // { done:{expand,factory,city,attack} }  eğitim adımı sunucuda doğrulandı
   TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet }  4 adım bitti; bayrak kapandı (ödül YOK)
-  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) eğitimi geç; bayrak true olur
+  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon 48: eğitim atlanamaz; sunucu her zaman { ok:false, reason:'not_allowed' } döner (yalnızca eski istemciler için kayıtlı)
   SESSION_RESUMED: 'session:resumed',
   SESSION_REJECTED: 'session:rejected',
 });

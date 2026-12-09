@@ -287,6 +287,159 @@ function drawRank(g, idx, cx, cy, r, c) {
 }
 
 // ---------------------------------------------------------------------
+// DERECELİ MADALYALARI (Revizyon 49): 9 lig için madalya / rozet tasarımları (kalkan -> yuvarlak madalya -> defne çelengi).
+// Tek renk (lig rengiyle boyanır); derinlik, farklı saydamlıktaki katmanlarla verilir. medal_0 .. medal_8.
+// ---------------------------------------------------------------------
+const MEDAL_SHIELD = [-0.8, -0.82, 0, -1.0, 0.8, -0.82, 0.8, 0.1, 0, 1.0, -0.8, 0.1];
+
+function shieldBase(k, fillAlpha = 0.22) {
+  k.poly(MEDAL_SHIELD, fillAlpha);
+  k.path(MEDAL_SHIELD, k.lw * 1.1, true);
+  k.path(MEDAL_SHIELD.map((v) => v * 0.82), Math.max(1, k.lw * 0.45), true, 0.5);
+}
+
+function roundBase(k, ribbon = true) {
+  if (ribbon) {
+    // madalya kurdelesi: iki kuyruk
+    k.poly([-0.42, 0.5, -0.1, 0.62, -0.34, 1.0, -0.5, 0.82, -0.72, 0.9], 0.85);
+    k.poly([0.42, 0.5, 0.1, 0.62, 0.34, 1.0, 0.5, 0.82, 0.72, 0.9], 0.85);
+  }
+  k.disc(0, -0.14, 0.72, 0.2);
+  k.ring(0, -0.14, 0.72, k.lw * 1.2);
+  k.ring(0, -0.14, 0.56, Math.max(1, k.lw * 0.45), 0.55);
+}
+
+function laurel(k, spread = 1) {
+  // iki yanda yaprak dizisi: alttan (θ=0) yukarı doğru kavis çizen küçük baklava yapraklar + ince gövde yayı
+  for (const sd of [-1, 1]) {
+    const stem = [];
+    for (let i = 0; i <= 12; i++) {
+      const th = 0.25 + (i / 12) * 1.95 * spread;
+      stem.push(sd * 0.74 * Math.sin(th), 0.04 + 0.74 * Math.cos(th));
+    }
+    k.path(stem, Math.max(1, k.lw * 0.5), false, 0.6);
+    for (let i = 0; i < 6; i++) {
+      const th = 0.4 + i * 0.34 * spread;
+      const px = sd * 0.8 * Math.sin(th);
+      const py = 0.04 + 0.8 * Math.cos(th);
+      const tx = sd * Math.cos(th);
+      const ty = -Math.sin(th);
+      const L = 0.17;
+      const W = 0.075;
+      // yaprak çizgiyi hafif dışa doğru yatar
+      const ox = sd * 0.06;
+      k.poly([
+        px + ox + tx * L, py + ty * L,
+        px + ox + ty * W, py - tx * W,
+        px + ox - tx * L, py - ty * L,
+        px + ox - ty * W, py + tx * W,
+      ], 0.92);
+    }
+  }
+  // alt bağ
+  k.poly([-0.1, 0.86, 0.1, 0.86, 0.07, 0.98, -0.07, 0.98], 0.9);
+}
+
+function medal0(g, cx, cy, r, c) { // Er: sade kalkan
+  const k = mk(g, cx, cy, r, c);
+  shieldBase(k);
+  k.disc(0, -0.05, 0.16);
+}
+function medal1(g, cx, cy, r, c) { // Çavuş: kalkan + çift çevron
+  const k = mk(g, cx, cy, r, c);
+  shieldBase(k);
+  k.path([-0.4, -0.12, 0, -0.44, 0.4, -0.12], k.lw * 0.95);
+  k.path([-0.4, 0.2, 0, -0.12, 0.4, 0.2], k.lw * 0.95);
+}
+function medal2(g, cx, cy, r, c) { // Teğmen: kalkan + yıldız
+  const k = mk(g, cx, cy, r, c);
+  shieldBase(k);
+  k.star(0, -0.04, 0.46);
+}
+function medal3(g, cx, cy, r, c) { // Yüzbaşı: yuvarlak madalya + yıldız
+  const k = mk(g, cx, cy, r, c);
+  roundBase(k);
+  k.star(0, -0.14, 0.4);
+}
+function medal4(g, cx, cy, r, c) { // Binbaşı: yuvarlak madalya + iki yıldız
+  const k = mk(g, cx, cy, r, c);
+  roundBase(k);
+  k.star(-0.24, -0.14, 0.27);
+  k.star(0.24, -0.14, 0.27);
+}
+function medal5(g, cx, cy, r, c) { // Albay: kanatlı madalya + yıldız
+  const k = mk(g, cx, cy, r, c);
+  k.poly([-0.62, -0.1, -1.0, -0.42, -0.9, -0.08, -1.0, 0.1, -0.84, 0.2, -0.88, 0.4, -0.62, 0.3], 0.9);
+  k.poly([0.62, -0.1, 1.0, -0.42, 0.9, -0.08, 1.0, 0.1, 0.84, 0.2, 0.88, 0.4, 0.62, 0.3], 0.9);
+  roundBase(k, false);
+  k.star(0, -0.14, 0.4);
+}
+function medal6(g, cx, cy, r, c) { // Tuğgeneral: defne çelengi + yıldız
+  const k = mk(g, cx, cy, r, c);
+  laurel(k);
+  k.star(0, -0.06, 0.4);
+}
+function medal7(g, cx, cy, r, c) { // Orgeneral: defne çelengi + kalkan + yıldız
+  const k = mk(g, cx, cy, r, c);
+  laurel(k);
+  k.poly(MEDAL_SHIELD.map((v) => v * 0.5), 0.3);
+  k.path(MEDAL_SHIELD.map((v) => v * 0.5), k.lw, true);
+  k.star(0, -0.08, 0.26);
+}
+function medal8(g, cx, cy, r, c) { // Mareşal: defne çelengi + büyük yıldız + ışınlar
+  const k = mk(g, cx, cy, r, c);
+  laurel(k, 0.95);
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i - 2) * 0.36;
+    k.path([Math.cos(a) * 0.5, -0.06 + Math.sin(a) * 0.5, Math.cos(a) * 0.72, -0.06 + Math.sin(a) * 0.72], k.lw * 0.8, false, 0.8);
+  }
+  k.star(0, -0.06, 0.5);
+  k.disc(0, -0.06, 0.12, 0.35);
+}
+
+/** Lig ikonu (rank_N) -> madalya ikonu. Madalyası olmayan kimlik olduğu gibi döner (kilit, rütbe ikonları). */
+export const LEAGUE_MEDAL = Object.freeze({
+  rank_0: 'medal_0', rank_2: 'medal_1', rank_5: 'medal_2', rank_7: 'medal_3', rank_8: 'medal_4',
+  rank_10: 'medal_5', rank_11: 'medal_6', rank_14: 'medal_7', rank_15: 'medal_8',
+});
+export function medalIconId(id) {
+  return LEAGUE_MEDAL[id] || id;
+}
+
+/**
+ * Revizyon 50 (CİDDİ ASKERİ TEMA): lig madalyaları parlak sarı / altın DEĞİL, gerçekçi MAT AĞIR METALLERDİR:
+ * kurşun -> ham demir -> koyu bronz -> bronz -> çelik -> açık çelik -> mat gümüş-çelik -> patinalı bronz -> ağır tungsten çeliği.
+ * Yalnızca İSTEMCİ renk eşlemesidir (sunucu / config.js lig renkleri DEĞİŞMEZ; ayırt etme madalya biçimi + lig adıyla yapılır).
+ */
+export const MEDAL_METAL = Object.freeze([
+  0x666b70, // Er: kurşun
+  0x77706a, // Çavuş: ham demir
+  0x7f5f3c, // Teğmen: koyu bronz
+  0x946f43, // Yüzbaşı: bronz
+  0x838a92, // Binbaşı: çelik
+  0x9299a1, // Albay: açık çelik
+  0xa3a9af, // Tuğgeneral: mat gümüş-çelik
+  0xa8815a, // Orgeneral: patinalı bronz
+  0xb4babf, // Mareşal: ağır tungsten çeliği
+]);
+
+/** Lig sırası (0..8) -> mat metal rengi (sayı). Sınır dışı değerler kenara sıkıştırılır. */
+export function medalMetal(index) {
+  const i = Math.max(0, Math.min(MEDAL_METAL.length - 1, Math.floor(Number(index) || 0)));
+  return MEDAL_METAL[i];
+}
+
+/** Aynı metalin YAZI tonu: koyu zeminde okunur olsun diye kirli beyaza %45 karıştırılır (css '#rrggbb'). */
+export function medalMetalCss(index) {
+  const c = medalMetal(index);
+  const mix = (a, b) => Math.round(a * 0.55 + b * 0.45);
+  const r = mix((c >> 16) & 255, 0xd1);
+  const g = mix((c >> 8) & 255, 0xd5);
+  const b = mix(c & 255, 0xdb);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+// ---------------------------------------------------------------------
 // BOMBALAR
 // ---------------------------------------------------------------------
 function bombNapalm(g, cx, cy, r, c) {
@@ -720,6 +873,10 @@ const DRAWERS = {
   em_flame_sword: emFlameSword,
   em_eagle: emEagle,
 };
+Object.assign(DRAWERS, {
+  medal_0: medal0, medal_1: medal1, medal_2: medal2, medal_3: medal3, medal_4: medal4,
+  medal_5: medal5, medal_6: medal6, medal_7: medal7, medal_8: medal8,
+});
 for (let i = 0; i < 16; i++) {
   DRAWERS[`rank_${i}`] = (g, cx, cy, r, c) => drawRank(g, i, cx, cy, r, c);
 }

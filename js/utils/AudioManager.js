@@ -26,6 +26,7 @@ const STORAGE_KEY = 'vantage_audio_v1';
 // Aynı sesin art arda çalma aralığı (ms) - olay yağmurunda kulağı korur
 const MIN_INTERVAL = Object.freeze({
   click: 30,
+  studio: 3000,
   attack: 150,
   conquer: 140,
   build: 120,
@@ -42,6 +43,12 @@ const MIN_INTERVAL = Object.freeze({
   win: 1000,
   lose: 1000,
 });
+
+/**
+ * Revizyon 52: PİL TASARRUFU sesi. Güç modu "pil tasarrufu" iken müzik KAPALIDIR (zamanlayıcı da çalışmaz) ve yalnızca bu HAYATİ sesler
+ * çalar: düğme sesi, füze uyarısı (incoming) ve tehlike uyarısı (alert). Diğer tüm efektler sessizce atlanır.
+ */
+export const VITAL_SFX = Object.freeze(['click', 'incoming', 'alert']);
 
 // ---- Müzik sabitleri: ASKERİ MARŞ (Re minör, 8 ölçülük döngü) ------------
 //   Dm | Bb | F | C | Dm | Bb | Gm | A   (son ölçü Re minöre "çözülür")
@@ -92,6 +99,7 @@ export class AudioManager extends Emitter {
 
     // Müzik durumu
     this._wantMusic = true;
+    this._saver = false; // Revizyon 52: pil tasarrufu (müzik kapalı, yalnızca VITAL_SFX)
     this._timer = null;
     this._step = 0;
     this._nextTime = 0;
@@ -140,6 +148,23 @@ export class AudioManager extends Emitter {
   }
 
   isMuted() { return this.muted; }
+  isSaver() { return this._saver; }
+
+  /**
+   * Pil tasarrufu: açılınca müzik durur (zamanlayıcı + bus), yalnızca VITAL_SFX çalar. Kapanınca müzik (isteniyorsa) kaldığı yerden
+   * değil baştan başlar; kullanıcının ses seviyeleri ve sessiz ayarı hiç değişmez.
+   */
+  setSaver(on) {
+    const v = !!on;
+    if (v === this._saver) return;
+    this._saver = v;
+    if (v) {
+      if (this._timer) { clearInterval(this._timer); this._timer = null; }
+      if (this.musicBus && this.ctx) this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+    } else if (this._wantMusic && this.ctx) {
+      this._startScheduler();
+    }
+  }
   getMusicVolume() { return this.music; }
   getSfxVolume() { return this.sfx; }
   getVolume() { return this.volume; }
@@ -288,9 +313,23 @@ export class AudioManager extends Emitter {
   // -------------------------------------------------------------------
   _sound(name, t) {
     switch (name) {
-      case 'click':
-        this._tone({ type: 'square', f0: 1300, f1: 700, t0: t, dur: 0.05, gain: 0.12 });
+      case 'click': // Revizyon 50: MEKANİK konsol tuşu: kısa, kuru, tok "klak" (çınlama / ince ses YOK): düşük vuruş + mat tık
+        this._tone({ type: 'square', f0: 420, f1: 240, t0: t, dur: 0.04, gain: 0.08 });
+        this._tone({ type: 'sine', f0: 150, f1: 90, t0: t, dur: 0.07, gain: 0.14, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.025, gain: 0.05, filter: 'bandpass', f0: 1200, q: 0.8 });
         break;
+
+      case 'studio': { // Kutzhy Games açılış sesi (~2 sn): AĞIR METAL "tok" (kapı kilidi / çelik kapak) + alçak ve ORTA (150-250 Hz) gövde; parlak çınlama YOK
+        this._tone({ type: 'sine', f0: 88, f1: 44, t0: t, dur: 1.3, gain: 0.5, attack: 0.008 });
+        // Revizyon 51: GÖVDE (150-250 Hz): telefon hoparlörü 150 Hz altını çalamaz; vuruşun tok hissini bu bölge taşır
+        this._tone({ type: 'triangle', f0: 220, f1: 160, t0: t, dur: 0.9, gain: 0.3, attack: 0.006 });
+        this._tone({ type: 'sine', f0: 180, f1: 130, t0: t + 0.02, dur: 0.7, gain: 0.26, attack: 0.006 });
+        this._noise({ t0: t, dur: 0.22, gain: 0.16, filter: 'bandpass', f0: 700, q: 0.9 });
+        this._tone({ type: 'square', f0: 260, f1: 140, t0: t, dur: 0.06, gain: 0.1 });
+        this._tone({ type: 'sine', f0: 62, t0: t + 0.25, dur: 1.0, gain: 0.2, attack: 0.15 });
+        this._noise({ t0: t + 0.32, dur: 0.12, gain: 0.07, filter: 'lowpass', f0: 900, f1: 300, q: 0.7 });
+        break;
+      }
 
       case 'attack': // savaş davulu + hücum nidası
         this._tone({ type: 'sine', f0: 170, f1: 55, t0: t, dur: 0.22, gain: 0.7 });
@@ -400,6 +439,7 @@ export class AudioManager extends Emitter {
   /** Ses çal. Sessizdeyse veya AudioContext açılamadıysa sessizce çıkar. */
   play(name) {
     if (this.muted || this.sfx < 0.001) return false;
+    if (this._saver && !VITAL_SFX.includes(name)) return false; // pil tasarrufu: yalnızca hayati sesler
     if (!this.ctx && !this.unlock()) return false;
     if (this.ctx.state === 'suspended') this.ctx.resume();
 
@@ -538,7 +578,7 @@ export class AudioManager extends Emitter {
   }
 
   _startScheduler() {
-    if (this._timer || !this.ctx) return;
+    if (this._timer || !this.ctx || this._saver) return;
     this._step = 0;
     this._nextTime = this.ctx.currentTime + 0.1;
     this._lastTickMs = Date.now();

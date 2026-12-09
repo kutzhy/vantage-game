@@ -7,6 +7,10 @@
 //   effective()                         : resolveEffective sonucu (kalite + pil + ısı birleşimi)
 //   startPlay(now) / stopPlay() / frame(now, ms) : ısı koruması (kare süresi + uzun oyun)
 //   attachGame(game)                    : FPS sınırlayıcıyı Phaser döngüsüne takar, ekran açık tutmayı yönetir
+//   locks()                             : GÜÇ MODU kilitleri {quality, fpsLimit} (Revizyon 52; null = serbest)
+//   Güç modu (powerMode): YÜKSEK PERFORMANS / DENGELİ / PİL TASARRUFU. Mod kullanıcının kalite / FPS seçimini DEĞİŞTİRMEZ, üstüne biner
+//   (geri dönünce eski değerler aynen gelir). Pil tasarrufunda müzik AudioManager.setSaver ile kapanır. Eski `batterySaver` anahtarı
+//   hâlâ kabul edilir (true -> 'saver', false -> saver ise 'balanced').
 //   Olaylar: 'change' ({key, value}) · 'effective' (etkin değerler değişti)
 //
 // Ses seviyeleri AudioManager'da, titreşim şiddeti Haptics'te SAKLANIR (zaten kalıcılar); burada yalnızca
@@ -14,7 +18,7 @@
 // =====================================================================
 import { Emitter } from './Emitter.js';
 import {
-  SETTINGS_DEFAULTS, normalizeSettings, isValidSetting, resolveEffective, FrameLimiter, HeatGovernor,
+  SETTINGS_DEFAULTS, normalizeSettings, isValidSetting, resolveEffective, powerLocks, FrameLimiter, HeatGovernor,
 } from '../data/settings.js';
 import { applyRuntime } from '../ui/UiRuntime.js';
 
@@ -41,6 +45,7 @@ export class GameSettings extends Emitter {
     this.storage = opts.storage !== undefined ? opts.storage : (typeof localStorage !== 'undefined' ? localStorage : null);
     this.env = opts.env || readEnv();
     this.haptics = opts.haptics || null;
+    this.audio = opts.audio || null;
     this.values = { ...SETTINGS_DEFAULTS };
     this.gov = new HeatGovernor();
     this.limiter = new FrameLimiter(60);
@@ -52,6 +57,19 @@ export class GameSettings extends Emitter {
     this._recompute(false);
     this._pushHaptics();
   }
+
+  /** Ses yöneticisini sonradan bağla (güç modu = pil tasarrufu müziği kapatır, yalnızca hayati sesler kalır). */
+  attachAudio(audio) {
+    this.audio = audio || null;
+    this._pushAudio();
+  }
+
+  _pushAudio() {
+    if (this.audio && typeof this.audio.setSaver === 'function') this.audio.setSaver(this.values.powerMode === 'saver');
+  }
+
+  /** Güç modu kilitleri: {quality: 'low'|'high'|null, fpsLimit: number|null}. */
+  locks() { return powerLocks(this.values); }
 
   _pushHaptics() {
     if (this.haptics && this.haptics.setLevel) this.haptics.setLevel(this.values.haptics);
@@ -77,8 +95,13 @@ export class GameSettings extends Emitter {
   /** Tek ayarı değiştirir. Geçersiz değer REDDEDİLİR (false). */
   set(key, value) {
     if (!isValidSetting(key, value)) return false;
+    if (key === 'batterySaver') { // eski anahtar -> güç modu
+      const cur = this.values.powerMode;
+      return this.set('powerMode', value ? 'saver' : (cur === 'saver' ? 'balanced' : cur));
+    }
     if (this.values[key] === value) return true;
     this.values[key] = value;
+    if (key === 'powerMode') this.values.batterySaver = value === 'saver';
     this._save();
     this._recompute(true);
     if (key === 'haptics') {
@@ -114,9 +137,10 @@ export class GameSettings extends Emitter {
     const prev = this._eff;
     this._eff = resolveEffective(this.values, this.env, { steps: this.gov.steps, fpsCap: this.gov.fpsCap });
     applyRuntime(this._eff, this.values);
+    this._pushAudio();
     this.limiter.setFps(this._eff.fps);
     if (this._game) this._applyGame();
-    if (announce && (!prev || prev.level !== this._eff.level || prev.fps !== this._eff.fps)) this.emit('effective', this._eff);
+    if (announce && (!prev || prev.level !== this._eff.level || prev.fps !== this._eff.fps || prev.powerMode !== this._eff.powerMode)) this.emit('effective', this._eff);
   }
 
   // ----- Isı koruması -----
@@ -136,7 +160,11 @@ export class GameSettings extends Emitter {
   frame(now, frameMs) {
     this._lastNow = now;
     if (!this._playing || !this.values.heatProtection) return;
-    if (this.gov.update(now, frameMs, this.values.fpsLimit)) {
+    // Revizyon 52: pil tasarrufunda (zaten DÜŞÜK / 30 FPS) ısı izlenmez: 30 FPS'lik kareler "yavaş" sayılıp sayaçta boşuna kademe biriktirmesin
+    // (mod değişince kalite sebepsiz düşük kalırdı). Hedef FPS, güç modunun uyguladığı değerdir.
+    if (this.values.powerMode === 'saver') return;
+    const target = this.locks().fpsLimit || this.values.fpsLimit;
+    if (this.gov.update(now, frameMs, target)) {
       this._recompute(true);
     }
   }

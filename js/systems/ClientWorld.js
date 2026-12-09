@@ -195,6 +195,7 @@ const DEFAULT_PROFILE = Object.freeze({
   loginDay: 0,                        // toplanan günlük ödül sayısı (7 günlük döngü)
   auth: { provider: 'guest', id: null, displayName: null },
   authBonusClaimed: false,
+  recoverySet: false,        // Kurtarma Kodu üretilmiş mi (sunucu bildirir; kodun kendisi sunucuda saklanmaz)
   authBonusAvailable: true,  // sunucu bildirir: kapalıysa menüde "+10 JETON" vaadi gizlenir
   serverProduction: false,   // sunucu ÜRETİM modunda mı? (true ise sahte test ödeme / giriş / reklam sağlayıcıları kullanılmaz)
   processedTx: [],           // işlenmiş işlem ID'leri (çift ödül önleme)
@@ -397,6 +398,7 @@ export class ClientWorld extends Emitter {
       loginClaimedToday: !!w.loginClaimedToday,
       loginDay: w.loginDay || 0,
       authBonusClaimed: w.authBonusClaimed,
+      recoverySet: w.recoverySet === true,
       authBonusAvailable: w.authBonusAvailable !== false,
       linkEnabled: w.linkEnabled !== false,
       serverProduction: w.serverProduction === true,
@@ -433,11 +435,6 @@ export class ClientWorld extends Emitter {
     if (!p) return;
     if (p.wallet) this._applyWallet(p.wallet); // yalnızca bayrak (hasCompletedTutorial) yenilenir
     this.emit('tutorial', { type: 'complete' });
-  }
-
-  /** Eğitimi geç (ATLA). Sunucu bayrağı true yapar; ikinci kez eğitim istenmez. */
-  skipTutorial() {
-    return this._accountRequest(NET_EVENTS.TUTORIAL_SKIP, {});
   }
 
   async _accountRequest(event, payload) {

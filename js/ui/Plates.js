@@ -122,6 +122,25 @@ export function drawPlate(g, x, y, w, h, accent) {
 export function drawKey(g, x, y, w, h, accent, pressed = false) {
   g.lineStyle(1, THEME.shadow, 1);
   g.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+  // Revizyon 50: MAT KUMLANMIŞ ÇELİK yüzey (konsol tuşu). Beyaz parlama bandı / fırça çizgisi YOK: alt kısım hafif koyu bant +
+  // az sayıda koyu, deterministik "kum" lekesi (x, y, w, h'den türetilir; her çizimde aynı). Yalnızca değişimde çizilir (PlateSync).
+  if (w >= 24 && h >= 20) {
+    const topH = Math.max(2, Math.floor(h * 0.42));
+    g.fillStyle(0x000000, pressed ? 0.12 : 0.08);
+    g.fillRect(x + 2, y + topH, w - 4, Math.max(1, h - topH - 3));
+    if (!pressed) {
+      const n = Math.min(14, Math.floor((w * h) / 900));
+      let hs = (Math.imul(Math.round(x) + 31, 73856093) ^ Math.imul(Math.round(y) + 17, 19349663) ^ Math.imul(Math.round(w) + 7, 83492791)) >>> 0;
+      g.fillStyle(0x000000, 0.1);
+      for (let i = 0; i < n; i++) {
+        hs = (Math.imul(hs, 1664525) + 1013904223) >>> 0;
+        const gx = x + 3 + (hs % Math.max(1, w - 8));
+        hs = (Math.imul(hs, 1664525) + 1013904223) >>> 0;
+        const gy = y + 3 + (hs % Math.max(1, h - 8));
+        g.fillRect(gx, gy, 2, 1);
+      }
+    }
+  }
   if (!pressed) {
     g.fillStyle(THEME.bevelHi, 0.55);
     g.fillRect(x, y, w, 1);
@@ -142,6 +161,17 @@ export function drawKey(g, x, y, w, h, accent, pressed = false) {
   // sol vurgu şeridi (rol rengi), mat
   g.fillStyle(accent, 1);
   g.fillRect(x + 3, y + 4, 3, Math.max(2, h - 8));
+  // konsol tuşu vidaları: geniş tuşların sağ iki köşesinde küçük iki vida (tuş takımı hissi)
+  if (w >= 120 && h >= 36) {
+    for (const [sx, sy] of [[x + w - 7, y + 7], [x + w - 7, y + h - 8]]) {
+      g.fillStyle(THEME.bevelLo, 0.9);
+      g.fillCircle(sx, sy, 2.1);
+      g.fillStyle(THEME.rivet, 0.9);
+      g.fillCircle(sx, sy, 1.4);
+      g.lineStyle(1, THEME.bevelLo, 0.9);
+      g.lineBetween(sx - 1, sy + 0.8, sx + 1, sy - 0.8);
+    }
+  }
 }
 
 /** Etiket / şerit: ince çerçeve + sol vurgu şeridi. */

@@ -892,6 +892,8 @@ export class HUD {
     this.bmPanel = this._panel(400, 200, 88, PAL.gold);
     this.bmTitle = this._title('İNŞA ET', 18, THEME_CSS.text, 90).setOrigin(0, 0);
     this.bmHint = this._text('Bir bina seç, sonra haritada yerini seç', 11, PAL_CSS.dim, false, 90).setOrigin(1, 0);
+    // Revizyon 48: inşa menüsünde elindeki ALTIN her zaman görünür (kart fiyatlarıyla yan yana kıyaslanır)
+    this.bmGold = this._text('', 15, PAL_CSS.gold, true, 90).setOrigin(0, 0);
     this.bmClose = this._button('X', 48, 48, () => this._closeBuildMenu(), {
       depth: 90,
       fill: COLOR.btnDanger,
@@ -1029,7 +1031,7 @@ export class HUD {
   }
 
   _setBuildMenuVisible(v) {
-    [this.bmDim, this.bmPanel, this.bmTitle, this.bmHint].forEach((o) => o.setVisible(v));
+    [this.bmDim, this.bmPanel, this.bmTitle, this.bmHint, this.bmGold].forEach((o) => o.setVisible(v));
     this.bmClose.setVisible(v);
     this.bmCards.forEach((c) => c.setVisible(v));
   }
@@ -1054,7 +1056,14 @@ export class HUD {
     this.bmPanel.setPosition(x, y);
     this.bmTitle.setPosition(x + BM_PAD + 4, y + 12);
     this.bmClose.setPos(x + BM_W - 48 - 4, y + 2);
-    this.bmHint.setPosition(x + BM_W - 48 - 12, y + 16);
+    this.bmGold.setPosition(x + BM_PAD + 4 + this.bmTitle.width + 14, y + 14);
+    // ipucu başlık + altın satırına sığmıyorsa ikinci satıra (sol hizalı) iner
+    const goldRight = this.bmGold.x + 100; // "ALTIN 999.9K" en geniş hâli ~100 px
+    if (goldRight + 10 + this.bmHint.width > x + BM_W - 48 - 12) {
+      this.bmHint.setOrigin(0, 0).setPosition(x + BM_PAD + 4, y + 38);
+    } else {
+      this.bmHint.setOrigin(1, 0).setPosition(x + BM_W - 48 - 12, y + 16);
+    }
     this.bmCards.forEach((c, i) => {
       const cx = x + BM_PAD + (i % BM_COLS) * (BM_CARD_W + BM_GAP);
       const cy = y + BM_HEAD + Math.floor(i / BM_COLS) * (BM_CARD_H + BM_GAP);
@@ -1188,6 +1197,7 @@ export class HUD {
   /** Haritayı bloklayan arayüz alanı mı? (üst çubuk, alt çubuk, açık pencereler) */
   blocksMap(x, y) {
     if (this.leaveOpen || this.menuOpen || this.buildMenuOpen || this.guideOpen) return true;
+    if (this.scene.tutorial && this.scene.tutorial.cardOpen) return true; // Revizyon 47: eğitim bitiş kartı
     if (y < TOP_H) return true;
     if (y > this.h - DOCK_H) return true;
     const b = this._emBox;
@@ -1205,6 +1215,7 @@ export class HUD {
     if (!this.buildMenuOpen && !force) return;
     if (this.world.phase !== 'playing' || this.world.eliminated) return;
     const gold = this.world.stats.gold;
+    this._setCached('bmGold', this.bmGold, `ALTIN ${formatNumber(Math.floor(this.world.getDisplayGold()))}`);
     this.bmCards.forEach((c) => {
       if (c.id === 'WARSHIP') { // sabit fiyat; liman yoksa / hak bittiyse soluk
         const st = this.world.warshipBuildState();
@@ -2135,7 +2146,7 @@ export class HUD {
     this.elAgain = this._button('YENİDEN OYNA', bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
     this.elExit = this._button('ÇIK', bw, 48, () => this._elExit(), { depth: 92, fill: COLOR.btnDanger, size: 14 });
     // izleme çubuğu (üstte, haritayı kapatmaz)
-    this.spBar = this._rect(10, 52, COLOR.panel, 0.82, 60, null);
+    this.spBar = this._rect(10, 52, COLOR.panel, 0.94, 60, null);
     this.spIc = this._icon('eye', 16, THEME.gold, 61);
     this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
     this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
@@ -2435,6 +2446,30 @@ export class HUD {
     [this.lvDim, this.lvPanel, this.lvTitle, this.lvBody].forEach((o) => o.setVisible(v));
     this.lvStay.setVisible(v);
     this.lvLeave.setVisible(v);
+  }
+
+  /**
+   * Android GERİ tuşu (Revizyon 48). En üstteki katmanı kapatır; hiçbiri yoksa maç sırasında AYRIL onay penceresini açar
+   * (uygulama kapanmaz). Lobi / maç sonu ekranında ana menüye döner. Elenme paneli ve eğitim bitiş kartı seçim ister: yutulur.
+   * @returns {boolean} tuş işlendi mi (oyun sahnesinde her zaman true: uygulama maçtayken ASLA kapanmaz)
+   */
+  handleBack() {
+    const w = this.world;
+    const sc = this.scene;
+    if (sc.tutorial && sc.tutorial.cardOpen) return true;     // bitiş kartı: iki düğmeden biri seçilir
+    if (this.guideOpen) { this.guide.close(); return true; }
+    if (this.leaveOpen) { this.closeLeave(); return true; }   // = DEVAM ET
+    if (this.volPanel && this.volPanel.open) { this.volPanel.setOpen(false); return true; }
+    if (this.menuOpen) { this.closeMenu(); return true; }
+    if (this.placing) { sc.cancelBuildDrag(); this._closeBuildMenu(); return true; }
+    if (this.buildMenuOpen) { this._closeBuildMenu(); return true; }
+    if (sc.bombTargeting) { sc.cancelBombTargeting(); return true; }
+    if (this.bombMenuOpen) { this._closeBombMenu(); return true; }
+    if (this.emoteMenuOpen) { this._closeEmoteMenu(); return true; }
+    if (this.elState === 'modal') { this._startSpectate(); return true; } // ELENDİN paneli: geri = İZLE (zararsız); bir sonraki geri AYRIL onayını açar
+    if (w.phase === 'playing') { this.openLeave(); return true; }
+    sc.returnToMenu(); // lobi / bekleme / maç sonu (LOBİDEN ÇIK ile aynı): ana menü
+    return true;
   }
 
   /** AYRIL düğmesi / Esc: onay penceresini açar (sadece maç sırasında). */

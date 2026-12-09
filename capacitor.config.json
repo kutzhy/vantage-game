@@ -36,6 +36,9 @@
       "backgroundColor": "#0a1622",
       "overlaysWebView": false
     },
-    "Preferences": {}
+    "Preferences": {},
+    "SystemBars": {
+      "insetsHandling": "native"
+    }
   }
 }

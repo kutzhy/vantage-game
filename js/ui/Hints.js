@@ -43,7 +43,7 @@ export class ContextHints {
   _build() {
     const h = this.hud;
     const before = h.objs.size;
-    this.box = h._rect(320, 60, THEME.panel, 0.92, DEPTH, null);
+    this.box = h._rect(320, 60, THEME.panel, 0.96, DEPTH, null);
     this.box.setStrokeStyle(1, THEME.line, 1);
     this.accent = h._rect(4, 60, PAL.gold, 1, DEPTH + 1, null);
     this.title = h._text('', 14, PAL_CSS.gold, true, DEPTH + 1);

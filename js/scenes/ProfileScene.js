@@ -20,8 +20,8 @@ import { formatNumber } from '../systems/ClientWorld.js';
 import { COLORS, text, rect, bar, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
-import { makeIcon, rankIconId } from '../ui/Icons.js';
-import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
+import { makeIcon, rankIconId, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
+import { PAL, PAL_CSS } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
 import { applySafeViewport } from '../ui/Layout.js';
 
@@ -182,10 +182,10 @@ export class ProfileScene extends Phaser.Scene {
     this._add(text(this, bx + 80, by - 4, fmtInt(p.tokens), 22, THEME_CSS.iceSoft, true, 7));
 
     const ly = by + 38;
-    this._add(makeIcon(this, unlocked ? lg.icon : 'lock', bx + 12, ly + 12, 24, unlocked ? lg.color : THEME.textDim).setDepth(7));
-    this._add(text(this, bx + 30, ly, unlocked ? lg.label : 'DERECELİ KİLİTLİ', 16, unlocked ? cssColor(lg.color) : THEME_CSS.textDim, true, 7));
+    this._add(makeIcon(this, unlocked ? medalIconId(lg.icon) : 'lock', bx + 12, ly + 12, 24, unlocked ? medalMetal(lg.leagueIndex) : THEME.textDim).setDepth(7));
+    this._add(text(this, bx + 30, ly, unlocked ? lg.label : 'DERECELİ KİLİTLİ', 16, unlocked ? medalMetalCss(lg.leagueIndex) : THEME_CSS.textDim, true, 7));
     const lpW = Math.max(100, (wide ? left + total - 14 - bx : total - 28));
-    const lb = bar(this, lpW, 6, unlocked ? lg.color : THEME.steel, 7);
+    const lb = bar(this, lpW, 6, unlocked ? medalMetal(lg.leagueIndex) : THEME.steel, 7);
     lb.setPos(bx, ly + 28);
     lb.setRatio(unlocked ? lg.progress : 0);
     this._add(lb.bg);

@@ -23,9 +23,9 @@ import { formatNumber } from '../systems/ClientWorld.js';
 import { APP_VERSION } from '../data/legal.js';
 import { getFlag, drawFlag } from '../data/flags.js';
 import { COLORS, text, title, rect, panel, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
-import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
+import { PAL, PAL_CSS } from '../ui/Plates.js';
 import { drawFlameFrame } from '../ui/Neon.js';
-import { drawLogo, makeIcon, setIcon, rankIconId } from '../ui/Icons.js';
+import { drawLogo, makeIcon, setIcon, rankIconId, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
 import { THEME, THEME_CSS, TERRAIN_COLORS } from '../ui/Theme.js';
 import { flameTick, backdropMoves } from '../ui/UiRuntime.js';
 import { tileBaseRgb, computeWaterDistance } from '../ui/MapStyle.js';
@@ -161,7 +161,7 @@ export class MenuScene extends Phaser.Scene {
     this.subRule.clear();
     this.subRule.fillStyle(THEME.rivet, 1);
     this.subRule.fillRect(tx, ly + 7, 44, 2);
-    this.subRule.fillStyle(THEME.gold, 1);
+    this.subRule.fillStyle(THEME.green, 1); // Revizyon 50: altın süs yok; sönük haki işaret
     this.subRule.fillRect(tx + 48, ly + 7, 14, 2);
     this.subtitle.setPosition(tx, ly + 21);
   }
@@ -176,24 +176,24 @@ export class MenuScene extends Phaser.Scene {
     this.cardHit = rect(this, 0, 0, 300, 190, 0xffffff, 0.001, 10.5);
     this.cardHit.setInteractive({ useHandCursor: true });
     this.cardHit.on('pointerdown', () => this._openProfile());
-    this.profileHint = text(this, 0, 0, 'PROFİL  >', 10, THEME_CSS.goldSoft, true, 12).setOrigin(1, 0);
+    this.profileHint = text(this, 0, 0, 'PROFİL  >', 10, THEME_CSS.greenSoft, true, 12).setOrigin(1, 0);
 
     this.flagFrame = rect(this, 0, 0, 68, 48, THEME.panel, 1, 11, PAL.info);
     this.flagGfx = this.add.graphics().setDepth(12);
 
     // Revizyon 45: ad + KALEM düğmesi (eski soluk "dokun" yazısı yerine mobil oyunlardaki gibi açık bir düzenle düğmesi); seviye rozeti bayrağın köşesinde
     this.nameText = text(this, 0, 0, '', 18, THEME_CSS.text, true, 12);
-    this.editBox = rect(this, 0, 0, 30, 30, THEME.panel, 1, 12.5, THEME.goldSoft);
-    this.editIc = makeIcon(this, 'pencil', 0, 0, 16, THEME.goldSoft).setDepth(13);
+    this.editBox = rect(this, 0, 0, 30, 30, THEME.panel, 1, 12.5, THEME.steel);
+    this.editIc = makeIcon(this, 'pencil', 0, 0, 16, THEME.textSoft).setDepth(13);
     this.nameHit = rect(this, 0, 0, 180, 40, 0xffffff, 0.001, 13);
     this.nameHit.setInteractive({ useHandCursor: true });
     this.nameHit.on('pointerdown', () => this._rename());
-    this.lvBox = rect(this, 0, 0, 34, 20, THEME.gold, 1, 12.5, THEME.goldSoft);
+    this.lvBox = rect(this, 0, 0, 34, 20, THEME.green, 1, 12.5, THEME.greenDeep);
     this.lvText = text(this, 0, 0, '1', 12, '#14110a', true, 13).setOrigin(0.5);
 
-    this.rankIc = makeIcon(this, 'rank_0', 0, 0, 20, THEME.goldSoft).setDepth(12);
-    this.rankText = text(this, 0, 0, '', 14, THEME_CSS.goldSoft, true, 12);
-    this.xpBar = bar(this, 200, 8, THEME.gold, 12);
+    this.rankIc = makeIcon(this, 'rank_0', 0, 0, 20, THEME.greenSoft).setDepth(12);
+    this.rankText = text(this, 0, 0, '', 14, THEME_CSS.greenSoft, true, 12);
+    this.xpBar = bar(this, 200, 8, THEME.green, 12);
     this.xpText = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 12);
 
     this.tokenIc = makeIcon(this, 'token', 0, 0, 15, THEME.ice).setDepth(12);
@@ -222,8 +222,11 @@ export class MenuScene extends Phaser.Scene {
   _buildButtons() {
     const a = this.audio;
     this.startBtn = button(this, 'HIZLI MAÇ', 300, 48, () => this._start(), {
-      fill: COLORS.btnActive, size: 18, audio: a, display: true,
+      // Revizyon 51: zeytin-haki ailesi (etiket 5,6:1); R50'deki mavi-gri dolgu çerçeveyle renk olarak çatışıyordu
+      fill: THEME.greenDeep, size: 18, audio: a, display: true,
     });
+    // Revizyon 49: görsel hiyerarşi: HIZLI MAÇ en büyük + çerçeve (R50/R51: sabit haki; yalnızca görsel; düzen / ölçüler değişmez)
+    this.startRing = this.add.graphics().setDepth(11);
     this.rankedBtn = button(this, '', 300, 48, () => this._openRanked(), {
       fill: SECTIONS.ranked.deep, size: 15, audio: a, icon: 'swords',
     });
@@ -448,7 +451,7 @@ export class MenuScene extends Phaser.Scene {
     this._placeNameEdit();
     this.lvText.setText(String(w.getLevel()));
     this.rankText.setText(`${rank.rankName}  •  Seviye ${rank.rankIndex + 1}`);
-    setIcon(this.rankIc, rankIconId(rank.rankIndex), THEME.goldSoft);
+    setIcon(this.rankIc, rankIconId(rank.rankIndex), THEME.greenSoft);
 
     // Lig bloğu + Ranked butonu
     const lg = w.getRankedInfo();
@@ -456,9 +459,9 @@ export class MenuScene extends Phaser.Scene {
     this._marshal = unlocked && lg.isMarshal;
     this.nameText.setColor(this._marshal ? PAL_CSS.warn : THEME_CSS.text);
     this.leagueVal.setText(unlocked ? lg.label : 'KİLİTLİ');
-    this.leagueVal.setColor(unlocked ? cssColor(lg.color) : THEME_CSS.textDim);
-    setIcon(this.leagueBadge, unlocked ? lg.icon : 'lock', unlocked ? lg.color : THEME.textDim);
-    this.lpBar.fg.setFillStyle(lg.color, 1);
+    this.leagueVal.setColor(unlocked ? medalMetalCss(lg.leagueIndex) : THEME_CSS.textDim);
+    setIcon(this.leagueBadge, unlocked ? medalIconId(lg.icon) : 'lock', unlocked ? medalMetal(lg.leagueIndex) : THEME.textDim);
+    this.lpBar.fg.setFillStyle(medalMetal(lg.leagueIndex), 1);
     this.lpBar.bg.setSize(this._lpBarW || 120, 6);
     this.lpBar.fg.setSize(Math.max(1, Math.round((this._lpBarW || 120) * (unlocked ? lg.progress : 0))), 6);
     this.lpText.setText(
@@ -670,6 +673,37 @@ export class MenuScene extends Phaser.Scene {
     fadeTo(this, 'SettingsScene');
   }
 
+  /**
+   * HIZLI MAÇ çerçevesi (Revizyon 50: CİDDİ ASKERİ TEMA): düğmenin DIŞINDA 3 px aralıkta SABİT, zeytin-haki çerçeve (2 px) + köşe
+   * parantezleri (mat ton; nabız, parlama, altın YOK; panele karşı >= 3:1). Yalnızca konum değişince yeniden çizilir.
+   */
+  _drawStartRing() {
+    const b = this.startBtn;
+    const g = this.startRing;
+    if (!b || !g) return;
+    const vis = b.bg.visible !== false;
+    if (g.visible !== vis) g.setVisible(vis);
+    if (!vis) return;
+    const key = `${b.x}|${b.y}|${b.w}|${b.h}`;
+    if (key !== this._ringKey) {
+      this._ringKey = key;
+      g.clear();
+      const x = b.x - 3;
+      const y = b.y - 3;
+      const w = b.w + 6;
+      const h = b.h + 6;
+      g.lineStyle(2, THEME.green, 1); // Revizyon 51: çerçeve çizgisi 2 px ve haki (panele karşı 5,9:1; eski 1 px greenDeep 2,2:1 idi)
+      g.strokeRect(x, y, w, h);
+      g.lineStyle(3, THEME.greenSoft, 1);
+      const k = Math.min(14, Math.floor(h / 3));
+      g.lineBetween(x, y + k, x, y); g.lineBetween(x, y, x + k, y);
+      g.lineBetween(x + w - k, y, x + w, y); g.lineBetween(x + w, y, x + w, y + k);
+      g.lineBetween(x, y + h - k, x, y + h); g.lineBetween(x, y + h, x + k, y + h);
+      g.lineBetween(x + w - k, y + h, x + w, y + h); g.lineBetween(x + w, y + h, x + w, y + h - k);
+    }
+    g.setAlpha(1);
+  }
+
   update(time) {
     this.toasts.update(time, this.w / 2, this.h - this._inset() - 10);
     // Arka plan haritası: Yüksek kalitede çok yavaş kayar (en çok 6 px); diğer durumlarda sabit
@@ -678,6 +712,7 @@ export class MenuScene extends Phaser.Scene {
       const dy = backdropMoves() ? Math.cos(time / 9000) * 4 : 0;
       this.bgMap.setPosition(this._bgBase.x + dx, this._bgBase.y + dy);
     }
+    this._drawStartRing();
     // Mareşal: isim etrafında alevli çerçeve
     if (!this._marshal) {
       this.nameFlame.clear();

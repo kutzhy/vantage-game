@@ -66,6 +66,9 @@ import { EMOTES, emotePrice } from '../data/emotes.js';
 import { fadeIn } from '../utils/Transitions.js';
 import { runtime, previewTick } from '../ui/UiRuntime.js';
 
+/** Prestij kart çerçevesinin "nefes" döngüsü (saniye): yavaş, sönük (Revizyon 51). */
+export const PRESTIGE_BREATH_S = 3.5;
+
 const HEADER_H = 50;
 const TAB_H = 40;
 const SUB_H = 32;
@@ -1232,7 +1235,7 @@ export class StoreScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setVisible(false);
-    // PRESTİJ katmanı (yalnızca Destansı / Efsanevi): nabız gibi atan neon çerçeve + alevli PRESTİJ rozeti
+    // PRESTİJ katmanı (yalnızca Destansı / Efsanevi): sönük nefes çerçevesi + alevli PRESTİJ rozeti
     const fxG = this.add.graphics();
     const ptag = this.add
       .text(0, 0, BADGE_STYLES.prestige.label, {
@@ -1287,7 +1290,7 @@ export class StoreScene extends Phaser.Scene {
     card.stamp = stamp;
 
     const rarityColor = cos ? COSMETIC_RARITY[item.rarity].color : RARITY[item.type].color;
-    // Şerit rengi: kuşanılı = haki, günün teklifi = amber, aksi halde nadirlik. Prestij ürünler ayrıca neon çerçeve alır.
+    // Şerit rengi: kuşanılı = haki, günün teklifi = amber, aksi halde nadirlik. Prestij ürünler ayrıca nadirlik renginde nefes çerçevesi alır.
     card.plate.setAccent(equipped ? THEME.green : isDeal ? THEME.gold : rarityColor);
     card.bg.setFillStyle(equipped ? OK_FILL : THEME.card, 1);
     this._setPrestige(card, isPrestigeItem(item) ? rarityColor : null);
@@ -1398,7 +1401,7 @@ export class StoreScene extends Phaser.Scene {
     else card.status.setText(`${exact(price)} JETON`).setColor(THEME_CSS.goldSoft);
   }
 
-  /** Kartı prestij (neon çerçeve + PRESTİJ rozeti) ya da sade (mat) yapar. color = nadirlik rengi ya da null. */
+  /** Kartı prestij (nadirlik renginde sönük nefes çerçevesi + PRESTİJ rozeti) ya da sade (mat) yapar. color = nadirlik rengi ya da null. */
   _setPrestige(card, color) {
     card.prestige = color;
     if (color === null) {
@@ -1416,18 +1419,15 @@ export class StoreScene extends Phaser.Scene {
     const w = card.cw;
     const h = card.ch;
     const t = time * 0.001;
-    const pulse = 0.5 + 0.5 * Math.sin(t * 3.4 + card.index * 0.7);
+    // Revizyon 51: SÖNÜK "NEFES": 3,5 sn'lik yavaş döngü (eski ~1,8 sn nabız yerine), alfa aralığı dar; "Hareketi azalt" / Pil tasarrufunda sabit.
+    // Beyaz köşe parantezleri KALDIRILDI: çerçeve yalnızca nadirlik renginde.
+    const calm = runtime.reduceMotion || runtime.batterySaver;
+    const pulse = calm ? 0.5 : 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / PRESTIGE_BREATH_S + card.index * 0.7);
     g.clear();
-    // neon çerçeve (yalnızca prestij): iki katman, nabız
-    g.lineStyle(4, card.prestige, 0.10 + 0.14 * pulse);
+    g.lineStyle(4, card.prestige, 0.05 + 0.07 * pulse);
     g.strokeRect(-1, -1, w + 2, h + 2);
-    g.lineStyle(2, card.prestige, 0.7 + 0.3 * pulse);
+    g.lineStyle(2, card.prestige, 0.5 + 0.25 * pulse);
     g.strokeRect(1, 1, w - 2, h - 2);
-    // köşe parantezleri
-    g.lineStyle(2, 0xffffff, 0.55 + 0.35 * pulse);
-    const k = 9;
-    g.lineBetween(1, 1 + k, 1, 1); g.lineBetween(1, 1, 1 + k, 1);
-    g.lineBetween(w - 1 - k, h - 1, w - 1, h - 1); g.lineBetween(w - 1, h - 1, w - 1, h - 1 - k);
     // alevli rozet (sağ üst)
     drawBadge(g, w - card.ptagW - 3, 1, card.ptagW, 13, 'prestige', time);
   }
@@ -2243,12 +2243,13 @@ export class StoreScene extends Phaser.Scene {
     }
     if (a.badge) drawBadge(a.g, a.badge.x, a.badge.y, a.badge.w, a.badge.h, a.badge.kind, time);
     if (a.prestige) {
-      // PRESTİJ: yalnızca Destansı / Efsanevi ürünlerin önizlemesinde nabız gibi atan neon çerçeve
+      // PRESTİJ: yalnızca Destansı / Efsanevi ürünlerin önizlemesinde nadirlik renginde sönük "nefes" çerçevesi (Revizyon 51: 3,5 sn döngü)
       const p = a.prestige;
-      const pulse = 0.5 + 0.5 * Math.sin(time * 0.0034);
-      a.g.lineStyle(5, p.color, 0.1 + 0.14 * pulse);
+      const calm = runtime.reduceMotion || runtime.batterySaver;
+      const pulse = calm ? 0.5 : 0.5 + 0.5 * Math.sin((time * 0.001 * Math.PI * 2) / PRESTIGE_BREATH_S);
+      a.g.lineStyle(5, p.color, 0.05 + 0.07 * pulse);
       a.g.strokeRect(p.x - 2, p.y - 2, p.w + 4, p.h + 4);
-      a.g.lineStyle(2, p.color, 0.7 + 0.3 * pulse);
+      a.g.lineStyle(2, p.color, 0.5 + 0.25 * pulse);
       a.g.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
     }
   }

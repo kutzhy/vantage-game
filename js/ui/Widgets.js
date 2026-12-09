@@ -71,17 +71,25 @@ export function rect(scene, x, y, w, h, fill, alpha = 1, depth = 10, stroke = nu
   return r;
 }
 
+/** Basılı tutma: tuş en az bu kadar ms basık kalır; parmak daha uzun tutarsa kalkana kadar. Emniyet: bu süreyi aşan basış bırakılır. */
+export const PRESS_MIN_MS = 90;
+export const PRESS_MAX_MS = 2000;
+export const PRESS_DY = 3;
+
 /**
- * Buton "basma" efekti: MEKANİK İÇE GÖMÜLME. Tuş 2 px aşağı iner, bevel tersine döner (bg._pressed,
- * bkz. Plates.js) ve ~130 ms sonra geri çıkar. Ölçekleme / parlama YOK.
- * Sürerken yeniden basılırsa önceki efekt güvenle iptal edilir.
+ * Buton "basma" efekti (Revizyon 50: CİDDİ ASKERİ TEMA; Revizyon 51: gerçek konsol tuşu davranışı): MEKANİK İÇE GÖMÜLME. Tuş 3 px aşağı iner,
+ * bevel tersine döner (bg._pressed, bkz. Plates.js) ve PARMAK KALKANA KADAR basık kalır (en az 90 ms: çok hızlı dokunuşta da gömülme
+ * görünür). Parmak tuşun dışına kayar / kaldırılırsa (pointerup / pointerupoutside / pointerout) geri çıkar. Emniyet: 2 sn'yi aşan basış
+ * kendiliğinden bırakılır (olay kaçarsa tuş basık takılmaz). Ölçek büyütme / küçültme, zıplama, yay, parlama YOKTUR: yalnızca konum ve bevel.
+ * Sürerken yeniden basılırsa önceki basış güvenle iptal edilir (taban konum korunur, birikmez).
  */
 export function pressFeedback(scene, bg, txt, icon = null) {
   if (!scene || !scene.tweens || !bg || bg.active === false) return;
-  const DY = 2;
+  const DY = PRESS_DY;
   const live = (o) => !!o && o.active !== false;
+  const now = () => (scene.time && typeof scene.time.now === 'number' ? scene.time.now : 0);
   const prev = bg._press;
-  if (prev && prev.tween) prev.tween.stop();
+  if (prev) { if (prev.tween) prev.tween.stop(); if (prev.detach) prev.detach(); }
   // Revizyon 44: önceki basış bitmeden yeni basış gelirse, nesneler basık konumda duruyorsa ESKİ taban konumu kullanılır;
   // arada bir yerleşim (setPos) onları taşıdıysa güncel konum yeni tabandır (eskiden bayat konuma geri sıçrıyordu).
   const base = (o, saved) => {
@@ -91,6 +99,7 @@ export function pressFeedback(scene, bg, txt, icon = null) {
   };
   const st = {
     b: base(bg, prev && prev.b), t: base(txt, prev && prev.t), i: base(icon, prev && prev.i), tween: null,
+    downAt: now(), released: false, detach: null,
   };
   bg._press = st;
 
@@ -110,19 +119,36 @@ export function pressFeedback(scene, bg, txt, icon = null) {
   put(bg, 'b');
   put(txt, 't');
   put(icon, 'i');
-  st.tween = scene.tweens.addCounter({
-    from: 0,
-    to: 1,
-    duration: 130,
-    onComplete: () => {
-      if (bg.active === false) return;
-      bg._pressed = false;
-      restore(bg, 'b');
-      restore(txt, 't');
-      restore(icon, 'i');
-      if (bg._press === st) bg._press = null;
-    },
-  });
+
+  const release = () => {
+    if (st.released) return;
+    st.released = true;
+    if (st.detach) st.detach();
+    if (bg.active === false) return;
+    bg._pressed = false;
+    restore(bg, 'b');
+    restore(txt, 't');
+    restore(icon, 'i');
+    if (bg._press === st) bg._press = null;
+  };
+  // emniyet sayacı: bırakma olayı hiç gelmezse (sahne değişti, olay kaçtı) tuş basık takılmasın
+  const arm = (ms, done) => {
+    if (st.tween && st.tween.stop) st.tween.stop();
+    st.tween = scene.tweens.addCounter({ from: 0, to: 1, duration: Math.max(1, Math.round(ms)), onComplete: done });
+  };
+  arm(PRESS_MAX_MS, release);
+  // bırakma: en az PRESS_MIN_MS basık kalmış olsun
+  const up = () => {
+    if (st.released) return;
+    const left = PRESS_MIN_MS - (now() - st.downAt);
+    if (left <= 0) release();
+    else arm(left, release);
+  };
+  const evs = ['pointerup', 'pointerupoutside', 'pointerout'];
+  if (typeof bg.on === 'function') {
+    for (const e of evs) bg.on(e, up);
+    st.detach = () => { if (typeof bg.off === 'function') for (const e of evs) bg.off(e, up); st.detach = null; };
+  }
 }
 
 /**

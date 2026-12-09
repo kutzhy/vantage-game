@@ -61,6 +61,9 @@ const MAX_DEVICE_SECRETS = 5; // bir hesaba aynı anda en çok 5 cihaz anahtarı
 export const LINK_PROVIDERS = Object.freeze(['google', 'apple']);
 const SUBJECT_RE = /^[A-Za-z0-9._:@+-]{6,128}$/; // sağlayıcının kullanıcı kimliği (sunucu doğrulaması gelene kadar istemci beyanı)
 const LABEL_MAX = 40;
+/** Misafir hesap Kurtarma Kodu (Revizyon 48): karışmayan 32 karakter (0/O, 1/I yok), 10 hane = 32^10 ~ 1,1e15 olasılık. */
+export const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const RECOVERY_LENGTH = 10;
 
 /** accounts.json ve .bak okunamadığında fırlatılır: sunucu hesapları sessizce sıfırlamasın. */
 export class AccountsCorruptError extends Error {
@@ -160,6 +163,8 @@ export class AccountStore {
     this.accounts = new Map();
     /** @type {Map<string, string>} sağlayıcı kimliği özeti -> hesap id (bir kimlik tek hesaba bağlanır) */
     this.linkIndex = new Map();
+    /** @type {Map<string, string>} kurtarma kodu özeti -> hesap id (bir kod tek hesaba aittir) */
+    this.recoveryIndex = new Map();
     this._timer = null;
     this._retryTimer = null;
     this._dirty = false;
@@ -235,6 +240,11 @@ export class AccountStore {
         if (acc.link) console.warn(`[DB] ${acc.id}: hesap bağlantısı geçersiz ya da başka hesapta kayıtlı; bağlantı kaldırıldı.`);
         acc.link = null;
       }
+      if (acc.recovery && typeof acc.recovery === 'object' && typeof acc.recovery.hash === 'string' && /^[0-9a-f]{64}$/.test(acc.recovery.hash) && !this.recoveryIndex.has(acc.recovery.hash)) {
+        this.recoveryIndex.set(acc.recovery.hash, acc.id);
+      } else {
+        acc.recovery = null; // geçersiz ya da başka hesapta kayıtlı: kaldırılır
+      }
       this.accounts.set(acc.id, acc);
     }
     this._loadedCount = this.accounts.size;
@@ -288,14 +298,6 @@ export class AccountStore {
 
   /** 4 adım sunucuda doğrulandı: yalnızca bayrak true olur. Eğitim ÖDÜL vermez (Jeton yok). */
   completeTutorial(acc) {
-    if (acc.hasCompletedTutorial === true) return { ok: false, reason: 'already_done' };
-    acc.hasCompletedTutorial = true;
-    this._markDirty();
-    return { ok: true };
-  }
-
-  /** ATLA: bayrak true. */
-  skipTutorial(acc) {
     if (acc.hasCompletedTutorial === true) return { ok: false, reason: 'already_done' };
     acc.hasCompletedTutorial = true;
     this._markDirty();
@@ -427,6 +429,7 @@ export class AccountStore {
       nameChanges: 0,          // yapılan değişiklik sayısı (ilki ücretsiz, sonrakiler STORE_CONFIG.nameChange.price Jeton)
       link: null,              // Google/Apple bağlantısı: { provider, hash (kimlik özeti), label, at } (ham kimlik SAKLANMAZ)
       extraSecretHashes: [],   // bağlı hesaba başka cihazdan girişte üretilen ek cihaz anahtarlarının özetleri
+      recovery: null,          // Kurtarma Kodu (Revizyon 48): { hash, at } (kodun KENDİSİ saklanmaz, yalnızca özeti)
       processedTx: [],
       matches: 0,
       wins: 0,
@@ -575,6 +578,7 @@ export class AccountStore {
       return { ok: true, mode: 'switched', account: owner, secret };
     }
     const moved = this._mergeInto(owner, cur);
+    this._dropRecovery(cur);
     this.accounts.delete(cur.id); // misafir kaydı tek hesapta birleşti
     this.flush();                 // iki kayıt -> bir kayıt: gecikmesiz yaz
     return { ok: true, mode: 'merged', account: owner, secret, moved };
@@ -591,11 +595,14 @@ export class AccountStore {
     this.accounts.delete(id);
     const linkHash = acc.link && acc.link.hash;
     if (linkHash && this.linkIndex.get(linkHash) === id) this.linkIndex.delete(linkHash);
+    const recHash = acc.recovery && acc.recovery.hash;
+    this._dropRecovery(acc);
     this._loadedCount = Math.max(0, this._loadedCount - 1); // son hesabı silmek "boş liste" korumasına takılmasın
     this._dirty = true;
     if (this.persist && !this.flush()) {
       this.accounts.set(id, acc); // geri al: disk ile bellek tutarlı kalsın
       if (linkHash) this.linkIndex.set(linkHash, id);
+      if (recHash) this.recoveryIndex.set(recHash, id);
       this._loadedCount += 1;
       return { ok: false, reason: 'persist_failed' };
     }
@@ -603,6 +610,98 @@ export class AccountStore {
     this._dirty = true;
     const backupClean = this.persist ? this.flush() : true;
     return { ok: true, backupClean };
+  }
+
+  // ----- Misafir Kurtarma Kodu (Revizyon 48) -----
+  /** Kod özeti (tuzlu önek: kimlik / cihaz anahtarı özetleriyle karışmaz). */
+  static recoveryKey(code) { return sha256(`recovery:${code}`); }
+
+  /** Kullanıcı girdisini temizler: boşluk / tire atılır, büyük harf. Geçersizse null. */
+  static normalizeRecovery(input) {
+    if (typeof input !== 'string' || input.length > 40) return null;
+    const c = input.replace(/[\s\-_.]/g, '').toUpperCase();
+    if (c.length !== RECOVERY_LENGTH) return null;
+    for (const ch of c) if (!RECOVERY_ALPHABET.includes(ch)) return null;
+    return c;
+  }
+
+  /** Ekranda gösterilen biçim: ABCDE-FGHJK */
+  static formatRecovery(code) { return `${code.slice(0, 5)}-${code.slice(5)}`; }
+
+  _dropRecovery(acc) {
+    const h = acc && acc.recovery && acc.recovery.hash;
+    if (h && this.recoveryIndex.get(h) === acc.id) this.recoveryIndex.delete(h);
+  }
+
+  /**
+   * Hesaba yeni bir Kurtarma Kodu üretir (eskisi GEÇERSİZ olur). Kod yalnızca bu çağrıda döner; sunucuda özeti kalır.
+   * Rastgelelik: crypto.randomBytes + reddetme örneklemesi (modulo yanlılığı yok). Diske hemen yazılır.
+   * @returns {{ok:boolean, code?:string, reason?:string}}
+   */
+  createRecoveryCode(acc) {
+    if (!acc || !this.accounts.has(acc.id)) return { ok: false, reason: 'no_account' };
+    // 256 % 32 === 0: bir baytın alt 5 biti tam olarak eşit olasılıklı 32 karakter verir (modulo yanlılığı YOK).
+    let code = '';
+    for (const byte of randomBytes(RECOVERY_LENGTH)) code += RECOVERY_ALPHABET[byte & 31];
+    const hash = AccountStore.recoveryKey(code);
+    if (this.recoveryIndex.has(hash)) return this.createRecoveryCode(acc); // çarpışma (pratikte yok): yeniden dene
+    const prev = acc.recovery;
+    this._dropRecovery(acc);
+    acc.recovery = { hash, at: Date.now() };
+    this.recoveryIndex.set(hash, acc.id);
+    this._dirty = true;
+    if (this.persist && !this.flush()) {
+      // diske yazılamadı: eski durum geri gelir (kullanıcıya gösterilen kod geçersiz kalmasın)
+      this.recoveryIndex.delete(hash);
+      acc.recovery = prev || null;
+      if (prev) this.recoveryIndex.set(prev.hash, acc.id);
+      return { ok: false, reason: 'persist_failed' };
+    }
+    return { ok: true, code: AccountStore.formatRecovery(code) };
+  }
+
+  /** Bu koda ait hesap (yoksa / biçim geçersizse null). Zamanlama: tek Map araması, özet sabit uzunlukta. */
+  ownerOfRecovery(input) {
+    const c = AccountStore.normalizeRecovery(input);
+    if (!c) return null;
+    return this.get(this.recoveryIndex.get(AccountStore.recoveryKey(c)));
+  }
+
+  /** Hesapta henüz hiçbir ilerleme / satın alım yok mu? (yalnızca böyle bir misafir kurtarmada silinebilir) */
+  isPristine(acc) {
+    if (!acc) return true;
+    const num = (v) => (Number.isFinite(v) ? v : 0);
+    return num(acc.matches) === 0 && num(acc.xp) === 0 && num(acc.tokens) === 0 &&
+      !acc.link && !acc.recovery && !acc.adsRemoved && !acc.firstPurchaseDone &&
+      (!acc.ownedFlags || acc.ownedFlags.length === 0) &&
+      (!acc.ownedCosmetics || acc.ownedCosmetics.length === 0) &&
+      (!acc.ownedEmotes || acc.ownedEmotes.length === 0) &&
+      (!Array.isArray(acc.processedTx) || acc.processedTx.length === 0);
+  }
+
+  /**
+   * Kurtarma Koduyla hesaba girer: o hesaba YENİ cihaz anahtarı üretilir (eski cihazların oturumu bozulmaz).
+   * Oturumdaki hesap (cur) varsa: aynı hesapsa değişmez; boş (ilerlemesiz) bir misafirse silinir;
+   * ilerlemesi olan bir misafirse 'has_progress' (veri sessizce kaybolmasın; önce çıkış yapılmalı).
+   * Kodlar sağlayıcıdan BAĞIMSIZDIR: Google / Apple kapalıyken (üretim) de çalışır.
+   * @returns {{ok:boolean, reason?:string, account?:object, secret?:string}}
+   */
+  recoverAccount(cur, input) {
+    const owner = this.ownerOfRecovery(input);
+    if (!owner) return { ok: false, reason: 'bad_code' };
+    if (cur && cur.id !== owner.id) {
+      if (!this.isPristine(cur)) return { ok: false, reason: 'has_progress' };
+    }
+    const secret = this._addDeviceSecret(owner);
+    if (cur && cur.id !== owner.id) {
+      this.accounts.delete(cur.id); // boş misafir kaydı
+      this._loadedCount = Math.max(0, this._loadedCount - 1);
+      this._dirty = true;
+      this.flush();
+    } else {
+      this._markDirty();
+    }
+    return { ok: true, account: owner, secret };
   }
 
   /** İstemciye gösterilecek cüzdan (secret/özet YOK). */
@@ -630,6 +729,7 @@ export class AccountStore {
       name: typeof acc.name === 'string' ? acc.name : null,
       nameChanges: Number.isInteger(acc.nameChanges) ? acc.nameChanges : 0,
       nameChangeCost: this.nameChangeCost(acc),
+      recoverySet: !!(acc.recovery && acc.recovery.hash), // Kurtarma Kodu üretilmiş mi (kodun kendisi / özeti GİTMEZ)
       link: acc.link ? { provider: acc.link.provider, label: acc.link.label || null } : null, // Google/Apple bağlı mı (kimlik özeti GİTMEZ)
       linkEnabled: this.linkEnabled === true,
       serverProduction: this.production === true, // istemci: üretim sunucusunda sahte (test) ödeme / giriş / reklam pencereleri HİÇ açılmaz

@@ -76,11 +76,15 @@ class Row {
 // ---------------------------------------------------------------------
 export class SegmentedRow extends Row {
   /**
-   * @param {{label:string, desc?:string|(()=>string), options:Array<[any,string]>, get:()=>any, set:(v:any)=>void, audio?:object}} o
+   * @param {{label:string, desc?:string|(()=>string), options:Array<[any,string]>, get:()=>any, set:(v:any)=>void, audio?:object,
+   *          forced?:()=>any}} o
+   *   forced (Revizyon 52, GÜÇ MODU kilidi): undefined / null dışında bir değer dönerse satır o değere KİLİTLENİR: o seçenek vurgulanır,
+   *   düğmeler pasif (soluk) olur ve dokunuş ayarı değiştirmez. Kullanıcının kendi seçimi (get) dokunulmadan saklı kalır.
    */
   constructor(scene, o) {
     super(scene, o);
     this.kind = 'segmented';
+    this.forcedSrc = o.forced || null;
     this.getV = o.get;
     this.setV = o.set;
     this.options = o.options;
@@ -95,7 +99,14 @@ export class SegmentedRow extends Row {
 
   _text() { return typeof this.descSrc === 'function' ? this.descSrc() : this.descSrc; }
 
+  /** Kilit değeri (yoksa undefined). */
+  forced() {
+    const f = this.forcedSrc ? this.forcedSrc() : null;
+    return f === null || f === undefined ? undefined : f;
+  }
+
   _pick(v) {
+    if (this.forced() !== undefined) return; // GÜÇ MODU kilidi: dokunuş yok sayılır
     this.setV(v);
     this.refresh();
   }
@@ -127,8 +138,12 @@ export class SegmentedRow extends Row {
   }
 
   refresh() {
-    const cur = this.getV();
-    this.options.forEach(([value], i) => this.btns[i].setFill(value === cur ? COLORS.btnActive : COLORS.btn));
+    const f = this.forced();
+    const cur = f !== undefined ? f : this.getV();
+    this.options.forEach(([value], i) => {
+      this.btns[i].setFill(value === cur ? COLORS.btnActive : COLORS.btn);
+      this.btns[i].setEnabled(f === undefined);
+    });
     this.desc.setText(this._text());
   }
 

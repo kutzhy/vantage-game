@@ -61,7 +61,23 @@ export const AUTH_REASON_TEXT = Object.freeze({
   no_account: 'Hesap bulunamadı.',
   persist_failed: 'Sunucu veriyi kaydedemedi. Tekrar deneyin.',
   invalid_payload: 'Geçersiz istek.',
+  bad_code: 'Kurtarma Kodu geçersiz. Kodu kontrol edip tekrar deneyin.',
+  bad_format: 'Kod 10 karakterdir (harf ve rakam). Örnek: ABCDE-FGHJK',
+  has_progress: 'Bu cihazdaki hesabın ilerlemesi var. Önce Ayarlar > Hesap > Çıkış Yap.',
 });
+
+/** Kurtarma Kodu: 10 hane, karışmayan 32 karakter (0/O ve 1/I yok). Sunucudaki RECOVERY_ALPHABET ile aynı olmalı. */
+export const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const RECOVERY_LENGTH = 10;
+
+/** Kullanıcı girdisini temizler (boşluk / tire atılır, büyük harf). Biçim geçersizse null. */
+export function normalizeRecoveryInput(input) {
+  if (typeof input !== 'string' || input.length > 40) return null;
+  const c = input.replace(/[\s\-_.]/g, '').toUpperCase();
+  if (c.length !== RECOVERY_LENGTH) return null;
+  for (const ch of c) if (!RECOVERY_ALPHABET.includes(ch)) return null;
+  return `${c.slice(0, 5)}-${c.slice(5)}`;
+}
 
 export function authReasonText(reason) {
   return AUTH_REASON_TEXT[reason] || AUTH_REASON_TEXT.error;
@@ -137,8 +153,55 @@ export class AuthService extends Emitter {
   }
 
   /**
+   * Kurtarma Kodu üretir (Ayarlar > Hesap). Eski kod geçersiz olur; yeni kod YALNIZCA bu yanıtta gelir (sunucu özetini saklar).
+   * @returns {Promise<{ok:boolean, code?:string, reason?:string}>}
+   */
+  async createRecoveryCode() {
+    if (this._busy) return { ok: false, reason: 'busy' };
+    this._busy = true;
+    try {
+      const net = this.network;
+      if (!net || !net.account) return { ok: false, reason: 'no_account' };
+      const res = await net.request(NET_EVENTS.ACCOUNT_RECOVERY_CREATE, {});
+      if (!res || !res.ok || typeof res.code !== 'string') return { ok: false, reason: (res && res.reason) || 'error' };
+      if (res.wallet) this.world._applyWallet(res.wallet);
+      return { ok: true, code: res.code };
+    } catch (err) {
+      console.error('[Auth] Kurtarma kodu üretme hatası:', err);
+      return { ok: false, reason: 'error' };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /**
+   * Kurtarma Koduyla giriş ("Misafir Oyna" ekranı). Sağlayıcı (Google / Apple) GEREKMEZ; üretimde de çalışır.
+   * Başarıda sunucunun verdiği yeni cihaz anahtarı kaydedilir ve cüzdan uygulanır.
+   * @returns {Promise<{ok:boolean, reason?:string}>}
+   */
+  async recoverWithCode(input) {
+    const code = normalizeRecoveryInput(input);
+    if (!code) return { ok: false, reason: 'bad_format' };
+    if (this._busy) return { ok: false, reason: 'busy' };
+    this._busy = true;
+    try {
+      const res = await this.network.request(NET_EVENTS.ACCOUNT_RECOVER, { code });
+      if (!res || !res.ok) return { ok: false, reason: (res && res.reason) || 'error' };
+      if (res.secret && res.accountId) this.network.setAccount({ accountId: res.accountId, secret: res.secret });
+      if (res.wallet) this.world._applyWallet(res.wallet);
+      this.emit('recovered');
+      return { ok: true };
+    } catch (err) {
+      console.error('[Auth] Kurtarma kodu giriş hatası:', err);
+      return { ok: false, reason: 'error' };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /**
    * Çıkış Yap: sunucudaki bağı çözer, bu cihazdaki kimliği ve yerel profili siler. Hesap SİLİNMEZ (bağlı hesaba tekrar
-   * bağlanınca her şey geri gelir). Misafir hesabın kimliği yalnızca bu cihazdaydı: çıkış yaparsa ona bir daha ULAŞILAMAZ.
+   * bağlanınca her şey geri gelir). Misafir hesabın kimliği yalnızca bu cihazdaydı: çıkış yaparsa, Kurtarma Kodu üretmediyse ona bir daha ULAŞILAMAZ.
    */
   async signOut() {
     if (this._busy) return { ok: false, reason: 'busy' };

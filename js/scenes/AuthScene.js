@@ -35,6 +35,7 @@ import { PAL_CSS } from '../ui/Plates.js';
 import { drawLogo, makeIcon } from '../ui/Icons.js';
 import { drawCamo } from '../ui/AuthArt.js';
 import { TitleWorld } from '../ui/TitleWorld.js';
+import { WarRoomLayer } from '../ui/WarRoomLayer.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
@@ -69,6 +70,7 @@ export class AuthScene extends Phaser.Scene {
     }
     this.skipped = false;
     this.titleWorld = null;
+    this.warRoom = null;
 
     this.cameras.main.setBackgroundColor(COLORS.bg);
     fadeIn(this);
@@ -100,6 +102,8 @@ export class AuthScene extends Phaser.Scene {
     if (this.toasts) this.toasts.destroy();
     if (this.titleWorld) this.titleWorld.destroy();
     this.titleWorld = null;
+    if (this.warRoom) this.warRoom.destroy();
+    this.warRoom = null;
   }
 
   // -------------------------------------------------------------------
@@ -133,6 +137,10 @@ export class AuthScene extends Phaser.Scene {
       fill: COLORS.btn, size: 13, audio: a,
     });
     this.howBtn = button(this, 'NASIL OYNANIR', 146, 44, () => this._openHowto(), {
+      fill: COLORS.btn, size: 13, audio: a,
+    });
+    // Revizyon 48: başka cihazdaki misafir hesaba Kurtarma Koduyla dönüş (Google / Apple gelene kadar geçici)
+    this.recBtn = button(this, 'KURTARMA KODU İLE GİR', 300, 40, () => this._recover(), {
       fill: COLORS.btn, size: 13, audio: a,
     });
     this.howBadgeGfx = this.add.graphics().setDepth(16);
@@ -171,6 +179,12 @@ export class AuthScene extends Phaser.Scene {
         if (this.titleWorld) { try { this.titleWorld.destroy(); } catch (_) { /* yok say */ } }
         this.titleWorld = null;
       }
+    }
+    // Revizyon 49: savaş odası derinliği (radar + ızgara + parallax); canlı harita yoksa dünya silüeti de çizilir
+    try {
+      this.warRoom = new WarRoomLayer(this, { depth: 1.5, silhouette: !this.mapMode });
+    } catch (_) {
+      this.warRoom = null; // süs: hata oyunu engellemez
     }
   }
 
@@ -233,6 +247,7 @@ export class AuthScene extends Phaser.Scene {
     this.camoGfx.clear();
     if (!this.mapMode) drawCamo(this.camoGfx, W, H);
     if (this.titleWorld) this.titleWorld.resize(W, H);
+    if (this.warRoom) this.warRoom.resize(W, H);
 
     const compact = H < 400;
     const m = compact ? 16 : 30;
@@ -249,7 +264,8 @@ export class AuthScene extends Phaser.Scene {
     const hRow = compact ? 40 : 44;
     const gap = compact ? 8 : 10;
     const noteH = compact ? 30 : 34;
-    const total = hPlay + gap + hRow + gap + noteH;
+    const recH = compact ? 34 : 38;
+    const total = hPlay + gap + hRow + gap + recH + gap + noteH;
     let y = Math.round(cy - total / 2) + (compact ? 6 : 10);
     const playY = y;
     this.guestBtn.resize(RW, hPlay);
@@ -262,6 +278,9 @@ export class AuthScene extends Phaser.Scene {
     this.howBtn.setPos(rx + half + 8, y);
     const rowY = y;
     y += hRow + gap;
+    this.recBtn.resize(RW, recH);
+    this.recBtn.setPos(rx, y);
+    y += recH + gap;
     this.warnText.setFontSize(compact ? 11 : 12);
     this.warnText.setWordWrapWidth(RW);
     this.warnText.setPosition(rx + RW / 2, y);
@@ -441,6 +460,36 @@ export class AuthScene extends Phaser.Scene {
     this.network.connect();
     this.network.startGuest();
     shutterTo(this, 'MenuScene');
+  }
+
+  /** KURTARMA KODU İLE GİR: kodu sorar (cihazın yerel giriş kutusu), sunucu doğrular, hesap bu cihaza bağlanır. */
+  _recover() {
+    if (this._busy || (this.modal && this.modal.isOpen) || !this.auth) return;
+    if (typeof window === 'undefined' || typeof window.prompt !== 'function') {
+      this.toasts.show('Bu cihazda kod girişi desteklenmiyor.', 'warn');
+      return;
+    }
+    const input = window.prompt('Kurtarma Kodunu gir (örn: ABCDE-FGHJK):', '');
+    if (input === null) return;
+    this._submitRecovery(input);
+  }
+
+  async _submitRecovery(input) {
+    if (this._busy) return;
+    this._busy = true;
+    try {
+      this.network.connect();
+      const res = await this.auth.recoverWithCode(input);
+      if (res.ok) {
+        if (this.audio) this.audio.play('coin');
+        this.toasts.show('Hesabına giriş yapıldı.', 'good');
+        shutterTo(this, 'MenuScene');
+      } else {
+        this.toasts.show(authReasonText(res.reason), 'warn');
+      }
+    } finally {
+      this._busy = false;
+    }
   }
 
   async _link() {

@@ -108,7 +108,7 @@ export class ModalHost {
     const { pw, ph } = this._fitHeight(o.body, 460);
     const { add, px, py } = this._frame(pw, ph, o.title, o.danger ? PAL.danger : PAL.info);
     const availH = ph - HEAD_H - FOOT_H;
-    this._body(add, o.body, px, py, pw, availH);
+    const bodyInfo = this._body(add, o.body, px, py, pw, availH);
     const bw = Math.floor((pw - PAD * 2 - 8) / 2);
     const by = py + ph - FOOT_H + 6;
     const no = add(button(this.scene, o.noLabel || 'VAZGEÇ', bw, BTN_H, () => {
@@ -123,6 +123,7 @@ export class ModalHost {
     yes.setPos(px + PAD + bw + 8, by);
     this.state.buttons = [no, yes];
     this.state.kind = 'confirm';
+    this.state.bodyText = bodyInfo.body; // Revizyon 47: eğitim bitiş kartı geri sayımı gövde yazısını günceller
     this.state.yes = yes;
     this.state.no = no;
     return this.state;

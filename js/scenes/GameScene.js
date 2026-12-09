@@ -47,6 +47,7 @@ import { MapRenderer } from '../ui/MapRenderer.js';
 import { THEME, THEME_CSS, TERRAIN_COLORS, FONT_FAMILY } from '../ui/Theme.js';
 import { drawIcon, makeIcon, setIcon, BUILDING_ICON } from '../ui/Icons.js';
 import { ensureBuildingArt, drawTruck } from '../ui/BuildingArt.js';
+import { BuildingFx } from '../ui/BuildingFx.js';
 import { ensureShipArt, shipScale, SHIP_TEX_W, SHIP_TEX_H } from '../ui/ShipArt.js';
 import { getEmote, emoteLook } from '../data/emotes.js';
 import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
@@ -56,6 +57,7 @@ import { ContextHints } from '../ui/Hints.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
 const SCAFFOLD_ALPHA_MIN = 0.34;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const ART_TINT = 0xd2d2d2;                 // Revizyon 50: bina görsellerine hafif karartma (çarpan; parlak / neon görünüm yok)
 const SCAFFOLD_ALPHA_MAX = 0.85;
 // Gemi gövdesi sanal kutuda (72x44) çizilir, ölçekle küçültülür (kozmetik süsleri bu kutuya göre tasarlıdır)
 const SHIP_BOX_W = 72;
@@ -319,6 +321,8 @@ export class GameScene extends Phaser.Scene {
     this.roadGfx = this._addWorld(this.add.graphics(), 1.6); // Revizyon 43: Fabrika - Şehir yolları (yalnızca değişince yeniden çizilir)
     this._roadsDirty = true;
     this.buildGfx = this._addWorld(this.add.graphics(), 2);
+    // Revizyon 49: bina canlılık katmanı (fabrika dumanı, liman suyu, şehir pencere ışıkları): pişirilmiş dokuların ÜSTÜNDE tek ucuz Graphics
+    this.buildFx = new BuildingFx(this._addWorld(this.add.graphics(), 2.1));
     this.consGfx = this._addWorld(this.add.graphics(), 2.2); // inşa ilerleme çubukları (her karede değil, 150 ms'de bir)
     this._consAcc = 0;
     this._consDrawn = false;
@@ -430,6 +434,7 @@ export class GameScene extends Phaser.Scene {
     const rgb = this.world.ownerRGB;
     g.clear();
     const stacks = [];
+    const fxList = [];
     let artUsed = 0;
     this._scaffoldArt.clear();
 
@@ -458,6 +463,7 @@ export class GameScene extends Phaser.Scene {
         const artKey = ensureBuildingArt(this, id, size, accent); // doku yalnızca ilk görünüşte üretilir (önbellek)
         this._drawBuildingShape(g, id, px, py, size, 1, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, !!artKey);
         if (artKey) this._showArt(artUsed++, artKey, px, py, size);
+        if (artKey && (id === 'FACTORY' || id === 'PORT' || id === 'CITY')) fxList.push({ id, px, py, size, seed: i });
       }
       if (map.stack[i] > 1) stacks.push({ px, py, size, id, count: map.stack[i] });
     }
@@ -466,6 +472,7 @@ export class GameScene extends Phaser.Scene {
       this._artPool[k].setVisible(false);
     }
     this._badgeList = stacks;
+    if (this.buildFx) this.buildFx.setList(fxList);
     this._layoutBadges();
     this._buildingsDirty = false;
   }
@@ -593,6 +600,7 @@ export class GameScene extends Phaser.Scene {
     let img = this._artPool[k];
     if (!img) {
       img = this._addWorld(this.add.image(0, 0, key).setOrigin(0, 0), 2.05); // plakanın (2) üstünde, inşa çubuğunun (2.2) altında
+      img.setTint(ART_TINT); // Revizyon 50: bina dokuları hafif karartılır (mat, tozlu; parlak görünmez)
       this._artPool[k] = img;
     }
     if (img._key !== key) { img.setTexture(key); img._key = key; }
@@ -1410,6 +1418,7 @@ export class GameScene extends Phaser.Scene {
     this._shownLod = eff;
     const showBuildings = eff >= 1;
     if (this.buildGfx) this.buildGfx.setVisible(showBuildings);
+    if (this.buildFx) this.buildFx.setVisible(showBuildings);
     if (this.roadGfx) this.roadGfx.setVisible(showBuildings);
     if (this.laneGfx) this.laneGfx.setVisible(showBuildings);
     for (const img of this._artPool) img.setVisible(showBuildings && img._used === true);
@@ -1987,6 +1996,11 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Android GERİ tuşu: HUD katman / AYRIL onayı mantığı (bkz. HUD.handleBack). true = işlendi. */
+  onBackButton() {
+    return !!(this.hud && this.hud.handleBack());
+  }
+
   /** Maç sonu ekranından: oturumu kapat, ana menüye dön. */
   returnToMenu() {
     this.cancelBombTargeting();
@@ -2446,6 +2460,7 @@ export class GameScene extends Phaser.Scene {
     if (this._ruinsDirty && this._shownLod >= 1) this._drawRuins();
     if (this._homePulse || (this.homeGfx && this._homeDrawn)) { this._drawHomePulse(delta); this._homeDrawn = !!this._homePulse; }
     if (this.mapRenderer) this.mapRenderer.update(time);
+    if (this.buildFx && this._shownLod >= 1) this.buildFx.update(time, this._viewRect()); // aralık dolmadıkça hiçbir şey yapmaz
     if (this.settings) this.settings.frame(time, delta);
     this._animatePlates(time);
     this._tickWarships();

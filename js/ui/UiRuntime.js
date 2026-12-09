@@ -15,7 +15,8 @@ export const runtime = {
   textScale: 1,
   hudScale: 1,
   reduceMotion: false,
-  batterySaver: false,
+  powerMode: 'balanced', // Revizyon 52: 'performance' | 'balanced' | 'saver'
+  batterySaver: false,   // = powerMode === 'saver' (eski okuyucular)
   dataSaver: false,
   colorblind: 'off',
   fps: 60,
@@ -33,6 +34,7 @@ export function applyRuntime(eff, settings) {
   runtime.textScale = eff.textScale;
   runtime.hudScale = eff.hudScale;
   runtime.reduceMotion = eff.reduceMotion;
+  runtime.powerMode = eff.powerMode || (eff.batterySaver ? 'saver' : 'balanced');
   runtime.batterySaver = eff.batterySaver;
   runtime.dataSaver = eff.dataSaver;
   runtime.fps = eff.fps;
@@ -53,6 +55,7 @@ export function resetRuntime() {
   runtime.textScale = 1;
   runtime.hudScale = 1;
   runtime.reduceMotion = false;
+  runtime.powerMode = 'balanced';
   runtime.batterySaver = false;
   runtime.dataSaver = false;
   runtime.colorblind = 'off';

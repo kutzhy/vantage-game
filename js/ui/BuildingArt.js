@@ -179,7 +179,7 @@ export class Pen {
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const lit = hash2(seed + c * 7, r * 13 + seed) < litRatio;
-        this.rect(x + c * cw + (cw - ww) / 2, y + r * ch + (ch - wh) / 2, ww, wh, lit ? ART.window : ART.windowDim, lit ? 0.95 : 0.9);
+        this.rect(x + c * cw + (cw - ww) / 2, y + r * ch + (ch - wh) / 2, ww, wh, lit ? ART.window : ART.windowDim, lit ? 0.7 : 0.9); // Revizyon 51: yanan pencere 0.7 (R50'de 0.62 fazla sönüktü)
       }
     }
   }
@@ -200,7 +200,7 @@ export class Pen {
           x + dx * t1, y - dy * t1 - h * (1 - v0),
           x + dx * t1, y - dy * t1 - h * (1 - v1),
           x + dx * t0, y - dy * t0 - h * (1 - v1),
-        ], lit ? 0xe8b862 : ART.windowDim, 0.9);
+        ], lit ? 0xe8b862 : ART.windowDim, lit ? 0.7 : 0.9);
       }
     }
   }
@@ -401,6 +401,17 @@ function drawPort(P) {
   P.fenceH(5, 52, 49, 11);
 }
 
+/** Şehir blokları (0..100 tuval): bina çizimi ve BuildingFx (pencere ışığı animasyonu) AYNI geometriyi kullanır. */
+export const CITY_BLOCKS = Object.freeze([
+  // x, y(taban), w, h, d, pal, çatı rengi, sütun, satır, tohum
+  { x: 44, y: 54, w: 24, h: 22, d: 9, pal: ART.khaki, top: ART.roof.top, c: 4, r: 3, s: 5 },
+  { x: 72, y: 56, w: 18, h: 16, d: 8, pal: ART.olive, top: ART.oliveDk.top, c: 3, r: 2, s: 9 },
+  { x: 8, y: 52, w: 22, h: 34, d: 10, pal: ART.steel, top: ART.steelDk.top, c: 4, r: 7, s: 2 },
+  { x: 44, y: 92, w: 24, h: 18, d: 8, pal: ART.concrete, top: ART.roof.top, c: 4, r: 3, s: 14 },
+  { x: 8, y: 92, w: 26, h: 12, d: 7, pal: ART.olive, top: ART.oliveDk.top, c: 5, r: 2, s: 21 },
+  { x: 68, y: 92, w: 18, h: 24, d: 9, pal: ART.khaki, top: ART.roof.top, c: 3, r: 4, s: 17 },
+]);
+
 // ---------------------------------------------------------------------
 // ŞEHİR (3x3): farklı yükseklikte bitişik bloklar, yanan pencereler, çatıda bayrak direği / radar
 // ---------------------------------------------------------------------
@@ -411,15 +422,7 @@ function drawCity(P, accent) {
   P.line(4, 57, 96, 57, 0.8, 0xe3d9a0, 0.4);
   P.rect(35, 4, 4, 92, 0x20241e, 0.55);
 
-  const blocks = [
-    // x, y(taban), w, h, d, pal, çatı rengi, sütun, satır, tohum
-    { x: 44, y: 54, w: 24, h: 22, d: 9, pal: ART.khaki, top: ART.roof.top, c: 4, r: 3, s: 5 },
-    { x: 72, y: 56, w: 18, h: 16, d: 8, pal: ART.olive, top: ART.oliveDk.top, c: 3, r: 2, s: 9 },
-    { x: 8, y: 52, w: 22, h: 34, d: 10, pal: ART.steel, top: ART.steelDk.top, c: 4, r: 7, s: 2 },
-    { x: 44, y: 92, w: 24, h: 18, d: 8, pal: ART.concrete, top: ART.roof.top, c: 4, r: 3, s: 14 },
-    { x: 8, y: 92, w: 26, h: 12, d: 7, pal: ART.olive, top: ART.oliveDk.top, c: 5, r: 2, s: 21 },
-    { x: 68, y: 92, w: 18, h: 24, d: 9, pal: ART.khaki, top: ART.roof.top, c: 3, r: 4, s: 17 },
-  ];
+  const blocks = CITY_BLOCKS;
   for (const b of blocks) P.shadowBox(b.x, b.y, b.w, b.h, b.d, 0.5, 0.32);
   const sorted = blocks.slice().sort((a, b) => a.y - b.y);
   for (const b of sorted) {

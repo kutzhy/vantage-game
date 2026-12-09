@@ -147,6 +147,7 @@ export const FONT_DISPLAY_SAFE = FONT_FAMILY; // yedek: başlıklar da Rajdhani
 /** Başlık yazı tipi. CANLI BAĞLANTI: applyDisplayFont() değiştirebilir; metin oluşturulurken okunmalıdır. */
 export let FONT_DISPLAY = FONT_DISPLAY_STENCIL;
 export const FONT_SCALE = 1.16;
+export const MIN_TEXT_PX = 11;   // Revizyon 51: en küçük gövde yazısı (piksel, FONT_SCALE sonrası)
 export const DISPLAY_SCALE = 1.0; // Black Ops One geniştir: ek büyütme yok
 
 let displayFallback = false;
@@ -170,7 +171,8 @@ export function displayWeight() {
 
 /** Tasarım punto -> ekran punto (telefon okunabilirliği). */
 export function fs(size) {
-  return Math.round(size * FONT_SCALE * runtime.textScale + 0.4);
+  // Revizyon 51: ekrandaki GERÇEK punto asla MIN_TEXT_PX'in altına inmez (tasarım 8 = 10 px idi; telefonda soluk renkle okunmuyordu)
+  return Math.max(MIN_TEXT_PX, Math.round(size * FONT_SCALE * runtime.textScale + 0.4));
 }
 
 /** Başlık puntosu. Stencil geniştir (ek büyütme yok); yedek Rajdhani gövde ölçeğini kullanır. */

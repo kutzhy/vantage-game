@@ -7,19 +7,23 @@
 //   normalizeSettings(raw): bozuk / eksik / yabancı alanları temizler, her zaman geçerli bir ayar nesnesi döndürür
 //   QUALITY_PROFILES      : Düşük / Orta / Yüksek kalite tablosu (oyundaki TÜM görsel kollar buradan okunur)
 //   detectQuality(env)    : "Otomatik" için cihaz sınıfı (bellek / çekirdek / piksel yoğunluğu)
-//   resolveEffective(s, env, gov) : kullanıcı ayarı + pil tasarrufu + ısı koruması => uygulanan değerler
+//   resolveEffective(s, env, gov) : kullanıcı ayarı + GÜÇ MODU + ısı koruması => uygulanan değerler
+//   POWER_MODES / powerLocks      : Revizyon 52 "tek tuşla ayar yönetimi": YÜKSEK PERFORMANS / DENGELİ / PİL TASARRUFU
 //   FrameLimiter          : FPS sınırı (kare atlama); Phaser'a bağımlı değil
 //   HeatGovernor          : ısı koruması (kare süresi izler, uzun oyunda kaliteyi bir kademe düşürür)
 // =====================================================================
 
 export const QUALITY_LEVELS = Object.freeze(['low', 'medium', 'high']);
 export const QUALITY_CHOICES = Object.freeze(['auto', 'low', 'medium', 'high']);
+/** Revizyon 52: GÜÇ MODU (eski "Pil tasarrufu" aç/kapa yerine). Kullanıcının kalite / FPS seçimi SAKLI kalır, mod yalnızca üstüne biner. */
+export const POWER_MODES = Object.freeze(['performance', 'balanced', 'saver']);
 
 /** Ayarın değeri bu listeden biri olmalıdır; değilse varsayılan kullanılır. */
 export const SETTING_OPTIONS = Object.freeze({
   quality: Object.freeze([
     ['auto', 'OTOMATİK'], ['low', 'DÜŞÜK'], ['medium', 'ORTA'], ['high', 'YÜKSEK'],
   ]),
+  powerMode: Object.freeze([['performance', 'YÜKSEK PERFORMANS'], ['balanced', 'DENGELİ'], ['saver', 'PİL TASARRUFU']]),
   fpsLimit: Object.freeze([[30, '30'], [45, '45'], [60, '60'], [90, '90'], [120, '120']]),
   resolution: Object.freeze([['auto', 'OTOMATİK'], ['low', 'DÜŞÜK'], ['normal', 'NORMAL'], ['high', 'YÜKSEK']]),
   textSize: Object.freeze([['small', 'KÜÇÜK'], ['normal', 'NORMAL'], ['large', 'BÜYÜK'], ['xlarge', 'ÇOK BÜYÜK']]),
@@ -37,7 +41,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   resolution: 'auto',
   // PERFORMANS
   fpsLimit: 60,
-  batterySaver: false,
+  powerMode: 'balanced',
+  batterySaver: false, // TÜRETİLMİŞ: powerMode === 'saver' (eski kayıtlar / okuyucular için; yazılmaz, normalizeSettings her zaman yeniden hesaplar)
   heatProtection: true,
   dataSaver: false,
   keepAwake: true,
@@ -55,7 +60,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   reduceMotion: false,
 });
 
-const BOOL_KEYS = Object.freeze(['batterySaver', 'heatProtection', 'dataSaver', 'keepAwake', 'confirmBigAttack', 'reduceMotion']);
+const BOOL_KEYS = Object.freeze(['heatProtection', 'dataSaver', 'keepAwake', 'confirmBigAttack', 'reduceMotion']);
 const CHOICE_KEYS = Object.freeze(Object.keys(SETTING_OPTIONS));
 
 /** Bozuk girdiyi geçerli bir ayar nesnesine çevirir (bilinmeyen alan atılır). */
@@ -67,11 +72,15 @@ export function normalizeSettings(raw) {
     const allowed = SETTING_OPTIONS[k].map((o) => o[0]);
     if (allowed.includes(src[k])) out[k] = src[k];
   }
+  // Revizyon 52: eski kayıtlarda yalnızca batterySaver:true vardı -> PİL TASARRUFU modu. powerMode geçerliyse o kazanır.
+  if (!POWER_MODES.includes(src.powerMode) && src.batterySaver === true) out.powerMode = 'saver';
+  out.batterySaver = out.powerMode === 'saver';
   return out;
 }
 
 /** Tek bir ayarın izinli olup olmadığı (arayüz ve servis kullanır). */
 export function isValidSetting(key, value) {
+  if (key === 'batterySaver') return typeof value === 'boolean'; // eski anahtar: GameSettings.set powerMode'a çevirir
   if (BOOL_KEYS.includes(key)) return typeof value === 'boolean';
   if (CHOICE_KEYS.includes(key)) return SETTING_OPTIONS[key].some((o) => o[0] === value);
   return false;
@@ -102,6 +111,8 @@ export const QUALITY_PROFILES = Object.freeze({
     previewFx: 0.4,         // Mağaza / Envanter efekt önizleme yoğunluğu
     backdropAnim: false,    // menü arka planı animasyonu
     softShadows: false,     // panel / plaka gölgeleri
+    buildingFxCap: 0,       // bina canlılık katmanı (BuildingFx): aynı anda animasyonlu bina sayısı; 0 = KAPALI
+    buildingFxMs: 1000,     // ... yenileme aralığı (ms)
   }),
   medium: Object.freeze({
     id: 'medium',
@@ -119,6 +130,8 @@ export const QUALITY_PROFILES = Object.freeze({
     previewFx: 0.7,
     backdropAnim: false,
     softShadows: true,
+    buildingFxCap: 10,
+    buildingFxMs: 220,
   }),
   high: Object.freeze({
     id: 'high',
@@ -136,6 +149,8 @@ export const QUALITY_PROFILES = Object.freeze({
     previewFx: 1,
     backdropAnim: true,
     softShadows: true,
+    buildingFxCap: 24,
+    buildingFxMs: 140,
   }),
 });
 
@@ -167,29 +182,56 @@ function textResFor(profile, resolution, dpr) {
 export const TEXT_SCALE = Object.freeze({ small: 0.9, normal: 1, large: 1.12, xlarge: 1.25 });
 export const HUD_SCALE = Object.freeze({ small: 0.88, normal: 1, large: 1.15 });
 
+/** Pil tasarrufunda parçacık / efekt üst sınırları (kalite tablosunun ÜSTÜNE biner; en az 1 efekt kalır, bkz. Effects.cap). */
+export const SAVER = Object.freeze({ fxScale: 0.2, trackPoints: 8, previewFx: 0.3 });
+/** Yüksek performansta bina canlılığı tavanı (yalnızca Yüksek kalitede). */
+export const PERF_BUILDING_FX = Object.freeze({ cap: 32, ms: 110 });
+
 /**
- * UYGULANAN değerler: kullanıcı ayarı + pil tasarrufu + ısı koruması (kalite düşürme) birleşimi.
- *   - Pil tasarrufu: FPS en çok 30, kalite en çok DÜŞÜK, sarsıntı ve nabız animasyonu yok.
- *   - Isı koruması (HeatGovernor): `gov.steps` kademe kalite düşer (en az DÜŞÜK); `gov.fpsCap` varsa FPS onunla sınırlanır.
- *   - Hareketi azalt: sarsıntı yok, geçişler çok kısa, alev / nabız animasyonu yok.
+ * GÜÇ MODU KİLİTLERİ (Revizyon 52): mod açıkken Ayarlar'da kalite / FPS satırları bu değere kilitli GÖSTERİLİR (null = serbest).
+ * Kullanıcının kendi seçimi (`quality`, `fpsLimit`) DEĞİŞMEZ; mod "dengeli"ye dönünce olduğu gibi geri gelir.
+ *   saver       : kalite DÜŞÜK, FPS 30
+ *   performance : kalite YÜKSEK, FPS en az 60 (kullanıcı 90 / 120 seçtiyse o)
+ *   balanced    : kilit yok
+ */
+export function powerLocks(settings) {
+  const s = normalizeSettings(settings);
+  if (s.powerMode === 'saver') return { quality: 'low', fpsLimit: 30 };
+  if (s.powerMode === 'performance') return { quality: 'high', fpsLimit: Math.max(60, s.fpsLimit) };
+  return { quality: null, fpsLimit: null };
+}
+
+/**
+ * UYGULANAN değerler: kullanıcı ayarı + GÜÇ MODU + ısı koruması (kalite düşürme) birleşimi.
+ *   - PİL TASARRUFU: kalite DÜŞÜK, FPS en çok 30, bina animasyonları KAPALI, sarsıntı yok, parçacık üst sınırı çok düşük
+ *     (fxScale 0.2, iz noktası 8), alev / nabız / köpük animasyonu yok. Müziği AudioManager.setSaver kapatır (yalnızca hayati sesler kalır).
+ *   - YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60, bina animasyonu tavanı 32 (Yüksek kalitede).
+ *   - DENGELİ: kullanıcının kalite / FPS seçimi aynen.
+ *   - Isı koruması (HeatGovernor): `gov.steps` kademe kalite düşer (en az DÜŞÜK); `gov.fpsCap` varsa FPS onunla sınırlanır (her modda).
+ *   - Hareketi azalt: sarsıntı yok, geçişler çok kısa, alev / nabız animasyonu ve bina animasyonu yok.
  * @param {object} settings normalizeSettings çıktısı
  * @param {{memoryGb?:number, cores?:number, dpr?:number, width?:number, height?:number}} env
  * @param {{steps?:number, fpsCap?:number|null}} gov
  */
 export function resolveEffective(settings, env = {}, gov = {}) {
   const s = normalizeSettings(settings);
-  const chosen = s.quality === 'auto' ? detectQuality(env) : s.quality;
+  const mode = s.powerMode;
+  const saver = mode === 'saver';
+  const perf = mode === 'performance';
+  const chosen = perf ? 'high' : s.quality === 'auto' ? detectQuality(env) : s.quality;
   let idx = LEVEL_INDEX[chosen];
-  if (s.batterySaver) idx = 0;
+  if (saver) idx = 0;
   idx -= Math.max(0, Math.floor(gov.steps || 0));
   const level = clampLevel(idx);
   const base = QUALITY_PROFILES[level];
 
   let fps = s.fpsLimit;
-  if (s.batterySaver) fps = Math.min(fps, 30);
+  if (saver) fps = Math.min(fps, 30);
+  if (perf) fps = Math.max(fps, 60);
   if (gov.fpsCap) fps = Math.min(fps, gov.fpsCap);
 
-  const calm = s.reduceMotion || s.batterySaver;
+  const calm = s.reduceMotion || saver;
+  const perfFx = perf && level === 'high';
   const profile = {
     ...base,
     shakeScale: calm ? 0 : base.shakeScale,
@@ -199,6 +241,11 @@ export function resolveEffective(settings, env = {}, gov = {}) {
     foamPulseMs: calm ? 0 : base.foamPulseMs,
     backdropAnim: calm ? false : base.backdropAnim,
     textRes: textResFor(base, s.resolution, env.dpr),
+    fxScale: saver ? Math.min(base.fxScale, SAVER.fxScale) : base.fxScale,
+    trackPoints: saver ? Math.min(base.trackPoints, SAVER.trackPoints) : base.trackPoints,
+    previewFx: saver ? Math.min(base.previewFx, SAVER.previewFx) : base.previewFx,
+    buildingFxCap: calm ? 0 : perfFx ? PERF_BUILDING_FX.cap : base.buildingFxCap,
+    buildingFxMs: calm ? 1000 : perfFx ? PERF_BUILDING_FX.ms : base.buildingFxMs,
   };
   return {
     level,
@@ -208,9 +255,11 @@ export function resolveEffective(settings, env = {}, gov = {}) {
     textScale: TEXT_SCALE[s.textSize],
     hudScale: HUD_SCALE[s.hudSize],
     reduceMotion: s.reduceMotion,
-    batterySaver: s.batterySaver,
+    powerMode: mode,
+    batterySaver: saver,
     dataSaver: s.dataSaver,
     downgraded: level !== chosen,
+    locks: powerLocks(s),
   };
 }
 

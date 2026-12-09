@@ -15,8 +15,8 @@ import { fmtInt } from '../data/social.js';
 import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
-import { PAL, PAL_CSS, cssColor } from '../ui/Plates.js';
-import { makeIcon, setIcon } from '../ui/Icons.js';
+import { PAL, PAL_CSS } from '../ui/Plates.js';
+import { makeIcon, setIcon, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { applySafeViewport } from '../ui/Layout.js';
 
@@ -147,15 +147,15 @@ export class RankedScene extends Phaser.Scene {
     this._unlocked = unlocked;
     this._sum = sum;
 
-    setIcon(this.badge, unlocked ? lg.icon : 'lock', unlocked ? lg.color : THEME.textDim);
-    this.badgeBox.setStrokeStyle(2, unlocked ? lg.color : THEME.line, 1);
+    setIcon(this.badge, unlocked ? medalIconId(lg.icon) : 'lock', unlocked ? medalMetal(lg.leagueIndex) : THEME.textDim);
+    this.badgeBox.setStrokeStyle(2, unlocked ? medalMetal(lg.leagueIndex) : THEME.line, 1);
     this.sumLabel.setText(unlocked ? lg.label : 'KİLİTLİ');
-    this.sumLabel.setColor(unlocked ? cssColor(lg.color) : THEME_CSS.textDim);
+    this.sumLabel.setColor(unlocked ? medalMetalCss(lg.leagueIndex) : THEME_CSS.textDim);
     fitText(this.sumLabel, this._textW || 200, 0.7);
     // kademe işaretleri: III = 1 dolu, II = 2, I = 3 (son lig hep tam)
     const filled = unlocked ? (lg.isTop ? 3 : 4 - lg.tier) : 0;
-    this.pips.forEach((p, i) => p.setFillStyle(i < filled ? lg.color : THEME.line, i < filled ? 1 : 0.6));
-    this.lpBar.fg.setFillStyle(lg.color, 1);
+    this.pips.forEach((p, i) => p.setFillStyle(i < filled ? medalMetal(lg.leagueIndex) : THEME.line, i < filled ? 1 : 0.6));
+    this.lpBar.fg.setFillStyle(medalMetal(lg.leagueIndex), 1);
     this.lpBar.bg.setSize(this._barW, 10);
     this.lpBar.setRatio(unlocked ? lg.progress : 0);
     this.lpBar.fg.setSize(Math.max(1, Math.round(this._barW * (unlocked ? lg.progress : 0))), 10);
@@ -226,7 +226,7 @@ export class RankedScene extends Phaser.Scene {
     // yol çizgisi: düğümlerin alt kenarına ince şerit (geçilen kısım lig renginde)
     const reachedTo = this._unlocked ? curIdx : -1;
     this._add(rect(this, c.left, ny + nodeH + 3, c.total, 3, THEME.line, 1, 6));
-    if (reachedTo >= 0) this._add(rect(this, c.left, ny + nodeH + 3, Math.max(4, (reachedTo + 1) * (nodeW + gap) - gap), 3, this.guides[reachedTo].color, 1, 7));
+    if (reachedTo >= 0) this._add(rect(this, c.left, ny + nodeH + 3, Math.max(4, (reachedTo + 1) * (nodeW + gap) - gap), 3, medalMetal(reachedTo), 1, 7));
     this.detail.setPosition(c.left + 2, ny + nodeH + 12);
     this._add(this.detail);
     this._showDetail(this._sel);
@@ -235,15 +235,15 @@ export class RankedScene extends Phaser.Scene {
   _node(g, st, x, y, w, h, selected) {
     const current = st === 'current';
     const dim = st === 'locked';
-    const fill = current ? THEME.goldDeep : THEME.card;
-    const edge = selected ? THEME.text : current ? g.color : THEME.line;
+    const fill = current ? THEME.cardHi : THEME.card; // Revizyon 50: altın dolgu yok; mevcut lig mat çelik tonuyla ayrılır
+    const edge = selected ? THEME.text : current ? medalMetal(g.index) : THEME.line;
     const box = this._add(rect(this, x, y, w, h, fill, 1, 5, edge));
     box.setInteractive({ useHandCursor: true });
     box.on('pointerdown', () => { this._sel = g.index; this._rebuild(); });
-    this._add(rect(this, x, y, w, 4, dim ? THEME.line : g.color, 1, 6)); // lig renk şeridi (üst)
-    const icon = makeIcon(this, dim ? 'lock' : g.icon, x + w / 2, y + 12 + Math.min(18, h * 0.3), Math.min(34, w - 14), dim ? THEME.textDim : g.color).setDepth(6);
+    this._add(rect(this, x, y, w, 4, dim ? THEME.line : medalMetal(g.index), 1, 6)); // lig renk şeridi (üst)
+    const icon = makeIcon(this, dim ? 'lock' : medalIconId(g.icon), x + w / 2, y + 12 + Math.min(18, h * 0.3), Math.min(34, w - 14), dim ? THEME.textDim : medalMetal(g.index)).setDepth(6);
     this._add(icon);
-    const nm = text(this, x + w / 2, y + h - 22, g.name.toUpperCase(), 10, dim ? THEME_CSS.textDim : cssColor(g.color), true, 6).setOrigin(0.5);
+    const nm = text(this, x + w / 2, y + h - 22, g.name.toUpperCase(), 10, dim ? THEME_CSS.textDim : medalMetalCss(g.index), true, 6).setOrigin(0.5);
     fitText(nm, w - 6, 0.6);
     this._add(nm);
     const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? '' : '';
@@ -283,8 +283,8 @@ export class RankedScene extends Phaser.Scene {
     const pw = Math.min(320, W - 24);
     const ph = 64 + rows.length * 22;
     const px = Math.round((W - pw) / 2); const py = Math.round((H - ph) / 2);
-    keep(rect(this, px, py, pw, ph, THEME.card, 1, 61, g.color));
-    keep(title_(this, px + 14, py + 10, `${g.name.toUpperCase()}  •  MAÇ BAŞI LP`, 15, cssColor(g.color), 62));
+    keep(rect(this, px, py, pw, ph, THEME.card, 1, 61, medalMetal(g.index)));
+    keep(title_(this, px + 14, py + 10, `${g.name.toUpperCase()}  •  MAÇ BAŞI LP`, 15, medalMetalCss(g.index), 62));
     rows.forEach((r, i) => {
       keep(text(this, px + 14, py + 40 + i * 22, r.label, 13, THEME_CSS.textSoft, false, 62));
       keep(text(this, px + pw - 14, py + 40 + i * 22, lpStr(r.lp), 13, r.lp > 0 ? PAL_CSS.ok : r.lp < 0 ? PAL_CSS.danger : THEME_CSS.textDim, true, 62).setOrigin(1, 0));

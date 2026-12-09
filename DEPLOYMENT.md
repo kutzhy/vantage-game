@@ -4,7 +4,7 @@
 - [ ] IAP, Reklam ve Giriş servisleri üretim derlemesinde **"BEKLEMEDE"** (Revizyon 40): sahte test pencereleri pakete girmez, satın alma / Google-Apple girişi / ödüllü reklam düğmeleri "bu sürümde etkin değil" der. Mağaza hesapları açılınca gerçek sağlayıcılar (makbuz / SSV doğrulaması) bağlanmalı.
 - [ ] Sunucu hesapları `server/data/accounts.json` dosyasında. Render gibi geçici disklerde **kalıcı disk** bağlayın
       (`VANTAGE_DATA_DIR`) veya `AccountStore`'u gerçek bir veritabanıyla değiştirin; aksi hâlde jeton / bayrak / LP sıfırlanır.
-- [ ] Google / Apple girişi sunucuda doğrulanmıyor (şimdilik cihaz bazlı hesap).
+- [ ] Google / Apple girişi sunucuda doğrulanmıyor (şimdilik cihaz bazlı hesap). Geçici güvence olarak misafir **Kurtarma Kodu** var (Revizyon 48); gerçek giriş gelene kadar.
 - [ ] Uygulama simgesi ve splash görselleri (`@capacitor/assets` ile üretilebilir).
 
 ## 1. Derleme ve Capacitor
@@ -27,6 +27,56 @@ Web kodunu her değiştirdiğinizde: `npm run build && npx cap sync`.
   `UIInterfaceOrientationLandscapeLeft` ve `UIInterfaceOrientationLandscapeRight` içersin
   (iPad için `~ipad` anahtarını da aynı yapın).
 
+### Capacitor 8'e yükseltme (Android API 36) — Revizyon 48
+Gereksinimler (resmi 8.0 göç rehberi): **Node 22+**, **JDK 21**, Android Studio **Otter 2025.2.1+** (AGP 8.13, Gradle 8.14.3), Xcode **26+**; Android `minSdk 24`, `compileSdk / targetSdk 36`; iOS dağıtım hedefi 15.0. Google Play yeni uygulamalar için hedef API'yi (Capacitor 8 = 36) zorunlu tutar.
+```bash
+node -v                                   # v22.x olmalı
+npm install                               # package.json artık @capacitor/* ^8.0.0
+npx cap migrate                           # CLI, native projeleri 8'e göre günceller (mevcut android/ ios/ varsa)
+npm run build && npx cap sync
+```
+- `android/` ve `ios/` klasörleri henüz yoksa göç gerekmez: `npx cap add android` / `npx cap add ios` zaten 8 şablonunu üretir.
+- **Bu ortamda doğrulanmadı:** `npm install` / `cap migrate` / Gradle / Xcode koşulmadı. Çıkan sürümleri ve `cap migrate` uyarılarını kontrol edin.
+- `capacitor.config.json`: `android.adjustMarginsForEdgeToEdge` Capacitor 8'de kaldırıldı (bizde yok). Kenardan kenara ekran artık `plugins.SystemBars` ile yönetilir; `insetsHandling: "native"` (önerilen): WebView `viewport-fit=cover` ile `env(safe-area-inset-*)` değerlerini verir. `index.html` içindeki `viewport-fit=cover` KALMALI. Eski Android WebView'larda (Chromium < 140) sistem çubuğu payı kenar boşluğu olarak uygulanır; çentik / yan çubuk yerleşimini gerçek cihazda yeniden deneyin. CSS değişkeni (`--safe-area-inset-*`) isterseniz `insetsHandling` `"css"` yapılabilir.
+
+### AndroidManifest.xml ve Info.plist notları (yatay kilit, izinler)
+`android/app/src/main/AndroidManifest.xml`:
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Socket.io sunucusuna bağlanmak için ZORUNLU (cap add android genelde ekler; yoksa ekleyin) -->
+  <uses-permission android:name="android.permission.INTERNET" />
+
+  <application ...>
+    <activity
+      android:name=".MainActivity"
+      android:screenOrientation="sensorLandscape"
+      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+      android:launchMode="singleTask"
+      android:exported="true">
+      ...
+    </activity>
+  </application>
+</manifest>
+```
+- `sensorLandscape`: iki yatay yön (sağa / sola) otomatik; dikeye dönmez. `density` Capacitor 8 şablonunda `configChanges` listesine eklenir (göç etmeyen eski projede elle ekleyin).
+- Android 16 (API 36) büyük ekranlarda (tablet, katlanabilir; en küçük kenar >= 600 dp) uygulamanın `screenOrientation` kısıtını yok sayabilir; yatay kilit telefonlarda geçerlidir. Tablette dikey dönme uygulamayı bozuyorsa yerleşim `Layout.js` ile uyumludur ama elle deneyin.
+- Geri tuşu: ek izin gerekmez; `@capacitor/app` eklentisi `js/utils/BackButton.js` içinde kullanılır.
+
+`ios/App/App/Info.plist`:
+```xml
+<key>UISupportedInterfaceOrientations</key>
+<array>
+  <string>UIInterfaceOrientationLandscapeLeft</string>
+  <string>UIInterfaceOrientationLandscapeRight</string>
+</array>
+<key>UISupportedInterfaceOrientations~ipad</key>
+<array>
+  <string>UIInterfaceOrientationLandscapeLeft</string>
+  <string>UIInterfaceOrientationLandscapeRight</string>
+</array>
+```
+iOS'ta ağ erişimi için ayrı izin yoktur (`https://` sunucu adresi yeterli; ATS düz `http://` adresini engeller).
+
 ## 2. Render.com'a yükleme (TEK servis: sunucu + oyun birlikte) — Revizyon 38
 Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`server/clientHost.js`). Böylece **tek bir Render servisi** hem oyunu (tarayıcıda `https://<servis>.onrender.com`) hem de socket sunucusunu verir; ayrı adres / CORS ayarı gerekmez.
 
@@ -43,7 +93,7 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
    |---|---|---|
    | `NODE_ENV` | `production` | Zorunlu: Render proxy'sinin arkasında doğru IP (hesap sınırı) ve güvenli mağaza kuralları |
    | `VITE_SERVER_URL` | `same-origin` | Zorunlu (derleme sırasında okunur): istemci sunucuyu kendi adresinde arar |
-   | `NODE_VERSION` | `20` | Önerilir (Node >= 18 gerekir) |
+   | `NODE_VERSION` | `22` | Önerilir: `package.json` `engines.node` Revizyon 48'den beri `>=22.0.0` (Capacitor 8 CLI Node 22 ister) |
    | `ALLOW_TEST_PURCHASES` | (EKLEMEYİN) | Revizyon 40'tan beri üretimde **ETKİSİZ**: `1` verilse bile sunucu yok sayar ve Logs'a `[GÜVENLİK] ... YOK SAYILDI` yazar. Render'da varsa SİLİN |
    | `ALLOW_UNVERIFIED_AUTH_BONUS` | (EKLEMEYİN) | Aynı: üretimde etkisiz (yok sayılır). Render'da varsa SİLİN |
    `PORT` Render tarafından verilir (yazmayın). `CORS_ORIGIN` gerekmez: sunucu zaten tüm kaynaklara açıktır ve oyun aynı adreste çalışır. `VITE_IAP_MODE` / `VITE_ADS_MODE` / `VITE_AUTH_MODE` yalnızca geliştirme sunucusunda (`npm run dev`) okunur; üretim derlemesinde (`npm run build`) değerleri ne olursa olsun "test" seçilmez. Sunucu açılışında Logs'ta `[ortam] ÜRETİM: test satın alma KAPALI ...` satırını görmelisiniz; `[ortam] GELİŞTİRME` görürseniz Render'da `NODE_ENV=production` eksiktir (sunucu `RENDER` değişkenini görünce yine de kilitli kalır, ama ayarlayın).
@@ -277,3 +327,48 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - Yalnızca istemci değişti: `js/ui/Tutorial.js`, yeni `js/ui/Hints.js`, `js/data/howto.js`, HUD (MENÜ > REHBER), Ayarlar. Sunucu ve ağ protokolü AYNI; eski sunucuyla uyumludur.
 - İpucu ve rehber durumu cihazda tutulur (`localStorage`: `vantage.hints.v1`, `vantage.howto.v1`); sunucuda yeni alan yok.
 - Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.
+
+## Revizyon 47 (ticaret kuralı, eğitim bitiş kartı)
+
+- Sunucuda küçük değişiklik: `js/config.js` içinde `TUTORIAL.matchMaxMinutes` 8 -> 5 ve yeni `TUTORIAL.endCardSeconds` (60); `js/systems/Trade.js` ticaret kuralı (istemci ile sunucu aynı dosyayı kullanır). Sunucuyu yeniden başlatın; ağ protokolü AYNI, yeni olay yok.
+- İstemci: `js/ui/Tutorial.js` (bitiş kartı), `js/ui/Modal.js`, `js/ui/HUD.js` (`blocksMap`). Eski istemci yeni sunucuyla çalışır; yalnızca bitiş kartı görünmez.
+- Kurulum değişmedi: `bash setup.sh`, ardından `npm install` ve `npm run build`.
+
+## Revizyon 48 (Capacitor 8, geri tuşu, bot isimleri, Kurtarma Kodu)
+
+- **Sunucu değişti:** `server/server.js` (yeni olaylar `account:recoveryCreate`, `account:recover`; bot isimleri), `server/database.js` (hesapta `recovery: {hash, at}`, `recoveryIndex`), `js/config.js` (olay adları), yeni `js/data/botNames.js`. **Render'da `NODE_VERSION` = 22** yapın (`engines.node >= 22`).
+- **Veri / yedek:** `accounts.json` yeni isteğe bağlı alan `recovery` (eski kayıtlarda yok -> `null`; geriye uyumlu). Önceki sürüme dönmek güvenlidir (alan yok sayılır, kodlar çalışmaz). Kodun kendisi diske YAZILMAZ, yalnızca SHA-256 özeti.
+- **Ağ:** eski istemci yeni olayları göndermez; eski sunucu yeni istemcinin kod isteğine yanıt vermez (istek zaman aşımına düşer ve "Sunucu yanıt vermedi" gösterilir): sunucu ve istemciyi birlikte dağıtın (Render'da tek dağıtım).
+- **Güvenlik ayarları:** `server/server.js` `EVENT_LIMITS`: `ACCOUNT_RECOVER` bağlantı başına 6 / dk, `ACCOUNT_RECOVERY_CREATE` hesap başına 5 / dk; yanlış kod IP hata sayacına yazılır (`GUARD.failedAuthLimit` 30 / 10 dk, ban 5 dk). Kod uzunluğu / alfabe: `server/database.js` `RECOVERY_LENGTH` / `RECOVERY_ALPHABET` (istemcide `js/systems/Auth.js` ile AYNI olmalı).
+- **Mağaza notu:** Kurtarma Kodu bir hesap giriş yöntemidir; Apple için "Hesabı Sil" zaten var (kod da silinir). Gizlilik metnine "Kurtarma Kodu yalnızca özet olarak saklanır" cümlesi eklenebilir.
+- Kurulum: `bash setup.sh`, ardından `npm install` (Node 22) ve `npm run build`.
+- **Eğitim zorunlu (R48):** `tutorial:skip` artık her zaman reddedilir; `TUTORIAL.maxAttempts` 5. Eski istemci ATLA'ya basarsa sunucu `not_allowed` döner, eğitim sürer. Sunucu ve istemciyi birlikte dağıtın.
+
+## Revizyon 49 (Görsel Devrim, Kutzhy Games kimliği)
+
+- **Yalnızca istemci değişti:** sunucu dosyaları, `js/config.js` ve veri biçimleri aynı; sunucuyu yeniden dağıtmak GEREKMEZ. Eski sunucu yeni istemciyle sorunsuz çalışır (yeni ağ olayı yok).
+- **Yeni dosyalar:** `js/scenes/SplashScene.js`, `js/ui/KutzhyLogo.js`, `js/ui/WarRoomLayer.js`, `js/ui/BuildingFx.js`, `js/ui/Vitrin.js` (hepsi `setup.sh` ile yazılır). Harici görsel / yazı tipi / paket eklenmedi; `npm install` farkı yok.
+- **Açılış:** her soğuk başlatmada ~3 sn Kutzhy Games ekranı (600 ms sonra dokunarak atlanır). Stüdyo sesi `AudioManager` içinde sentezlenir (ses dosyası yok).
+- **Performans ayarı (sorun olursa):** bina animasyonları `js/ui/BuildingFx.js` `fxLevel()` (Yüksek 24 bina / 90 ms, Orta 10 / 160 ms, Düşük ve hareket azaltma kapalı); radar `js/ui/WarRoomLayer.js` (`REDRAW_MS`).
+- **Mağaza notu:** logo ve madalyalar kodla çizilir; kullanıcıya gösterilen telif / marka içeriği yok. "Kutzhy Games" adı için marka / alan adı denetimi yapılmadı (karar kullanıcıda).
+
+## Revizyon 50 (Ciddi Askeri Tema restore)
+
+- **Yalnızca istemci değişti:** sunucu, `js/config.js` ve veri biçimleri aynı; sunucuyu yeniden dağıtmak GEREKMEZ.
+- **Silinen dosya:** `js/ui/Vitrin.js` (R49'da eklenmişti). `setup.sh` başında `rm -f js/ui/Vitrin.js` çalıştırır; mevcut proje klasöründeki eski kopya otomatik silinir (hiçbir yerden içe aktarılmıyor).
+- **Yeni dosya yok**, paket / yazı tipi / görsel eklenmedi; `npm install` farkı yok.
+- **Performans ayarı:** bina animasyonları `js/ui/BuildingFx.js` `fxLevel()` (Yüksek 24 bina / 140 ms, Orta 10 / 220 ms); radar `WarRoomLayer.js` (`SWEEP_MS` 14 sn, `REDRAW_MS`). Bina karartması: `GameScene.js` `ART_TINT`.
+- **Madalya renkleri:** `js/ui/Icons.js` `MEDAL_METAL` (yalnızca istemci). Sunucu / `config.js` lig renkleri değişmedi.
+
+## Revizyon 51 (görsel denetim rötuşları)
+
+- **Yalnızca istemci değişti:** sunucu, `js/config.js` ve veri biçimleri aynı; sunucuyu yeniden dağıtmak GEREKMEZ. Yeni dosya yok, `npm install` farkı yok.
+- **Ayar noktaları (cihazda deneyip gerekirse oynayın):** bina efekt boyutu / alfa / dünya pikseli tabanı `js/ui/BuildingFx.js` (`WORLD_MIN`, `smokePuffs`, `_factory` / `_city`); basma süreleri ve derinliği `js/ui/Widgets.js` (`PRESS_MIN_MS` 90, `PRESS_MAX_MS` 2000, `PRESS_DY` 3); en küçük yazı `js/ui/Theme.js` (`MIN_TEXT_PX` 11); prestij nefesi `js/scenes/StoreScene.js` (`PRESTIGE_BREATH_S` 3.5); intro gövde tonu `js/utils/AudioManager.js` (`'studio'`).
+
+## Revizyon 52 (Güç modu / Akıllı Pil Tasarrufu)
+
+- Ayarlar > Performans > GÜÇ MODU: DENGELİ iken kalite/FPS satırları serbest; PİL TASARRUFU seçilince kalite DÜŞÜK, FPS 30 olarak kilitlenir (soluk), müzik susar, binalar animasyonsuz olur; sadece buton sesi, füze uyarısı ve alarm duyulur.
+- DENGELİ'ye dönünce önceki kalite/FPS seçimi otomatik geri gelmeli (kayıtlı değer hiç değişmez).
+- YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60. Cihaz ısınırsa ısı koruması yine kademe düşürebilir.
+- Telefonda kontrol: pil tasarrufunda müzik kapanıyor mu, bina dumanı duruyor mu, mod geçişinde ses seviyesi çubukları aynı mı.
+

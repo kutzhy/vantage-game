@@ -54,7 +54,7 @@ export const GUIDE_PAGES = Object.freeze([
   Object.freeze({
     id: 'sea', title: 'LİMAN VE DENİZ',
     items: Object.freeze([
-      'LİMAN kıyıya kurulur: dakikada +15K altın. Limanlar arasında TİCARET gemileri kendiliğinden altın taşır.',
+      'LİMAN kıyıya kurulur: dakikada +15K altın. Başka oyuncuların limanlarına TİCARET gemileri gider, ikinizin de kasasına altın taşır.',
       'Limandan denizin ötesine ÇIKARMA yapabilirsin. Gemiler yalnızca denizde yol alır.',
       'SAVAŞ GEMİSİ (60K, limana 1): yabancı ticaret gemilerini limanına çevirir, geçen düşman çıkarmasının %70\'ini yok eder.',
     ]),
@@ -108,7 +108,7 @@ export const HOWTO_DOC = Object.freeze({
 export const HINTS = Object.freeze({
   port: Object.freeze({
     title: 'LİMAN HAZIR',
-    body: 'Ticaret gemileri limanlar arasında kendiliğinden altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alırsan gümrük kurar, düşman çıkarmalarını durdurursun.',
+    body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alırsan gümrük kurar, çıkarmaları durdurursun.',
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'PORT',
   }),
   silo: Object.freeze({

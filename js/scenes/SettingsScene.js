@@ -47,7 +47,7 @@ export const SETTINGS_TABS = Object.freeze([
 ]);
 const TAB_SHORT = Object.freeze({ access: 'ERİŞİM' }); // dar ekranda kısa etiket
 /** Bu ayarlar değişince sahne yeniden kurulur (yazı / çözünürlük yeniden üretilir). */
-const REBUILD_KEYS = Object.freeze(['textSize', 'resolution', 'quality', 'batterySaver']);
+const REBUILD_KEYS = Object.freeze(['textSize', 'resolution', 'quality', 'powerMode', 'batterySaver']);
 
 export class SettingsScene extends Phaser.Scene {
   constructor() {
@@ -115,11 +115,12 @@ export class SettingsScene extends Phaser.Scene {
   // KURULUM
   // -------------------------------------------------------------------
   /** Seçenekli ayar satırı: değer ayar servisinden okunur / yazılır. */
-  _seg(key, label, desc) {
+  _seg(key, label, desc, forced) {
     return new SegmentedRow(this, {
       label, desc, options: SETTING_OPTIONS[key], audio: this.audio,
       get: () => this.settings.get(key),
       set: (v) => this._set(key, v),
+      forced,
     });
   }
 
@@ -182,7 +183,7 @@ export class SettingsScene extends Phaser.Scene {
     this.rows.audio.push(this.masterRow, this.musicRow, this.sfxRow, this.muteRow);
 
     // --- GRAFİK
-    this.qualityRow = this._seg('quality', 'GRAFİK KALİTESİ', () => this._qualityDesc());
+    this.qualityRow = this._seg('quality', 'GRAFİK KALİTESİ', () => this._qualityDesc(), () => this.settings.locks().quality);
     this.resolutionRow = this._seg('resolution', 'YAZI VE EFEKT ÇÖZÜNÜRLÜĞÜ',
       'Yazıların ve efektlerin netliği. Yüksek daha net ama daha ağırdır. Otomatik, kalite düzeyine göre seçer.');
     this.qualityInfo = new InfoRow(this, {
@@ -193,15 +194,15 @@ export class SettingsScene extends Phaser.Scene {
     this.rows.graphics.push(this.qualityRow, this.resolutionRow, this.qualityInfo);
 
     // --- PERFORMANS
-    this.fpsRow = this._seg('fpsLimit', 'FPS SINIRI', () => this._fpsDesc());
-    this.batteryRow = this._toggle('batterySaver', 'PİL TASARRUFU',
-      'FPS en çok 30, kalite en çok DÜŞÜK; sarsıntı ve nabız animasyonları kapanır. Şarj uzun gider.');
+    // Revizyon 52: GÜÇ MODU (eski Pil tasarrufu aç/kapa yerine): tek tuşla kalite / FPS / animasyon / ses yönetimi
+    this.powerRow = this._seg('powerMode', 'GÜÇ MODU', () => this._powerDesc());
+    this.fpsRow = this._seg('fpsLimit', 'FPS SINIRI', () => this._fpsDesc(), () => this.settings.locks().fpsLimit);
     this.heatRow = this._toggle('heatProtection', 'ISI KORUMASI',
       'Cihaz zorlanırsa (kareler sürekli yavaşsa) kalite bir kademe düşer; çok uzun oyunda FPS sınırı 45 / 30\'a iner. Sıcaklık okunamaz, bu yüzden bu iki işarete bakılır.');
     this.dataRow = this._toggle('dataSaver', 'VERİ TASARRUFU',
       'Sıralama 2 dakika önbellekte tutulur, hesap yenilemeleri seyrekleşir. Maç verisi azalmaz.');
     this.awakeRow = this._toggle('keepAwake', 'EKRANI AÇIK TUT', 'Maç sırasında ekran kararmaz / kilitlenmez (destekleyen cihazlarda).');
-    this.rows.perf.push(this.fpsRow, this.batteryRow, this.heatRow, this.dataRow, this.awakeRow);
+    this.rows.perf.push(this.powerRow, this.fpsRow, this.heatRow, this.dataRow, this.awakeRow);
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
@@ -241,6 +242,15 @@ export class SettingsScene extends Phaser.Scene {
     this.delRow = new ButtonRow(this, {
       audio: a, padTop: 24, divider: false, buttons: [{ key: 'del', label: 'HESABI SİL', fill: COLORS.btnDanger, onTap: () => this._askDelete() }],
     });
+    // Revizyon 48: Misafir Kurtarma Kodu (Google / Apple gelene kadar geçici güvence; sağlayıcıdan bağımsız)
+    this.accRecRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
+    this.recRow = new ButtonRow(this, {
+      audio: a,
+      desc: 'KURTARMA KODU: Telefonunu değiştirirsen ya da oyunu silersen, açılış ekranında "KURTARMA KODU İLE GİR" ile hesabına dönersin. ' +
+        'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yaz.',
+      buttons: [{ key: 'rec', label: 'KOD ÜRET', fill: COLORS.btn, onTap: () => this._askRecovery() }],
+    });
+    this.recBtn = this.recRow.btns.rec;
     this.linkBtn = this.linkRow.btns.link;
     this.outBtn = this.outRow.btns.out;
     this.delBtn = this.delRow.btns.del;
@@ -252,7 +262,7 @@ export class SettingsScene extends Phaser.Scene {
     });
     this.privacyBtn = this.legalRow.btns.privacy;
     this.termsBtn = this.legalRow.btns.terms;
-    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.linkRow, this.outRow, this.delRow, this.legalRow);
+    this.rows.account.push(this.accStatusRow, this.accWarnRow, this.accBonusRow, this.accRecRow, this.recRow, this.linkRow, this.outRow, this.delRow, this.legalRow);
 
     this.version = text(this, 0, 0, `v${APP_VERSION}`, 11, THEME_CSS.textMute, false, 25).setOrigin(1, 1);
     this.connText = text(this, 0, 0, '', 10, THEME_CSS.textDim, true, 25).setOrigin(1, 1);
@@ -262,18 +272,39 @@ export class SettingsScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // METİNLER
   // -------------------------------------------------------------------
+  _powerDesc() {
+    const mode = this.settings.get('powerMode');
+    if (mode === 'saver') {
+      return 'PİL TASARRUFU AÇIK: kalite DÜŞÜK, FPS 30, bina animasyonları, sarsıntı ve ağır efektler kapalı, müzik kapalı (yalnızca düğme sesi ve füze uyarısı çalar). Şarj uzun gider. Kendi seçimlerin saklı: DENGELİ\'ye dönünce geri gelir.';
+    }
+    if (mode === 'performance') {
+      return 'YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60, tüm efektler ve bina animasyonları açık. Cihaz çok ısınırsa ısı koruması yine devreye girebilir. Kendi seçimlerin saklı.';
+    }
+    return 'DENGELİ: grafik kalitesi ve FPS sınırı senin seçtiğin gibi. YÜKSEK PERFORMANS ya da PİL TASARRUFU tek dokunuşla ikisini birden ayarlar.';
+  }
+
   _qualityDesc() {
     const e = this.settings.effective();
     const chosen = this.settings.get('quality');
     const now = optionLabel('quality', e.level);
+    const lock = this.settings.locks().quality;
+    if (lock) {
+      const who = this.settings.get('powerMode') === 'saver' ? 'PİL TASARRUFU' : 'YÜKSEK PERFORMANS';
+      return `${who} kaliteyi ${optionLabel('quality', lock)} düzeyine kilitledi (şu an uygulanan: ${now}). Kendi seçimin (${optionLabel('quality', chosen)}) GÜÇ MODU DENGELİ olunca geri gelir.`;
+    }
     const how = chosen === 'auto' ? ' (otomatik seçildi)' : '';
-    const why = e.downgraded ? ' Pil tasarrufu / ısı koruması nedeniyle düşürüldü.' : '';
+    const why = e.downgraded ? ' Isı koruması nedeniyle düşürüldü.' : '';
     return `Şu an uygulanan: ${now}${how}.${why} Harita, efektler, menüler ve mağaza önizlemeleri bu düzeye göre çizilir.`;
   }
 
   _fpsDesc() {
     const e = this.settings.effective();
-    const cap = e.fps !== this.settings.get('fpsLimit') ? ` Uygulanan sınır: ${e.fps} (pil / ısı).` : '';
+    const lock = this.settings.locks().fpsLimit;
+    if (lock) {
+      const who = this.settings.get('powerMode') === 'saver' ? 'PİL TASARRUFU' : 'YÜKSEK PERFORMANS';
+      return `${who} FPS sınırını ${lock} yaptı (uygulanan: ${e.fps}). Kendi seçimin (${this.settings.get('fpsLimit')}) GÜÇ MODU DENGELİ olunca geri gelir.`;
+    }
+    const cap = e.fps !== this.settings.get('fpsLimit') ? ` Uygulanan sınır: ${e.fps} (ısı koruması).` : '';
     return `Kare sınırı. Ekranın yenileme hızından yüksek değerin etkisi olmaz.${cap}`;
   }
 
@@ -401,6 +432,9 @@ export class SettingsScene extends Phaser.Scene {
     this.accBonusRow.setText(bonusOn ? `Hesabı bağlayınca +${STORE_CONFIG.authBonusTokens} Jeton (bir kez)` : '');
     this.accBonusRow.setHidden(!bonusOn);
     this.linkRow.setHidden(linked);
+    const hasRec = p.recoverySet === true;
+    this.accRecRow.setText(hasRec ? 'Kurtarma Kodu: üretildi' : 'Kurtarma Kodu: yok');
+    this.recBtn.setLabel(hasRec ? 'YENİ KOD ÜRET' : 'KOD ÜRET');
     if (this.audio) {
       const muted = this.audio.isMuted();
       this.muteBtn.setLabel(muted ? 'SESİ AÇ' : 'SESİ KAPAT');
@@ -472,6 +506,44 @@ export class SettingsScene extends Phaser.Scene {
     }
   }
 
+  /** KOD ÜRET: koddan önce (varsa) eski kodun geçersiz olacağı söylenir; kod bir kez gösterilir. */
+  _askRecovery() {
+    if (this._locked() || !this.auth) return;
+    if (this.world.profile.recoverySet === true) {
+      this.modal.confirm({
+        title: 'YENİ KURTARMA KODU',
+        body: 'Yeni kod üretirsen ESKİ kod GEÇERSİZ olur. Yeni kod yalnızca bir kez gösterilir. Devam edilsin mi?',
+        yesLabel: 'ÜRET',
+        noLabel: 'VAZGEÇ',
+        onYes: () => this._makeRecovery(),
+      });
+      return;
+    }
+    this._makeRecovery();
+  }
+
+  async _makeRecovery() {
+    if (this._busy || !this.auth) return;
+    this._busy = true;
+    try {
+      const res = await this.auth.createRecoveryCode();
+      if (res.ok) {
+        if (this.audio) this.audio.play('coin');
+        this.modal.info({
+          title: 'KURTARMA KODUN',
+          body: `${res.code}\n\nBu kodu şimdi güvenli bir yere yaz (ekran görüntüsü de alabilirsin); bir daha GÖSTERİLMEZ. ` +
+            'Kodu bilen herkes hesabına girebilir: kimseyle paylaşma.',
+          okLabel: 'YAZDIM',
+        });
+      } else {
+        this.toasts.show(authReasonText(res.reason), 'warn');
+      }
+    } finally {
+      this._busy = false;
+      this._refresh();
+    }
+  }
+
   _askLogout() {
     if (this._locked() || !this.auth) return;
     const linked = this._isLinked();
@@ -479,8 +551,10 @@ export class SettingsScene extends Phaser.Scene {
       title: 'ÇIKIŞ YAP',
       body: linked
         ? 'Oturumun bu cihazda kapatılır ve Giriş ekranına dönülür. Hesabın SİLİNMEZ; tekrar bağladığında ilerlemen geri gelir.'
-        : 'Misafir hesabından çıkarsan bu cihazdaki ilerlemene (Jeton, XP, kozmetik) bir daha ULAŞAMAZSIN. ' +
-          'Çıkmadan önce "Hesabı Bağla" ile verini koruman önerilir. Yine de çıkılsın mı?',
+        : this.world.profile.recoverySet === true
+          ? 'Misafir hesabından çıkıyorsun. Hesabına geri dönmek için Kurtarma Kodun gerekecek; kodu yazdığından emin ol. Çıkılsın mı?'
+          : 'Misafir hesabından çıkarsan bu cihazdaki ilerlemene (Jeton, XP, kozmetik) bir daha ULAŞAMAZSIN. ' +
+            'Çıkmadan önce "Kurtarma Kodu üret" ya da "Hesabı Bağla" ile verini koruman önerilir. Yine de çıkılsın mı?',
       yesLabel: 'ÇIKIŞ YAP',
       noLabel: 'VAZGEÇ',
       danger: !linked,

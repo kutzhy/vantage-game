@@ -7,11 +7,11 @@
 //
 // TİCARET GEMİSİ
 //   - Her BİTMİŞ Liman, belirli aralıkla (spawnEveryMs) AYNI denize açılan başka bir bitmiş Limana
-//     bir ticaret gemisi gönderir. Hedef: önce başka sahiplerin limanları (en yakın 4 tanesinden biri),
-//     yoksa kendi diğer limanı (yük çarpanı selfTradeFactor).
+//     bir ticaret gemisi gönderir. Hedef YALNIZCA başka oyuncuların limanlarıdır (en yakın 4 tanesinden biri).
+//     Revizyon 47: kendi limanları arasında ticaret YOKTUR; yakında başka oyuncunun limanı yoksa gemi çıkmaz.
 //   - Yük (altın) mesafeyle büyür: cargoBase + cargoPerTile * mesafe (tavan: cargoMax).
 //   - Varışta yük İKİYE bölünür: gönderen liman sahibine srcShare, alıcı liman sahibine kalanı.
-//     (Aynı sahipse hepsi onundur.) Alıcı liman o sırada yok edilmişse alıcı payı yanar.
+//     Alıcı liman o sırada yok edilmişse alıcı payı yanar; yoldayken gönderenin eline geçmişse (artık kendi limanı) yük yanar.
 //   - Bir Limanın aynı anda en çok bir gemisi yoldadır; odada en çok maxShipsTotal gemi olur.
 //
 // DENİZ YOLU (Revizyon 36): gemiler ASLA karadan geçmez. Rota, su karoları üzerinde A* ile bulunur (SeaPath.js; istemci aynı
@@ -51,7 +51,6 @@ export const TRADE_CONFIG = Object.freeze({
   cargoPerTile: 60,
   cargoMax: 9000,
   stackBonus: 0.8,         // Revizyon 45: yığındaki her ek Liman için yük artışı (Fabrika konvoyuyla aynı)
-  selfTradeFactor: 0.6,      // aynı sahibin iki limanı arasında yük çarpanı
   srcShare: 0.5,             // yükün gönderen liman sahibine düşen oranı
   dockSearchRadius: 5,       // rıhtım (deniz karosu) arama yarıçapı
   warship: Object.freeze({
@@ -332,10 +331,10 @@ export class TradeSystem {
     return 1 + TRADE_CONFIG.stackBonus * (n - 1);
   }
 
-  _cargoFor(dist, selfTrade, srcRoot = -1) {
+  _cargoFor(dist, srcRoot = -1) {
     const c = TRADE_CONFIG;
     const raw = Math.min(c.cargoMax, c.cargoBase + c.cargoPerTile * dist) * (srcRoot >= 0 ? this._stackMult(srcRoot) : 1);
-    return Math.round(selfTrade ? raw * c.selfTradeFactor : raw);
+    return Math.round(raw);
   }
 
   _travelMs(dist) {
@@ -357,7 +356,7 @@ export class TradeSystem {
     const cands = [];
     for (const o of this._aliveOwners()) {
       for (const r of this.builtPorts(o)) {
-        if (r === srcRoot) continue;
+        if (r === srcRoot || o === owner) continue; // Revizyon 47: kendi limanlarına ticaret yok
         const dock = this.dockFor(r);
         if (dock < 0 || map.waterBody[dock] !== map.waterBody[srcDock]) continue;
         const crow = Math.hypot(map.xOf(dock) - sx, map.yOf(dock) - sy);
@@ -367,7 +366,6 @@ export class TradeSystem {
     }
     cands.sort((a, b) => a.crow - b.crow || a.root - b.root);
     const foreign = [];
-    const own = [];
     const limit = Math.min(cands.length, c.pickRouteChecks);
     for (let i = 0; i < limit; i++) {
       const cd = cands[i];
@@ -375,12 +373,11 @@ export class TradeSystem {
       if (!rt.ok) continue;
       const d = rt.length; // deniz rotası uzunluğu (kuş uçuşu değil)
       if (d < c.minDistance || d > c.maxDistance) continue;
-      (cd.owner === owner ? own : foreign).push({ root: cd.root, owner: cd.owner, dock: cd.dock, d });
+      foreign.push({ root: cd.root, owner: cd.owner, dock: cd.dock, d });
     }
     const byDist = (a, b) => a.d - b.d || a.root - b.root;
     foreign.sort(byDist);
-    own.sort(byDist);
-    const pool = foreign.length ? foreign.slice(0, 4) : own.slice(0, 3);
+    const pool = foreign.slice(0, 4);
     if (!pool.length) return null;
     return pool[Math.floor(this.rng() * pool.length) % pool.length];
   }
@@ -466,11 +463,10 @@ export class TradeSystem {
     if (srcDock < 0) return false;
     const partner = this._pickPartner(srcRoot, owner, srcDock);
     if (!partner) return false;
-    const selfTrade = partner.owner === owner;
     const directRoute = seaRoute(map, srcDock, partner.dock);
     if (!directRoute.ok) return false;
     const direct = directRoute.length;
-    const cargo = this._cargoFor(direct, selfTrade, srcRoot);
+    const cargo = this._cargoFor(direct, srcRoot);
     const customs = this._findCustoms(owner, partner.owner, srcDock, partner.dock, directRoute);
     const war = customs ? customs.w : null;
 
@@ -538,15 +534,22 @@ export class TradeSystem {
   _deliver(ship) {
     const map = this.map;
     const net = ship.cargo - ship.toll;
-    const srcShare = ship.dstOwner === ship.owner ? net : Math.floor(net * TRADE_CONFIG.srcShare);
+    const srcShare = Math.floor(net * TRADE_CONFIG.srcShare);
     const dstShare = net - srcShare;
     const alive = (o) => this.combat.troops.isAlive(o);
-    let srcPaid = 0;
-    let dstPaid = 0;
-    if (alive(ship.owner) && srcShare > 0) { this.economy.add(ship.owner, srcShare); srcPaid = srcShare; }
     // Alıcı pay, varışta o limanın GÜNCEL sahibine gider; liman yok olduysa yanar
     const curOwner = map.owner[ship.dstRoot];
     const portOk = map.building[ship.dstRoot] !== 0 && map.isBuilt(ship.dstRoot) && curOwner !== OWNER.NONE && alive(curOwner);
+    // Revizyon 47: hedef liman yoldayken GÖNDERENİN eline geçtiyse sevkiyat kendi limanına olur: kimseye ödeme yok, yük yanar
+    if (portOk && curOwner === ship.owner) {
+      this.stats.lost++;
+      this.stats.delivered++;
+      this._emit({ type: 'trade:arrive', id: ship.id, owner: ship.owner, to: OWNER.NONE, srcAmount: 0, dstAmount: 0, lost: net, tile: ship.toTile });
+      return;
+    }
+    let srcPaid = 0;
+    let dstPaid = 0;
+    if (alive(ship.owner) && srcShare > 0) { this.economy.add(ship.owner, srcShare); srcPaid = srcShare; }
     if (portOk && dstShare > 0) { this.economy.add(curOwner, dstShare); dstPaid = dstShare; }
     if (!portOk && dstShare > 0) this.stats.lost++;
     this.stats.delivered++;

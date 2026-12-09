@@ -34,7 +34,6 @@ import { Server } from 'socket.io';
 import {
   GAME_RULES,
   LOBBY,
-  AI_COMMANDERS,
   PLAYER_COLORS,
   PASSIVE_TRIBES,
   NET_EVENTS,
@@ -68,6 +67,7 @@ import { OwnerBounds, filterEvents } from './eventFilter.js';
 import { EmoteHub } from './emotes.js';
 import { assignSpawnColors } from './colors.js';
 import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
+import { pickBotNames } from '../js/data/botNames.js';
 import { Economy } from './economy.js';
 import { TradeSystem } from '../js/systems/Trade.js';
 import { ConvoySystem } from '../js/systems/Convoy.js';
@@ -178,6 +178,8 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.ACCOUNT_CLAIM]: { scope: 'account', max: 20, windowMs: 60_000 },
   [NET_EVENTS.ACCOUNT_LINK]: { scope: 'socket', max: 6, windowMs: 60_000 },
   [NET_EVENTS.ACCOUNT_LOGOUT]: { scope: 'socket', max: 10, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_RECOVERY_CREATE]: { scope: 'account', max: 5, windowMs: 60_000 },
+  [NET_EVENTS.ACCOUNT_RECOVER]: { scope: 'socket', max: 6, windowMs: 60_000 }, // tahmin denemesi: bağlantı başına dakikada 6 (IP başına ayrıca hata sayacı)
   [NET_EVENTS.ACCOUNT_DELETE]: { scope: 'socket', max: 3, windowMs: 60_000 },
   [NET_EVENTS.ACCOUNT_BUY_FLAG]: { scope: 'account', max: 30, windowMs: 60_000 },
   [NET_EVENTS.ACCOUNT_BUY_COSMETIC]: { scope: 'account', max: 30, windowMs: 60_000 },
@@ -377,17 +379,15 @@ function stopLobbyCountdown(room) {
 // MAÇ KURULUMU: boş slotları Aktif AI Komutanlarla doldur
 // ---------------------------------------------------------------------
 function fillWithAI(room) {
-  const usedNames = new Set([...room.players.values()].map((p) => p.name));
-  const pool = AI_COMMANDERS.filter((n) => !usedNames.has(n));
-  let poolIdx = 0;
-
   const target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  // Revizyon 48: her maçta rastgele, birbirinden FARKLI ve insan adlarıyla çakışmayan botlar (js/data/botNames.js)
+  const names = pickBotNames(Math.max(0, target - room.players.size), [...room.players.values()].map((p) => p.name));
+  let nameIdx = 0;
   while (room.players.size < target) {
     const slot = freeSlot(room);
     if (slot === -1) break;
 
-    const name = pool[poolIdx % pool.length] || `Kmd. AI-${slot + 1}`;
-    poolIdx++;
+    const name = names[nameIdx++] || `Kmd. AI-${slot + 1}`;
 
     const id = `ai_${randomUUID().slice(0, 8)}`;
     room.players.set(id, {
@@ -1540,6 +1540,51 @@ function handleAccountLink(socket, p, ack) {
   return undefined;
 }
 
+/**
+ * account:recoveryCreate {} (ack) -> { ok, code }
+ * Oturumdaki hesaba Kurtarma Kodu üretir (eskisi geçersiz olur). Kod yalnızca bu yanıtta döner; sunucuda yalnızca özeti durur.
+ */
+function handleRecoveryCreate(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const acc = store.get(socket.data.accountId);
+  if (!acc) return done({ ok: false, reason: 'no_account' });
+  const res = store.createRecoveryCode(acc);
+  if (!res.ok) return done({ ok: false, reason: res.reason });
+  console.log('[hesap] kurtarma kodu üretildi.');
+  done({ ok: true, code: res.code, wallet: store.wallet(acc) });
+  pushAccount(socket, acc);
+  return undefined;
+}
+
+/**
+ * account:recover { code } (ack) -> { ok, accountId, secret, wallet }
+ * Kurtarma Koduyla hesaba girer (Google / Apple kapalıyken de çalışır). Yanlış kod IP hata sayacına yazılır
+ * (30 hata / 10 dk -> 5 dk engel); kod 10 hane x 32 karakter olduğundan kaba kuvvetle tahmin edilemez.
+ */
+function handleAccountRecover(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const ip = socket.data.ip || null;
+  if (!p || typeof p !== 'object' || typeof p.code !== 'string') return done({ ok: false, reason: 'invalid_payload' });
+  if (ipGuard.isAuthBlocked(ip)) return done({ ok: false, reason: 'rate_limited' });
+  const cur = store.get(socket.data.accountId);
+  if (cur && accountBusy(cur.id)) return done({ ok: false, reason: 'in_match' });
+  const target = store.ownerOfRecovery(p.code);
+  if (!target) {
+    if (ipGuard.recordAuthFail(ip)) console.warn('[güvenlik] çok sayıda yanlış kurtarma kodu: IP geçici engellendi.');
+    return done({ ok: false, reason: 'bad_code' });
+  }
+  if ((!cur || cur.id !== target.id) && accountBusy(target.id)) return done({ ok: false, reason: 'account_busy' });
+  const res = store.recoverAccount(cur, p.code);
+  if (!res.ok) return done({ ok: false, reason: res.reason });
+  if (cur && cur.id !== res.account.id) leaderboard.builtAt = -Infinity;
+  const acc = res.account;
+  socket.data.accountId = acc.id;
+  console.log('[hesap] kurtarma kodu ile giriş.');
+  done({ ok: true, accountId: acc.id, secret: res.secret, wallet: store.wallet(acc) });
+  pushAccount(socket, acc);
+  return undefined;
+}
+
 /** account:logout (ack): soketin hesap bağını çözer (maçtaysa oyuncu ayrılmış sayılır). Hesap SİLİNMEZ. */
 function handleAccountLogout(socket, p, ack) {
   const done = typeof ack === 'function' ? ack : noop;
@@ -1701,16 +1746,15 @@ function tutorialNote(ctx, kind) {
   }
 }
 
-/** tutorial:skip (ack): eğitimi geç. Bayrak true olur; sürmekte olan eğitim odasında takip kapanır. */
+/**
+ * tutorial:skip (ack): Revizyon 48'den beri eğitim ZORUNLUDUR; atlama YOKTUR. Olay yalnızca eski istemciler için kayıtlı kalır
+ * ve her zaman reddedilir (bayrak değişmez, takip kapanmaz). Bayrak yalnızca 4 adım sunucuda doğrulanınca true olur.
+ */
 function handleTutorialSkip(socket, ack) {
   const done = typeof ack === 'function' ? ack : noop;
   const acc = store.get(socket.data.accountId);
   if (!acc) return done({ ok: false, reason: 'no_account' });
-  const room = rooms.get(socket.data.roomId);
-  if (room && room.tutorial) room.tutorial.skipped = true;
-  const res = store.skipTutorial(acc);
-  done({ ...res, wallet: store.wallet(acc) });
-  if (res.ok) pushAccount(socket, acc);
+  done({ ok: false, reason: 'not_allowed', wallet: store.wallet(acc) });
 }
 
 function handleAttack(socket, p) {
@@ -1989,6 +2033,8 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.ACCOUNT_HELLO, (p) => handleAccountHello(socket, p));
   on(NET_EVENTS.ACCOUNT_CLAIM, (p, ack) => handleAccountClaim(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_LINK, (p, ack) => handleAccountLink(socket, p, ack));
+  on(NET_EVENTS.ACCOUNT_RECOVERY_CREATE, (p, ack) => handleRecoveryCreate(socket, p, typeof p === 'function' ? p : ack));
+  on(NET_EVENTS.ACCOUNT_RECOVER, (p, ack) => handleAccountRecover(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_LOGOUT, (p, ack) => handleAccountLogout(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.ACCOUNT_DELETE, (p, ack) => handleAccountDelete(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.LEADERBOARD_GET, (p, ack) => handleLeaderboard(socket, p, ack));
@@ -2175,6 +2221,7 @@ export const _crashGuard = crashGuard;
 export const _sweepRooms = sweepRooms;
 export const _accountRoom = accountRoom;
 export const _destroyRoom = destroyRoom;
+export const _fillWithAI = fillWithAI;
 export const _restoreRooms = restoreRooms;
 
 // ---------------------------------------------------------------------
