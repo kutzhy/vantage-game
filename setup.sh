@@ -432,7 +432,7 @@ Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "
 1. `npm i @capacitor-community/admob` + `npx cap sync` (bu depoda KURULU DEĞİL). Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
 2. AdMob konsolu: ödüllü + geçiş reklam birimleri; "Gizlilik ve mesajlaşma": AB düzenlemeleri mesajı + ABD eyalet mesajı + iOS IDFA açıklaması; ödüllü birimde SSV açık, geri çağrı URL'si `https://<alan-adı>/ssv/admob`.
 3. Sunucu ortamı: `VANTAGE_SSV=1`. Derleme ortamı: `VITE_ADMOB_ANDROID_REWARDED/INTERSTITIAL`, `VITE_ADMOB_IOS_REWARDED/INTERSTITIAL`, canlıya geçerken `VITE_ADMOB_LIVE=1`. Geliştirmede Google TEST birimleri kullanılır.
-4. Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
+4. Yaş kapısı KAPALI (js/systems/AgeGate.js AGE_GATE.enabled). Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
 5. Kill switch: `VANTAGE_FLAGS_OFF=ads` ödüllü talebi kapatır; istemci geçiş reklamını da durdurur.
 __VANTAGE_EOF__
 
@@ -57806,6 +57806,7 @@ cat > "js/systems/AgeGate.js" << '__VANTAGE_EOF__'
 const KEY = 'vantage_age_gate_v1';
 
 export const AGE_GATE = Object.freeze({
+  enabled: false,      // R92 karar: yaş kapısı KAPALI (yasal zorunluluk yok). true yapılırsa giriş ekranında sorulur.
   adultAge: 13,        // oyuna girmek için asgari yaş
   personalizedAge: 16, // altı: kişiselleştirilmemiş reklam (GDPR-K ülkeye göre 13-16 arası; en temkinli değer)
 });
@@ -57819,6 +57820,7 @@ export class AgeGate {
   /** @param {{storage?:Storage}} [opts] */
   constructor(opts = {}) {
     this.storage = safeStorage(opts.storage);
+    this.enabled = opts.enabled !== undefined ? opts.enabled === true : AGE_GATE.enabled === true;
     this._mem = null;
   }
 
@@ -57839,8 +57841,8 @@ export class AgeGate {
 
   /** 'ok' | 'blocked' | null (henüz cevaplanmadı) */
   state() { const v = this._read(); return v ? v.state : null; }
-  isOk() { return this.state() === 'ok'; }
-  isBlocked() { return this.state() === 'blocked'; }
+  isOk() { return !this.enabled || this.state() === 'ok'; }
+  isBlocked() { return this.enabled && this.state() === 'blocked'; }
 
   /** @param {boolean} adult 13 veya üzeri mi */
   answer(adult) { this._write({ state: adult ? 'ok' : 'blocked', at: Date.now(), under16: false }); }
@@ -57852,7 +57854,7 @@ export class AgeGate {
   }
 
   /** Reklam isteği kişiselleştirmesiz mi olmalı? */
-  nonPersonalized() { const v = this._read(); return !!(v && v.under16); }
+  nonPersonalized() { const v = this._read(); return this.enabled && !!(v && v.under16); }
 }
 __VANTAGE_EOF__
 

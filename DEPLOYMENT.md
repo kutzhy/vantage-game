@@ -401,5 +401,5 @@ Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "
 1. `npm i @capacitor-community/admob` + `npx cap sync` (bu depoda KURULU DEĞİL). Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
 2. AdMob konsolu: ödüllü + geçiş reklam birimleri; "Gizlilik ve mesajlaşma": AB düzenlemeleri mesajı + ABD eyalet mesajı + iOS IDFA açıklaması; ödüllü birimde SSV açık, geri çağrı URL'si `https://<alan-adı>/ssv/admob`.
 3. Sunucu ortamı: `VANTAGE_SSV=1`. Derleme ortamı: `VITE_ADMOB_ANDROID_REWARDED/INTERSTITIAL`, `VITE_ADMOB_IOS_REWARDED/INTERSTITIAL`, canlıya geçerken `VITE_ADMOB_LIVE=1`. Geliştirmede Google TEST birimleri kullanılır.
-4. Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
+4. Yaş kapısı KAPALI (js/systems/AgeGate.js AGE_GATE.enabled). Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
 5. Kill switch: `VANTAGE_FLAGS_OFF=ads` ödüllü talebi kapatır; istemci geçiş reklamını da durdurur.

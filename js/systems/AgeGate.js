@@ -8,6 +8,7 @@
 const KEY = 'vantage_age_gate_v1';
 
 export const AGE_GATE = Object.freeze({
+  enabled: false,      // R92 karar: yaş kapısı KAPALI (yasal zorunluluk yok). true yapılırsa giriş ekranında sorulur.
   adultAge: 13,        // oyuna girmek için asgari yaş
   personalizedAge: 16, // altı: kişiselleştirilmemiş reklam (GDPR-K ülkeye göre 13-16 arası; en temkinli değer)
 });
@@ -21,6 +22,7 @@ export class AgeGate {
   /** @param {{storage?:Storage}} [opts] */
   constructor(opts = {}) {
     this.storage = safeStorage(opts.storage);
+    this.enabled = opts.enabled !== undefined ? opts.enabled === true : AGE_GATE.enabled === true;
     this._mem = null;
   }
 
@@ -41,8 +43,8 @@ export class AgeGate {
 
   /** 'ok' | 'blocked' | null (henüz cevaplanmadı) */
   state() { const v = this._read(); return v ? v.state : null; }
-  isOk() { return this.state() === 'ok'; }
-  isBlocked() { return this.state() === 'blocked'; }
+  isOk() { return !this.enabled || this.state() === 'ok'; }
+  isBlocked() { return this.enabled && this.state() === 'blocked'; }
 
   /** @param {boolean} adult 13 veya üzeri mi */
   answer(adult) { this._write({ state: adult ? 'ok' : 'blocked', at: Date.now(), under16: false }); }
@@ -54,5 +56,5 @@ export class AgeGate {
   }
 
   /** Reklam isteği kişiselleştirmesiz mi olmalı? */
-  nonPersonalized() { const v = this._read(); return !!(v && v.under16); }
+  nonPersonalized() { const v = this._read(); return this.enabled && !!(v && v.under16); }
 }
