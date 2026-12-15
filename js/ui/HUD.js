@@ -40,7 +40,7 @@ import { ensureBuildingArt } from './BuildingArt.js';
 import { ensureShipArt, SHIP_TEX_W, SHIP_TEX_H } from './ShipArt.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { MatchReportPanel } from './MatchReport.js';
-import { reportYouLine } from '../data/social.js';
+import { reportYouLine, bombFacts, tradeRiskLine } from '../data/social.js';
 import { EMOTES, getEmote, emotePrice } from '../data/emotes.js';
 import { ModalHost } from './Modal.js';
 import { HOWTO_DOC } from '../data/howto.js';
@@ -1805,7 +1805,8 @@ export class HUD {
     if (!show) return;
     const how = tg.payWith === 'gold' ? 'Altın' : 'Jeton';
     const hint = tg.tile === null ? 'haritaya dokunarak hedef seç' : tg.valid ? 'tekrar dokun veya ATEŞLE' : 'geçersiz hedef';
-    const txt = `${BOMBS[tg.bomb].name.toLocaleUpperCase('tr-TR')} (${how})  •  ${hint}`;
+    const facts = tg.tile === null ? bombFacts(COMBAT_CONFIG.bombs.types[tg.bomb]) : '';
+    const txt = `${BOMBS[tg.bomb].name.toLocaleUpperCase('tr-TR')} (${how})  •  ${facts ? `${facts}  •  hedef seç` : hint}`;
     if (this.tgBanner.text !== txt) this.tgBanner.setText(txt);
     this.tgFire.setEnabled(tg.tile !== null && tg.valid);
   }
@@ -3130,7 +3131,7 @@ export class HUD {
       if (binfo.id === 'PORT' && binfo.built > 0) {
         // Liman: savaş gemisi (gümrük) durumu
         const wst = w.warshipState(t);
-        lines[2] = wst.has ? 'Savaş gemisi konuşlu: gümrük açık' : '';
+        lines[2] = wst.has ? 'Savaş gemisi konuşlu: gümrük açık' : tradeRiskLine();
       }
       // Revizyon 53: koruma alanı yazısı (haritada işaretli daire)
       if (binfo.id === 'SAM') lines[2] = `Koruma alanı: ${COMBAT_CONFIG.bombs.samRange} karo (haritada daire)  •  füzeleri engeller`;
@@ -3528,9 +3529,7 @@ export class HUD {
     const a = this._troopAnim;
     if (runtime.reduceMotion || this._troopShown === undefined) { this._troopAnim = null; this._troopShown = target; return target; }
     if (a) {
-      if (target !== a.to) { // hedef animasyon sırasında değişti: bulunduğu yerden devam
-        this._troopAnim = { from: this._troopShown, to: target, t0: now };
-      }
+      if (target !== a.to) a.to = target; // hedef akarken değişir (üretim): t0 SIFIRLANMAZ, yoksa sayaç donar
     } else {
       const base = Math.max(100, this._troopShown);
       if (Math.abs(target - this._troopShown) >= 0.05 * base) this._troopAnim = { from: this._troopShown, to: target, t0: now };

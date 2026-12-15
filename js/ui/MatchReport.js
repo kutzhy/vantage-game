@@ -9,7 +9,7 @@
 // Veri sunucudan gelir (server/matchReport.js -> reportFor); bu dosya yalnızca gösterir.
 // Görünüm: "Savaş Odası" (mat metal plaka, kehribar vurgu, keskin köşe). HUD'un üretici yardımcılarını kullanır.
 // =====================================================================
-import { REPORT_RULES, MVP_CATEGORIES, fmtInt, reportYouLine, mvpHasWinner } from '../data/social.js';
+import { REPORT_RULES, MVP_CATEGORIES, fmtInt, reportYouLine, mvpHasWinner, matchShareText, myReportRank, shareText, shareToast } from '../data/social.js';
 import { THEME, THEME_CSS } from './Theme.js';
 import { fmtClock } from '../utils/format.js';
 import { PAL, PAL_CSS } from './Plates.js';
@@ -58,6 +58,7 @@ export class MatchReportPanel {
     this.title = h._title('MAÇ RAPORU', 20, THEME_CSS.text, DEPTH + 1);
     this.sub = h._text('', 11, THEME_CSS.textDim, false, DEPTH + 1);
     this.closeBtn = h._button('KAPAT', 92, 30, () => this.hide(), { depth: DEPTH + 1, size: 13 });
+    this.shareBtn = h._button('PAYLAŞ', 92, 30, () => this.share(), { depth: DEPTH + 1, size: 13 });
 
     // Maçın yıldızları
     this.mvps = MVP_CATEGORIES.map((cat) => {
@@ -84,11 +85,21 @@ export class MatchReportPanel {
     this.youLine = h._text('', 14, PAL_CSS.gold, true, DEPTH + 2);
     this.empty = h._text('Bu maç için rapor yok.', 14, THEME_CSS.textSoft, true, DEPTH + 2);
     this.all = [
-      this.dim, this.panel, this.title, this.sub, this.closeBtn,
+      this.dim, this.panel, this.title, this.sub, this.closeBtn, this.shareBtn,
       ...this.mvps.flatMap((m) => [m.bg, m.head, m.name, m.val, m.tag]),
       ...this.headRow, ...this.rows.flatMap((r) => [r.bg, ...r.cells]),
       this.sep, this.youLine, this.empty,
     ];
+  }
+
+  /** Revizyon 87: sonuç metni paylaşılır (kod / link yok). Sıra raporda yoksa o parça atlanır. */
+  async share() {
+    const d = this.data;
+    const text = d && d.me ? matchShareText(d.me, myReportRank(d)) : '';
+    if (!text) return;
+    const res = await shareText(text);
+    const t = shareToast(res, text);
+    if (t && typeof this.hud._toast === 'function') this.hud._toast(t, 'info');
   }
 
   /** Raporu doldurup açar. report: sunucunun gönderdiği özet; youOwner: benim sahip numaram. */
@@ -118,6 +129,7 @@ export class MatchReportPanel {
   _applyContentVisibility() {
     const has = !!this.data;
     this.empty.setVisible(!has);
+    this.shareBtn.setVisible(has && !!this.data.me);
     for (const m of this.mvps) [m.bg, m.head, m.name, m.val].forEach((o) => o.setVisible(has));
     this.headRow.forEach((o) => o.setVisible(has));
     this.youLine.setVisible(has && this.youLine.text !== '');
@@ -195,6 +207,7 @@ export class MatchReportPanel {
     this.title.setPosition(px + PAD, py + 8);
     this.sub.setPosition(px + PAD, py + 28);
     this.closeBtn.setPos(px + pw - PAD - 92, py + 6);
+    this.shareBtn.setPos(px + pw - PAD - 92 * 2 - 8, py + 6);
 
     // Yıldız kartları
     let y = py + HEAD_H + 2;

@@ -42,6 +42,7 @@ import {
   rankedAccess,
   dayKey,
   MILITARY_RANKS,
+  TUTORIAL,
 } from '../config.js';
 import { getCosmetic, normalizeEquipped, COSMETIC_SLOTS } from '../data/cosmetics.js';
 import { canUseEmote, sanitizeEmoteId, cleanOwnedEmotes, EMOTE_COOLDOWN_MS } from '../data/emotes.js';
@@ -189,6 +190,8 @@ const DEFAULT_PROFILE = Object.freeze({
   earnedCosmetics: [],       // kazanılan kozmetik ID'leri (sunucu hesaplar)
   equippedCosmetics: normalizeEquipped(null),
   adsRemoved: false,         // "Reklamları Kaldır" satın alındı mı?
+  adUserId: '',              // R92: AdMob SSV user_id (hesap kimliği)
+  ssvRequired: false,        // R92: sunucu SSV istiyor mu (ödüllü reklamda nonce)
   firstPurchaseDone: false,  // ilk IAP yapıldı mı? (%50 bonus bir kez)
   adsWatched: { date: '', count: 0 }, // günlük ödüllü reklam sayacı (Jeton reklamı)
   xpBoost: { date: '', count: 0 },    // günlük XP x2 sayacı
@@ -300,7 +303,7 @@ export class ClientWorld extends Emitter {
     this.tutorialMatch = false; // bu maç sunucunun eğitim odası mı (lobi / maç başlangıcı bildirir)
     this.tutorialReward = null; // Revizyon 57: eğitimi bitirince sunucunun verdiği { tokens, xp }
     this._tutorialReplay = false; // "Eğitimi Tekrarla": sıradaki lobi eğitim odası olsun (ödülsüz)
-    this.tutorial = { done: { expand: false, factory: false, city: false, attack: false } };
+    this.tutorial = { done: Object.fromEntries(TUTORIAL.steps.map((k) => [k, false])) }; // Revizyon 89: 11 adım
     this._clockSec = null;   // son dakika geri sayımı: son bildirilen kalan saniye
     this._topCache = { at: -Infinity, n: 0, list: [] };
 
@@ -411,6 +414,8 @@ export class ClientWorld extends Emitter {
       earnedCosmetics: Array.isArray(w.earnedCosmetics) ? w.earnedCosmetics : [],
       equippedCosmetics: normalizeEquipped(w.equippedCosmetics),
       adsRemoved: w.adsRemoved,
+      adUserId: typeof w.adUserId === 'string' ? w.adUserId : '',
+      ssvRequired: w.ssvRequired === true,
       firstPurchaseDone: w.firstPurchaseDone,
       adsWatched: w.adsWatched,
       xpBoost: w.xpBoost || { date: '', count: 0 },
@@ -1068,7 +1073,7 @@ export class ClientWorld extends Emitter {
     if (typeof p.winConquestPercent === 'number') this.winConquestPercent = p.winConquestPercent;
     if (p.mode) this.mode = p.mode;
     if (p.tutorial !== undefined) this.tutorialMatch = p.tutorial === true;
-    this.tutorial = { done: { expand: false, factory: false, city: false, attack: false } };
+    this.tutorial = { done: Object.fromEntries(TUTORIAL.steps.map((k) => [k, false])) };
     this.roomId = p.roomId || this.roomId;
     this.suddenDeath = false;
     this.ended = null;

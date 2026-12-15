@@ -111,6 +111,7 @@ export class MenuScene extends Phaser.Scene {
     this._layout();
     this._refresh();
     if (this._entry) openShutters(this); // Revizyon 36: girişten sonra efektli açılış
+    if (this.ads && typeof this.ads.onMenuArrival === 'function') this.ads.onMenuArrival(); // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA)
 
     this._scheduleGuestWarning();
     if (this.world.updateRequired) this.modals.updateRequired(this.world.updateRequired);

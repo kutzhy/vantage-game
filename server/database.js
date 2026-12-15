@@ -47,6 +47,7 @@ import {
 } from './season.js';
 import { ensureCareer, careerView } from './career.js';
 import { isProductionEnv } from './envGuard.js';
+import { validNonce, SSV_PENDING_MS, SSV_MAX_STRIKES, SSV_MAX_PENDING, SSV_MAX_TX } from './ssv.js';
 import { ensureOffers, offersView, purchaseOffer, claimSalary, buyArchive, mergeOffers } from './offers.js';
 import { isOfferProduct } from '../js/data/offers.js';
 
@@ -135,7 +136,7 @@ function fsyncDir(dir) {
 }
 
 const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
-const todayKey = () => dayKey(); // Türkiye gece yarısı (js/config.js -> DAY_RESET)
+const todayKey = (ms) => dayKey(ms); // Türkiye gece yarısı (js/config.js -> DAY_RESET)
 
 export class AccountStore {
   /**
@@ -154,6 +155,7 @@ export class AccountStore {
     // dışarıdan (opts / ALLOW_* bayrakları) ne verilirse verilsin KAPALIDIR. Bu, server.js'teki kapıdan BAĞIMSIZ ikinci bir
     // savunmadır: biri server.js'i ya da bayrakları yanlış yapılandırsa bile depo kendini korur.
     this.production = (opts.production ?? isProductionEnv()) === true;
+    this.ssvRequired = (opts.ssvRequired ?? process.env.VANTAGE_SSV === '1') === true; // R92: AdMob SSV (bkz. server/ssv.js)
     // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI.
     this.authBonusEnabled = !this.production && opts.authBonusEnabled !== false;
     // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI
@@ -296,7 +298,7 @@ export class AccountStore {
     return acc.tutorialAttempts;
   }
 
-  /** Bayrak true olur (4 adım bitti ya da oyuncu atladı). Ödülü ÇAĞIRAN verir (server.js tutorialNote); atlama ödül vermez. */
+  /** Bayrak true olur (11 adım bitti ya da oyuncu atladı). Ödülü ÇAĞIRAN verir (server.js tutorialNote); atlama ödül vermez. */
   completeTutorial(acc) {
     if (acc.hasCompletedTutorial === true) return { ok: false, reason: 'already_done' };
     acc.hasCompletedTutorial = true;
@@ -407,6 +409,61 @@ export class AccountStore {
   }
 
   // ----- Hesap yaşam döngüsü -----
+  // -------------------------------------------------------------------
+  // R92: AdMob SSV defteri (acc.ssv = { pending:[{n,at,placement}], strikes:{date,count}, tx:[] })
+  // -------------------------------------------------------------------
+  _ssv(acc) {
+    if (!acc.ssv || typeof acc.ssv !== 'object') acc.ssv = { pending: [], strikes: { date: '', count: 0 }, tx: [] };
+    if (!Array.isArray(acc.ssv.pending)) acc.ssv.pending = [];
+    if (!Array.isArray(acc.ssv.tx)) acc.ssv.tx = [];
+    if (!acc.ssv.strikes || typeof acc.ssv.strikes !== 'object') acc.ssv.strikes = { date: '', count: 0 };
+    return acc.ssv;
+  }
+
+  /** Süresi dolan doğrulanmamış ödülleri ihlal olarak sayar. */
+  ssvSweep(acc, now) {
+    const l = this._ssv(acc);
+    const today = todayKey(now);
+    const keep = [];
+    for (const p of l.pending) {
+      if (now - p.at <= SSV_PENDING_MS) { keep.push(p); continue; }
+      l.strikes = l.strikes.date === today ? { date: today, count: l.strikes.count + 1 } : { date: today, count: 1 };
+    }
+    l.pending = keep;
+    return l;
+  }
+
+  /** ad_reward öncesi: nonce geçerli mi, hesap bugün ihlal sınırında mı? Geçerliyse bekleyene yazar. */
+  ssvAdmit(acc, nonce, placement, now) {
+    const l = this.ssvSweep(acc, now);
+    const today = todayKey(now);
+    if (l.strikes.date === today && l.strikes.count >= SSV_MAX_STRIKES) return { ok: false, reason: 'ssv_blocked' };
+    if (!validNonce(nonce)) return { ok: false, reason: 'invalid_payload' };
+    if (l.pending.some((p) => p.n === nonce) || l.tx.includes(`n:${nonce}`)) return { ok: false, reason: 'duplicate' };
+    if (l.pending.length >= SSV_MAX_PENDING) l.pending.shift();
+    l.pending.push({ n: nonce, at: now, placement });
+    return { ok: true };
+  }
+
+  /** Google geri çağrısı doğrulandı: nonce bekleyenden çıkar, transaction_id kaydedilir. */
+  ssvConfirm(accountId, nonce, txId, now = Date.now()) {
+    const acc = this.get(accountId);
+    if (!acc) return { ok: false, reason: 'unknown_user' };
+    const l = this._ssv(acc);
+    if (l.tx.includes(txId)) return { ok: true, duplicate: true };
+    const i = l.pending.findIndex((p) => p.n === nonce);
+    if (i < 0) {
+      // Süresi dolmuş (ihlal yazılmış) olabilir: geç doğrulama geçerli sayılır, işlem kimliği yine kaydedilir
+      l.tx = [...l.tx, txId, `n:${nonce}`].slice(-SSV_MAX_TX);
+      this._markDirty();
+      return { ok: true, late: true };
+    }
+    l.pending.splice(i, 1);
+    l.tx = [...l.tx, txId, `n:${nonce}`].slice(-SSV_MAX_TX);
+    this._markDirty();
+    return { ok: true };
+  }
+
   /** Yeni hesap açar. secret SADECE bu çağrıda döner. */
   create() {
     const secret = randomBytes(24).toString('hex');
@@ -723,6 +780,8 @@ export class AccountStore {
       earnedCosmetics: this.earnedCosmetics(acc), // maç / zafer / seviye / lig ile kazanılanlar
       equippedCosmetics: normalizeEquipped(acc.equippedCosmetics),
       adsRemoved: acc.adsRemoved,
+      adUserId: acc.id,                   // R92: AdMob SSV user_id (hesap kimliği; gizli anahtar DEĞİL)
+      ssvRequired: this.ssvRequired === true, // R92: istemci ödüllü reklamda nonce (custom_data) gönderir
       firstPurchaseDone: acc.firstPurchaseDone,
       adsWatched: { ...acc.adsWatched },
       authBonusClaimed: acc.authBonusClaimed,
@@ -892,11 +951,15 @@ export class AccountStore {
     }
 
     if (req.kind === 'ad_reward') {
-      // TODO(canlı): AdMob sunucu tarafı doğrulaması (SSV) ile sertleştir.
       if (acc.adsRemoved) return { ok: false, reason: 'ads_removed' }; // Destekçi ödülü zaten otomatik
       const now = Date.now();
       const today = todayKey();
       if (now - acc.lastAdAt < AD_MIN_GAP_MS) return { ok: false, reason: 'too_fast' };
+      // R92 SSV: ödül hemen verilir (Google önerisi), nonce doğrulama bekleyene yazılır; doğrulanmayan ödül ihlal sayılır
+      if (this.ssvRequired) {
+        const gate = this.ssvAdmit(acc, req.nonce, req.placement === 'xp2' ? 'xp2' : 'store', now);
+        if (!gate.ok) return gate;
+      }
 
       if (req.placement === 'xp2') {
         // Son maçın XP'sini ikiye katla (günde ADS.xpBoostPerDay kez, maç başına bir kez)

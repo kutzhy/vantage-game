@@ -34,6 +34,7 @@ export function decideBack(scenes, actions) {
       if (typeof sc.onBackButton === 'function' && sc.onBackButton()) return 'game';
       return 'game'; // maçta uygulama hiçbir koşulda kapanmaz
     }
+    if (sc._inputModal && sc._inputModal.state && !sc._inputModal.state.closed) { sc._inputModal.cancel(); return 'modal'; }
     if (sc.modal && sc.modal.isOpen) { sc.modal.close(); return 'modal'; }
     if (sc._busy) return 'busy'; // sunucu isteği sürüyor (silme, satın alma ...)
     if (SUB_SCENES.includes(key)) { actions.toMenu(sc); return 'menu'; }

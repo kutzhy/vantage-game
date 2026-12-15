@@ -71,6 +71,7 @@ class TestAuthProvider {
 class TestAdProvider {
   constructor() { this.isTest = true; }
   showRewarded({ reward, rewardText, onStart }) { return testRewardedAd({ seconds: 3, reward, rewardText, onStart }); }
+  showInterstitial({ onStart }) { return testRewardedAd({ seconds: 2, reward: 0, rewardText: 'Test geçiş reklamı', onStart }).then((r) => ({ shown: !!(r && r.completed) })); }
   cancel() { cancelTestAd(); }
 }
 

@@ -1,24 +1,26 @@
 // =====================================================================
 // VANTAGE: World PvP - js/ui/Tutorial.js
-// İlk maç eğitimi - Revizyon 57: HİBRİT YÖNTEM (A'nın adım yapısı + B'nin hafif ipucu dili). 2-3 dakika, "yaparak öğren".
+// İlk maç eğitimi - Revizyon 57: HİBRİT YÖNTEM (A'nın adım yapısı + B'nin hafif ipucu dili), "yaparak öğren".
+// Revizyon 89: 11 ADIM (6-8 dk), tek uzun eğitim + ilerleme çubuğu: tüm binalar kurdurulur, İSTİFLEME (aynı binayı üst üste koyma) öğretilir, bomba attırılır.
 //
 // KURAL: Eğitim yalnızca SUNUCUNUN eğitim odası olarak açtığı maçta çalışır (world.tutorialMatch; MATCH_START'ta `tutorial: true`).
 //   Odada botlar TAMAMEN PASİF ve ZAYIFTIR (sunucu: AI.setPassive + TUTORIAL.botTroopCap).
 //
 // Akış:
-//   1) KOMUTAN BRİFİNGİ (1A): 5 sn'lik tek ekran: "Komutan, 3 görevin var" -> doğrudan oyun. Dokununca erken başlar.
-//   2) 4 ADIM (2A), sırayla: GENİŞLE -> FABRİKA -> ŞEHİR -> SALDIR. Her adımda YALNIZCA o adımın düğmesi açıktır (hud.tutLock), diğerleri soluk ve kilitli.
+//   1) KOMUTAN BRİFİNGİ (1A): 5 sn'lik tek ekran: 11 görevin özeti -> doğrudan oyun. Dokununca erken başlar.
+//   2) 11 ADIM (2A), sırayla: GENİŞLE, FABRİKA, ŞEHİR, ÜST ÜSTE (2. Fabrika aynı yere), KARAKOL, LİMAN, SAVAŞ GEMİSİ, SAM, SİLO, BOMBA, SALDIR.
+//      Her adımda YALNIZCA o adımın düğmesi açıktır (hud.tutLock), diğerleri soluk ve kilitli. Üst üste adımında hayalet yalnızca mevcut Fabrikanın üstünde geçerlidir.
 //   3) GÖRSEL YÖNLENDİRME (3B): OK YOK. Hedefin (karo / düğme / kart) çevresinde ince, mat, durağan bir çerçeve + kısa bir metin balonu.
-//   4) İLK ZAFER (10A): 4. adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
+//   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
 //   6) ATLA (9A): her adımda küçük ATLA düğmesi. Atlayan eğitim ödülünü (Jeton + XP) KAYBEDER (sunucu bayrağı kapatır, ödül vermez); onay istenir.
-// Ödül yalnızca sunucudan gelir (tutorial:complete { reward }). Sunucu dört çekirdek adımı bağımsız doğrular.
-// Eski ileri bölümler (karakol, liman, gemi, SAM, silo, bomba, ittifak, tepki) ve 7 sayfalık brifing KALDIRILDI: SAM / Liman / Füze gibi yeni öğeler
-// oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
+// Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
+// İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
 import { OWNER, TERRAIN, MAP_SIZE, MAP_WIDTH } from '../systems/Map.js';
 import { BUILDINGS, ECONOMY, TUTORIAL } from '../config.js';
+import { TRADE_CONFIG } from '../systems/Trade.js';
 import { ModalHost } from './Modal.js';
 import { TutorialModals } from './TutorialModals.js';
 import { PAL, PAL_CSS } from './Plates.js';
@@ -40,23 +42,49 @@ export function tutorialEligible(world, mode) {
   return mode === 'casual' && !!world && world.tutorialMatch === true;
 }
 
-/** Brifing ekranının metni (1A): 3 görev. */
+/** Brifing ekranının metni (1A): 11 görev, beş satırda özet. */
 export const BRIEFING = Object.freeze({
   title: 'KOMUTAN BRİFİNGİ',
-  lead: 'Komutan brifingi: 3 görev.',
-  items: Object.freeze(['1  Toprağını genişlet', '2  Fabrika ve Şehir kur', '3  Zayıf rakibi fethet']),
+  lead: 'Komutan brifingi: 11 görev.',
+  items: Object.freeze([
+    '1  Toprağını genişlet',
+    '2  Fabrika ve Şehir kur, üst üste yığ',
+    '3  Karakol, Liman ve Savaş Gemisi kur',
+    '4  SAM ve Füze Silosu kur, bomba at',
+    '5  Zayıf rakibi fethet',
+  ]),
   foot: 'Botlar saldırmaz. Harekât başlıyor.',
 });
 
-/** Dört çekirdek adım (sunucu bağımsız doğrular). `allow`: bu adımda açık olan denetimler (2A). */
+/** Bina adı (Savaş Gemisi BUILDINGS içinde değil, İNŞA menüsünde ayrı kart). */
+export function buildName(id) {
+  return id === 'WARSHIP' ? 'Savaş Gemisi' : BUILDINGS[id].name;
+}
+
+const stackPct = Math.round(ECONOMY.factoryStackEfficiency * 100);
+const buildBody = (name, extra) => `İNŞA, ${name.toLocaleUpperCase('tr-TR')}, yer seç, İNŞA ET. ${extra}`;
+
+/** 11 adım (sunucu bağımsız doğrular). `allow`: bu adımda açık olan denetimler (2A). `done`: GÖREV TAMAM başlığı. */
 export const STEPS = Object.freeze([
-  { id: 'expand', title: 'GENİŞLE', body: 'Parlak çerçevedeki boş araziye ÇİFT dokun.', bubble: 'Çift dokun', allow: Object.freeze(['pct']) },
-  { id: 'factory', building: 'FACTORY', title: 'FABRİKA KUR', body: 'İNŞA, FABRİKA, yer seç, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın.', bubble: 'FABRİKA', allow: Object.freeze(['build']) },
-  { id: 'city', building: 'CITY', title: 'ŞEHİR KUR', body: 'Aynı adımlar: İNŞA, ŞEHİR, yer seç, İNŞA ET. Asker kapasiteni artırır.', bubble: 'ŞEHİR', allow: Object.freeze(['build']) },
-  { id: 'attack', title: 'SALDIR', body: 'Zayıf rakibe dokun, kartta SALDIR\'a bas. Botlar saldırmaz.', bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.', bubble: 'Dokun, SALDIR', allow: Object.freeze([]) },
+  { id: 'expand', title: 'GENİŞLE', body: 'Parlak çerçevedeki boş araziye ÇİFT dokun.', bubble: 'Çift dokun', allow: Object.freeze(['pct']), done: 'GENİŞLEME BAŞLADI', name: 'Genişleme' },
+  { id: 'factory', building: 'FACTORY', title: 'FABRİKA KUR', body: 'İNŞA, FABRİKA, yer seç, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın.', bubble: 'FABRİKA', allow: Object.freeze(['build']), done: 'FABRİKA KURULDU', name: 'Fabrika' },
+  { id: 'city', building: 'CITY', title: 'ŞEHİR KUR', body: 'Aynı adımlar: İNŞA, ŞEHİR, yer seç, İNŞA ET. Asker kapasiteni artırır.', bubble: 'ŞEHİR', allow: Object.freeze(['build']), done: 'ŞEHİR KURULDU', name: 'Şehir' },
+  {
+    id: 'stack', building: 'FACTORY', stackOnly: true, title: 'ÜST ÜSTE KUR',
+    body: `Aynı bina aynı yere tekrar kurulabilir (yığın): İNŞA, FABRİKA, mevcut Fabrikanın ÜSTÜNE dokun, İNŞA ET. Her ek Fabrika %${stackPct} verimle çalışır.`,
+    bubble: 'Fabrikanın üstü', placeLabel: 'Üstüne dokun', allow: Object.freeze(['build']), done: 'FABRİKALAR ÜST ÜSTE KURULDU', name: 'Üst üste kurma',
+  },
+  { id: 'post', building: 'DEFENSE_POST', title: 'KARAKOL KUR', body: buildBody('Savunma Karakolu', 'Menzilindeki düşman kaybını 3 katına çıkarır.'), bubble: 'KARAKOL', allow: Object.freeze(['build']), done: 'KARAKOL KURULDU', name: 'Karakol' },
+  { id: 'port', building: 'PORT', title: 'LİMAN KUR', body: buildBody('Liman', 'Liman kıyıya kurulur; deniz çıkarması ve +15K/dk.'), bodyFar: 'Liman kıyıya kurulur. Kıyıya doğru genişle (çift dokun); kıyıya ulaşınca Liman kurulabilir.', bubble: 'LİMAN', allow: Object.freeze(['build']), done: 'LİMAN KURULDU', name: 'Liman' },
+  { id: 'ship', building: 'WARSHIP', title: 'SAVAŞ GEMİSİ KUR', body: 'İNŞA, SAVAŞ GEMİSİ, Limana yakın denize dokun, İNŞA ET.', bubble: 'GEMİ', placeLabel: 'Denize dokun', allow: Object.freeze(['build']), done: 'SAVAŞ GEMİSİ KURULDU', name: 'Savaş Gemisi' },
+  { id: 'sam', building: 'SAM', title: 'SAM KUR', body: buildBody('SAM', 'Menzilindeki gelen füzeleri engelleyebilir.'), bubble: 'SAM', allow: Object.freeze(['build']), done: 'SAM KURULDU', name: 'SAM' },
+  { id: 'silo', building: 'MISSILE_SILO', title: 'FÜZE SİLOSU KUR', body: buildBody('Füze Silosu', 'Bomba fırlatmak için gerekir.'), bubble: 'SİLO', allow: Object.freeze(['build']), done: 'FÜZE SİLOSU KURULDU', name: 'Füze Silosu' },
+  { id: 'bomb', title: 'BOMBA AT', body: 'BOMBA AT düğmesine, sonra Napalm\'a bas.', bubble: 'BOMBA AT', allow: Object.freeze(['bomb']), done: 'BOMBA ATILDI', name: 'Bomba' },
+  { id: 'attack', title: 'SALDIR', body: 'Zayıf rakibe dokun, kartta SALDIR\'a bas. Botlar saldırmaz.', bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.', bubble: 'Dokun, SALDIR', allow: Object.freeze([]), done: 'SALDIRI BAŞLADI', name: 'Saldırı' },
 ]);
+const IDX = Object.freeze(Object.fromEntries(STEPS.map((x, i) => [x.id, i])));
+const ATTACK = STEPS[IDX.attack];
 const TOTAL = STEPS.length;
-const NAMES = ['Genişleme', 'Fabrika', 'Şehir', 'Saldırı'];
 
 export class Tutorial {
   /**
@@ -179,7 +207,9 @@ export class Tutorial {
     this.tag = this._own(h._text(`GÖREV 1/${TOTAL}`, SZ.tag, PAL_CSS.info, true, DEPTH + 1));
     this.title = this._own(h._text('', SZ.title, THEME_CSS.text, true, DEPTH + 1));
     this.body = this._own(h._text('', SZ.body, THEME_CSS.textSoft, false, DEPTH + 1));
-    this.dots = Array.from({ length: TOTAL }, () => this._own(h._reg(this.scene.add.rectangle(0, 0, 8, 8, THEME.text, 0.3), DEPTH + 1)));
+    // Revizyon 89: 11 adım için ilerleme ÇUBUĞU (kutunun üst kenarında ince, mat şerit; noktalar 11 adımda sığmıyordu)
+    this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
+    this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
     this.skipBtn = h._button('ATLA', 64, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1 });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
@@ -189,7 +219,7 @@ export class Tutorial {
     this.bTxt = this._own(h._text('', 12, THEME_CSS.text, true, 97));
     // 1A: brifing
     this.brDim = this._own(h._rect(10, 10, THEME.shadow, 0.72, 97, null));
-    this.brPanel = this._own(h._rect(320, 200, THEME.panel, 1, 98, null));
+    this.brPanel = this._own(h._rect(320, 240, THEME.panel, 1, 98, null));
     this.brPanel.setStrokeStyle(1, THEME.line, 1);
     this.brTitle = this._own(h._text(BRIEFING.title, 17, PAL_CSS.gold, true, 99));
     this.brLead = this._own(h._text(BRIEFING.lead, 14, THEME_CSS.text, false, 99));
@@ -230,7 +260,11 @@ export class Tutorial {
     this.tag.setPosition(x + 14, y + 7);
     this.title.setPosition(x + 14, y + 22);
     this.body.setPosition(x + 14, y + 22 + this.title.height + 4);
-    this.dots.forEach((d, i) => d.setPosition(x + bw - 14 - (TOTAL - 1 - i) * 11, y + 14));
+    this.barBg.setPosition(x, y);
+    h._resizeRect(this.barBg, bw, 4);
+    this.barFg.setPosition(x, y);
+    this._barW = bw;
+    this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
     this.skipBtn.setPos(x + bw - 64 - 10, y + bh - BTN_H - 8);
     this._layoutBrief();
@@ -244,8 +278,15 @@ export class Tutorial {
     this.title.setColor(THEME_CSS.text);
     this.body.setText(body);
     this.accent.setFillStyle(color, 1);
-    this.dots.forEach((d, i) => d.setFillStyle(i <= this.step ? PAL.info : THEME.text, i <= this.step ? 1 : 0.3));
     this._lw = -1;
+  }
+
+  /** İlerleme çubuğu: biten görev sayısı / 11 (GÖREV TAMAM gösterilirken o görev de sayılır). */
+  _syncBar() {
+    if (!this.barFg || !this._barW) return;
+    const done = this.step + (this.state === 'celebrate' ? 1 : 0);
+    this.hud._resizeRect(this.barFg, Math.max(1, Math.round(this._barW * Math.min(1, done / TOTAL))), 4);
+    this.barFg.setFillStyle(this.state === 'celebrate' ? PAL.ok : PAL.info, 1);
   }
 
   _setText(step) {
@@ -257,7 +298,7 @@ export class Tutorial {
   _boxShown(v) {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
-    [this.box, this.accent, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
+    [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
     this.skipBtn.setVisible(v);
   }
 
@@ -300,7 +341,7 @@ export class Tutorial {
     const W = h.w;
     const H = h.h;
     const pw = Math.min(340, W - 24);
-    const ph = Math.min(H - 16, 210);
+    const ph = Math.min(H - 16, 246);
     const px = Math.round((W - pw) / 2);
     const py = Math.round(Math.max(8, (H - ph) / 2));
     h._resizeRect(this.brDim, W, H);
@@ -338,7 +379,7 @@ export class Tutorial {
     const s = this.state === 'brief' ? null : STEPS[this.step];
     const allow = s && this.state !== 'victory' ? s.allow : [];
     this.hud.tutLock = new Set(allow);
-    this.hud.buildLock = s && s.building && this.state === 'run' ? { allow: s.building } : null;
+    this.hud.buildLock = s && s.building && this.state === 'run' ? { allow: s.building, stackOnly: !!s.stackOnly } : null; // stackOnly: hayalet yalnızca mevcut binanın üstünde geçerli (Revizyon 89)
     this._dimLocked();
   }
 
@@ -393,12 +434,12 @@ export class Tutorial {
     this.title.setText(label);
     this.title.setColor(PAL_CSS.ok);
     this.body.setText(customMsg || (this.step + 1 >= TOTAL ? 'Saldırı başladı. Zayıf rakip karosu fethedilmeli.' : 'GÖREV TAMAM. Sıradaki göreve geçiliyor…'));
-    if (this.learned.indexOf(NAMES[this.step]) < 0) this.learned.push(NAMES[this.step]);
-    this.dots[this.step].setFillStyle(PAL.ok, 1);
+    if (this.learned.indexOf(STEPS[this.step].name) < 0) this.learned.push(STEPS[this.step].name);
     if (this.step + 1 >= TOTAL) this._atkBase = this.world.map.tileCount[this.world.youOwner];
     this._scan = null;
     this._lw = -1;
     this._relayout();
+    this._syncBar();
     if (this.hud.audio) this.hud.audio.play('click');
   }
 
@@ -411,8 +452,9 @@ export class Tutorial {
     if (this.state !== 'run') return;
     if (e.type !== 'attack:start' && e.type !== 'attack:reinforced') return;
     if (e.attacker !== me) return;
-    if (this.step === 0 && e.target === OWNER.NONE) this._complete('GENİŞLEME BAŞLADI');
-    else if (this.step === 3 && e.target !== OWNER.NONE) this._complete('SALDIRI BAŞLADI');
+    const id = STEPS[this.step].id;
+    if (id === 'expand' && e.target === OWNER.NONE) this._complete(STEPS[this.step].done);
+    else if (id === 'attack' && e.target !== OWNER.NONE) this._complete(ATTACK.done);
   }
 
   // -------------------------------------------------------------------
@@ -674,6 +716,53 @@ export class Tutorial {
     return { expand, enemy, far };
   }
 
+  /** Verilen binanın en yakın BİTMİŞ yığınının kök karosu (yoksa -1): "üst üste kur" adımının hedefi. */
+  _findStackRoot(c, id) {
+    const map = this.world.map;
+    let best = -1;
+    let bestD = Infinity;
+    for (const r of map.getOwnedBuildingTiles(this.world.youOwner, id)) {
+      if (!map.isBuilt(r)) continue;
+      const dx = map.buildingCenterX(r) - c.x;
+      const dy = map.buildingCenterY(r) - c.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    return best;
+  }
+
+  /** Liman için: bana ya da sahipsiz olan, merkeze en yakın KIYI kara karosu (yoksa null). Kıyıya sahip olunmadan Liman kurulamaz. */
+  _coastGoal(c) {
+    const w = this.world;
+    const map = w.map;
+    const me = w.youOwner;
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < MAP_SIZE; i++) {
+      if (!map.coastal[i] || map.terrain[i] === TERRAIN.WATER) continue;
+      const o = map.owner[i];
+      if (o !== OWNER.NONE && o !== me) continue;
+      const x = i % MAP_WIDTH;
+      const y = (i / MAP_WIDTH) | 0;
+      const d = (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best < 0 ? null : { x: best % MAP_WIDTH, y: (best / MAP_WIDTH) | 0 };
+  }
+
+  /** Bu adımın bina kartı için bekleyen iskele kalan süresi (sn). */
+  _pendingLeftSec(id) {
+    const w = this.world;
+    let left = 0;
+    for (const rec of w.constructions.values()) {
+      if (rec.owner === w.youOwner && rec.building === id) {
+        const info = w.buildingCardInfo(rec.root);
+        if (info && info.leftSec > left) left = info.leftSec;
+      }
+    }
+    return left;
+  }
+
   _refreshTarget() {
     if (this.state !== 'run') return;
     const w = this.world;
@@ -681,46 +770,22 @@ export class Tutorial {
     if (!c) return;
     const cc = { x: c.x - 0.5, y: c.y - 0.5 };
     const s = this.step;
+    const st = STEPS[s];
 
-    if (s === 1 || s === 2) {
-      const id = STEPS[s].building;
-      const root = this._findBuildSpot(cc, id);
-      const price = w.buildingCostNow(id);
-      const poor = w.stats.gold < price;
-      // Adım yalnızca bina TAMAMEN bittiğinde tamamlanır (iskele aşaması sayılmaz; sunucu da build:done ile böyle sayar)
-      if (w.map.countBuilt(w.youOwner, id) >= 1) {
-        this._scan = null;
-        this._complete(`${BUILDINGS[id].name.toLocaleUpperCase('tr-TR')} KURULDU`);
-        return;
-      }
-      if (w.map.countBuildings(w.youOwner, id) >= 1) {
-        // İskele dikildi: yeni yer gösterme, kalan süreyi söyle
-        this._scan = null;
-        let left = 0;
-        for (const rec of w.constructions.values()) {
-          if (rec.owner === w.youOwner && rec.building === id) {
-            const info = w.buildingCardInfo(rec.root);
-            if (info && info.leftSec > left) left = info.leftSec;
-          }
-        }
-        const wait = left > 0 ? `${BUILDINGS[id].name} inşa ediliyor: ${left} sn. Bitince görev tamamlanır.` : `${BUILDINGS[id].name} inşa ediliyor. Bitince görev tamamlanır.`;
-        if (this.body.text !== wait) { this.body.setText(wait); this._lw = -1; }
-        return;
-      }
-      this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor };
-      this._syncBuildText();
-      return;
-    }
+    if (st.id === 'ship') { this._refreshShip(); return; }
+    if (st.building) { this._refreshBuild(st, cc); return; }
 
     const b = this._scanBorders(cc);
-    if (s === 0) {
+    if (st.id === 'expand') {
       this._scan = { kind: 'expand', tile: b.expand };
       if (b.expand < 0) { this._complete('GENİŞLEME TAMAM'); return; } // genişleyecek boş yer kalmadıysa geç
-      if (w.map.tileCount[w.youOwner] >= this._baseTiles + 4) this._complete('GENİŞLEME BAŞLADI');
+      if (w.map.tileCount[w.youOwner] >= this._baseTiles + 4) this._complete(st.done);
       return;
     }
 
-    // s === 3: saldırı
+    if (st.id === 'bomb') { this._refreshBomb(b); return; }
+
+    // attack: saldırı
     if (b.far < 0 && b.enemy < 0) {
       // Karadan ulaşılabilir rakip yok (ayrı ada): saldırı görevi atlanır, doğrudan bitiş kartı
       this._scan = null;
@@ -730,23 +795,109 @@ export class Tutorial {
     const near = b.enemy >= 0;
     if (near === this._far) {
       this._far = !near;
-      this.body.setText(near ? STEPS[3].body : STEPS[3].bodyFar);
+      this.body.setText(near ? ATTACK.body : ATTACK.bodyFar);
       this._lw = -1;
     }
     this._scan = near ? { kind: 'enemy', tile: b.enemy } : { kind: 'expand', tile: b.expand, toward: b.far };
+  }
+
+  /** Bina adımları (Fabrika, Şehir, Üst üste, Karakol, Liman, SAM, Silo). */
+  _refreshBuild(st, cc) {
+    const w = this.world;
+    const id = st.building;
+    const name = buildName(id);
+    const stack = !!st.stackOnly;
+    const need = stack ? 2 : 1;
+    // Adım yalnızca bina TAMAMEN bittiğinde tamamlanır (iskele aşaması sayılmaz; sunucu da build:done ile böyle sayar)
+    if (w.map.countBuilt(w.youOwner, id) >= need) {
+      this._scan = null;
+      this._complete(st.done);
+      return;
+    }
+    if (w.map.countBuildings(w.youOwner, id) >= need) {
+      // İskele dikildi: yeni yer gösterme, kalan süreyi söyle
+      this._scan = null;
+      const left = this._pendingLeftSec(id);
+      const wait = left > 0 ? `${name} inşa ediliyor: ${left} sn. Bitince görev tamamlanır.` : `${name} inşa ediliyor. Bitince görev tamamlanır.`;
+      if (this.body.text !== wait) { this.body.setText(wait); this._lw = -1; }
+      return;
+    }
+    const price = w.buildingCostNow(id);
+    const poor = w.stats.gold < price;
+    let root;
+    if (stack) {
+      root = this._findStackRoot(cc, id); // ilk Fabrikanın kök karosu: ikinci Fabrika bunun ÜSTÜNE kurulur
+    } else {
+      root = this._findBuildSpot(cc, id);
+      if (root < 0 && id === 'PORT') { this._scanCoast(cc, st); return; }
+    }
+    if (this._far) { this._far = false; this._lw = -1; } // kıyıya genişleme metninden çık
+    this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor, stack };
+    this._syncBuildText();
+  }
+
+  /** Liman: sahip olunan kıyı yoksa kıyıya doğru genişlemek gerekir (genişleme hedefi gösterilir). */
+  _scanCoast(cc, st) {
+    const goal = this._coastGoal(cc);
+    const b = this._scanBorders(cc, goal);
+    this._far = true;
+    if (this.body.text !== st.bodyFar) { this.body.setText(st.bodyFar); this._lw = -1; }
+    this._scan = { kind: 'expand', tile: b.expand, toward: -1, label: 'Kıyıya doğru' };
+  }
+
+  /** Savaş Gemisi: boş bitmiş limanın yanındaki deniz karosu önerilir; gemi kabul edilince adım biter. */
+  _refreshShip() {
+    const w = this.world;
+    const st = STEPS[this.step];
+    if (w.warships.some((x) => x.owner === w.youOwner)) { this._scan = null; this._complete(st.done); return; }
+    const state = w.warshipBuildState();
+    if (!state.ok) {
+      this._scan = null;
+      const msg = state.reason === 'no_port' ? 'Savaş Gemisi için bitmiş bir Liman gerekir.' : 'Savaş Gemisi için boş bir Liman gerekir.';
+      if (this.body.text !== msg) { this.body.setText(msg); this._lw = -1; }
+      return;
+    }
+    const tile = w.warshipSuggestTile();
+    this._scan = { kind: 'build', building: 'WARSHIP', tile, size: 1, card: true, poor: w.stats.gold < (state.cost || TRADE_CONFIG.warship.goldCost) };
+    this._syncBuildText();
+  }
+
+  /** Bomba adımı: hedef rakip karosu (yoksa sahipsiz kara); BOMBA AT, Napalm, hedef, ATEŞLE. */
+  _refreshBomb(b) {
+    const w = this.world;
+    if ((w.tutorial && w.tutorial.done && w.tutorial.done.bomb === true) || w.bombsInFlight() > 0 || w.bombCooldownLeftMs() > 0) {
+      this._scan = null;
+      this._complete(STEPS[this.step].done);
+      return;
+    }
+    const tile = b.enemy >= 0 ? b.enemy : b.far >= 0 ? b.far : b.expand;
+    this._scan = { kind: 'bomb', tile };
+    this._syncBombText();
   }
 
   /** İnşa adımının aşamasına göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
   _syncBuildText() {
     const t = this._scan;
     if (!t || t.kind !== 'build' || this.state !== 'run') return;
-    const name = BUILDINGS[t.building].name;
+    const name = buildName(t.building);
     const ph = this._buildPhase();
     let body;
     if (t.poor && ph !== 'place') body = `Altın birikmesi beklenmeli; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
     else if (ph === 'menu') body = `${name} kartına dokun.`;
-    else if (ph === 'place') body = 'Parlak çerçeveli alana dokun, sonra İNŞA ET\'e bas.';
+    else if (ph === 'place') body = t.stack ? 'Mevcut Fabrikanın üstüne dokun (yığın sayısı artar), sonra İNŞA ET\'e bas.' : t.building === 'WARSHIP' ? 'Parlak çerçevedeki denize dokun, sonra İNŞA ET\'e bas.' : 'Parlak çerçeveli alana dokun, sonra İNŞA ET\'e bas.';
     else body = STEPS[this.step].body;
+    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+  }
+
+  /** Bomba adımı yönergesi: düğme, menü, hedef, ateş aşamasına göre. */
+  _syncBombText() {
+    const t = this._scan;
+    if (!t || t.kind !== 'bomb' || this.state !== 'run') return;
+    const ph = this._bombPhase();
+    const body = ph === 'menu' ? 'NAPALM kartında ALTIN düğmesine bas.'
+      : ph === 'target' ? 'Parlak çerçevedeki hedef karoya dokun.'
+      : ph === 'fire' ? 'Hedef kilitlendi. ATEŞLE\'ye bas.'
+      : STEPS[this.step].body;
     if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
   }
 
@@ -760,6 +911,15 @@ export class Tutorial {
     return 'button';
   }
 
+  /** Bomba adımının aşaması: 'button' (BOMBA AT), 'menu' (Napalm seç), 'target' (karo seç), 'fire' (ATEŞLE). */
+  _bombPhase() {
+    const t = this._scan;
+    if (!t || t.kind !== 'bomb') return null;
+    const tg = this.scene.bombTargeting;
+    if (tg) return tg.tile !== null && tg.locked && tg.valid ? 'fire' : 'target';
+    if (this.hud.bombMenuOpen) return 'menu';
+    return 'button';
+  }
 
   _showTarget() {
     const t = this._scan;
@@ -801,12 +961,14 @@ export class Tutorial {
     const hidden = this.cardOpen || h.menuOpen || h.leaveOpen || h.guideOpen;
     const showable = !!t && this.state === 'run' && !hidden;
     const phase = showable ? this._buildPhase() : null;
+    const bphase = showable ? this._bombPhase() : null;
     this.showBtn.setVisible(showable && t.kind !== 'build' && this._boxVisible !== false);
     // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
-    g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
+    g.setDepth(phase === 'menu' || bphase === 'menu' ? 95 : DEPTH - 1);
     const boxOn = !hidden && (this.state === 'run' || this.state === 'celebrate') && phase !== 'place';
     this._boxShown(boxOn);
     if (phase) this._syncBuildText();
+    if (bphase) this._syncBombText();
     if (!showable) { this._bubbleShown(false); return; }
 
     let fr = null;
@@ -819,16 +981,27 @@ export class Tutorial {
         if (card && card.bg.visible) fr = { x: card.bg.x - 1, y: card.bg.y - 1, w: card.w + 2, h: card.bg.height + 2, text: step.bubble };
       } else if (phase === 'place') {
         if (h.plConfirm.bg.visible && h.plConfirm.enabled) fr = this._rectFrame(h.plConfirm.hitRect(), 'İNŞA ET');
-        else fr = this._tileFrame(t, 'Buraya dokun');
+        else fr = this._tileFrame(t, step.placeLabel || 'Buraya dokun');
+      }
+    } else if (t.kind === 'bomb') {
+      if (bphase === 'button') {
+        if (h.bombToggle.bg.visible) fr = this._rectFrame(h.bombToggle.hitRect(), step.bubble);
+      } else if (bphase === 'menu') {
+        const row = h.bbRows.find((r) => r.id === 'NAPALM');
+        if (row && row.gold && row.gold.bg.visible) fr = this._rectFrame(row.gold.hitRect(), 'NAPALM');
+      } else if (bphase === 'fire') {
+        if (h.tgFire.bg.visible) fr = this._rectFrame(h.tgFire.hitRect(), 'ATEŞLE');
+      } else {
+        fr = this._tileFrame(t, 'Hedef');
       }
     } else if (t.kind === 'enemy') {
       fr = this._tileFrame(t, step.bubble);
     } else {
-      fr = this._tileFrame(t, t.toward >= 0 ? 'Rakibe doğru' : step.bubble);
+      fr = this._tileFrame(t, t.label || (t.toward >= 0 ? 'Rakibe doğru' : step.bubble));
     }
 
     // Hedef ekran dışındaysa kamera bir kez hedefe kayar (ok yok; çerçeve görününce çizilir)
-    const tileTarget = t.kind !== 'build' || phase === 'place';
+    const tileTarget = (t.kind !== 'build' && t.kind !== 'bomb') || phase === 'place' || bphase === 'target';
     if (!fr && tileTarget && t.tile >= 0 && this._glided !== this.step) { this._glided = this.step; this._showTarget(); }
 
     if (!fr) { this._bubbleShown(false); return; }

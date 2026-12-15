@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (137 dosya)"
+echo "VANTAGE kurulumu başlıyor... (142 dosya)"
 
 # Revizyon 50: R49 ile eklenen Vitrin.js kaldirildi (varsa sil)
 rm -f js/ui/Vitrin.js
@@ -427,6 +427,13 @@ Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "
 | `VANTAGE_MIN_CLIENT_VERSION=1.0.1` | Bundan eski (ya da sürüm göndermeyen) istemci "GÜNCELLEME GEREKLİ" kartı alır, hesap açılmaz. **Varsayılan BOŞ: kimse engellenmez.** Geçersiz değer yok sayılır (yanlış yazım kimseyi kilitlemez). |
 - **Sezon 1 başlangıcı yayın tarihine hizalandı mı?** Yayın tarihi netleşince `VANTAGE_SEASON_EPOCH_YEAR/QUARTER` ayarlanacak.
 - Kart metninde mağaza bağlantısı YOKTUR; oyuncu mağazadan elle günceller.
+
+## AdMob (Revizyon 92) – yayın öncesi kurulum
+1. `npm i @capacitor-community/admob` + `npx cap sync` (bu depoda KURULU DEĞİL). Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
+2. AdMob konsolu: ödüllü + geçiş reklam birimleri; "Gizlilik ve mesajlaşma": AB düzenlemeleri mesajı + ABD eyalet mesajı + iOS IDFA açıklaması; ödüllü birimde SSV açık, geri çağrı URL'si `https://<alan-adı>/ssv/admob`.
+3. Sunucu ortamı: `VANTAGE_SSV=1`. Derleme ortamı: `VITE_ADMOB_ANDROID_REWARDED/INTERSTITIAL`, `VITE_ADMOB_IOS_REWARDED/INTERSTITIAL`, canlıya geçerken `VITE_ADMOB_LIVE=1`. Geliştirmede Google TEST birimleri kullanılır.
+4. Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
+5. Kill switch: `VANTAGE_FLAGS_OFF=ads` ödüllü talebi kapatır; istemci geçiş reklamını da durdurur.
 __VANTAGE_EOF__
 
 cat > "TEST_REHBERI.md" << '__VANTAGE_EOF__'
@@ -2182,6 +2189,26 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 - **Sunucu t132:** liveFlags birim (varsayılan hepsi açık, bilinmeyen ad uyarısı, sürüm karşılaştırma, ileti temizliği), hello: sürümsüz / eski / bozuk sürüm `update_required` + hesap açılmaz, yeterli sürümde `live` özeti ve sürüm eşiği sızmaz; bakımda reklam / satın alma / mağaza / lobi reddi, günlük giriş serbest, `link` kapalı; bomba bayrağı yalnız yeni bombayı reddeder; yönetici ucu yok.
 - **İstemci t132:** eski sunucu (live yok) uyumu, live işleme, `update_required` kalıcı durum, sakin metinler, hello sürümü. t62 güncellendi (hello artık yalnız `clientVersion` taşır).
 - Elle: `VANTAGE_MIN_CLIENT_VERSION=9.0.0` ile sunucuyu açıp istemciyi bağla: kart görünmeli, oyun girmemeli.
+
+## Revizyon 87 testleri
+- **İstemci t133:** metin biçimleri (emoji / ünlem yok, maç ve klan metninde kod yok, sıra yoksa atlanır), paylaşım zinciri sırası (eklenti -> native -> pano -> none, iptal yedeğe düşmez), davet etiketi, statik import yok, package.json satırı.
+- Elle (cihaz turu): davet / maç / klan paylaşımı gerçek share sheet'te açılıyor mu.
+
+## Revizyon 88 testleri
+- **İstemci t134:** `bombFacts` (config değerlerinden türer, Kimyasal "toprak kalır"), `tradeRiskLine`, emoji / ünlem yok, HUD bağlantısı, halka ve kart bilgisinin zaten var olması, 10-C aracının dosya yazmaması ve setup.sh'a girmemesi.
+- Elle (cihaz turu): bomba hedeflerken banner satırı sığıyor mu; liman kartı satırı 10 px okunuyor mu.
+
+## Revizyon 89 testleri
+- **İstemci t98 / t54 (güncellendi), t135 (yeni):** 11 adım sırası sunucuyla aynı, brifing 11 görev / 5 satır, ilerleme çubuğu (nokta yok), üst üste adımında hayalet yalnızca mevcut Fabrikada geçerli, Liman kıyı, Gemi, SAM, Silo, bomba aşamaları (düğme, Napalm, hedef, ATEŞLE), ünlem / emoji yok.
+- **Sunucu t46 / t49 (güncellendi), t135 (yeni):** gerçek soket akışında 11 adım, aynı köke ikinci Fabrika = stack (başka kök sayılmaz), reddedilen gemi / siloda bomba sayılmaz, ödül tek sefer.
+- Elle (cihaz turu): eğitimi baştan sona oyna (süre 6-8 dk civarı mı), "Üst üste" adımında başka yere koymaya çalış (ret metni), kıyısız başlangıçta Liman yönlendirmesi, bomba aşamalarındaki çerçeveler ekranda doğru yerde mi, ilerleme çubuğu okunuyor mu.
+
+## Revizyon 90 testleri
+- c1/t136: armScene, geri tuşu giriş penceresi, sayaç yeniden hedefleme.
+
+## Revizyon 92 testleri
+- c1/t137: InterstitialPolicy (3 maç, 90 sn, grace, oturum max, mağaza çıkışı yok), AgeGate, AdMobProvider (sahte eklenti: UMP -> ATT -> SDK sırası, SSV alanları, TEST birimleri), AdsService entegrasyonu.
+- s1/t136: SSV imza doğrulama (ECDSA), anahtar önbelleği, nonce / transaction_id / ihlal sınırı, Express işleyicisi, Destekçi $4.99 / 25 Jeton.
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2650,12 +2677,29 @@ export function calcIapTokens(pkg, isFirstPurchase) {
 //   "Destekçi Paketi" sahibi bu ödülleri reklam izlemeden, otomatik alır (günlük ödülle birlikte).
 //   Revizyon 35: reklam başına +5 Jeton => günde en çok 25 Jeton. Sadece reklamla Sezon Elit Bileti (1.200 Jeton)
 //   240 reklam / 48 gün sürer (Revizyon 33'te 240 gün idi): bilet satışını yavaşlatan bilinen bir ödünleşimdir
-//   (bkz. REVIZE_NOTLARI Revizyon 35). Destekçi günlük ödülü reklam ödülüne BAĞLI DEĞİLDİR (STORE_CONFIG.supporterDailyTokens = 5).
+//   (bkz. REVIZE_NOTLARI Revizyon 35). Destekçi günlük ödülü reklam ödülüne BAĞLI DEĞİLDİR (STORE_CONFIG.supporterDailyTokens = 25, Revizyon 92).
 export const ADS = Object.freeze({
   maxPerDay: 5,           // Günlük Jeton reklamı sınırı
   shopExitReward: 5,      // Reklam başına +5 Jeton (Revizyon 35)
   xpBoostPerDay: 3,       // Günlük XP x2 reklamı sınırı
   xpBoostMultiplier: 2,   // Maç XP'si çarpanı
+});
+
+// ---------------------------------------------------------------------
+// GEÇİŞ REKLAMI (Revizyon 92, B-temkinli; bölge farkı YOK, tek strateji)
+//   Yalnızca DOĞAL MOLALARDA: maç sonu (sonuç ekranı açıldıktan sonra) ve maçtan sonra ana menüye dönüş.
+//   YASAK: maç sırasında, uygulama açılış / çıkışında, mağaza çıkışında, bir düğmeye basıldıktan hemen sonra, ödül ekranı üstünde.
+//   Destekçi Paketi sahibine GÖSTERİLMEZ. 13 yaş altı oyuna alınmaz (bkz. AgeGate).
+// ---------------------------------------------------------------------
+export const INTERSTITIAL = Object.freeze({
+  everyMatches: 3,            // her 3 maçta 1
+  firstDelayMs: 90000,        // oturumdaki ilk reklam: oturum başlangıcından en az 90 sn sonra
+  graceMatches: 3,            // yeni oyuncu: ilk 3 maç reklamsız
+  maxPerSession: 4,           // oturum başına en çok 4
+  minGapMs: 120000,           // iki geçiş reklamı arası en az 2 dk (güvenlik)
+  matchEndDelayMs: 4000,      // sonuç ekranı açıldıktan sonra beklenir (oyuncu sonucu görsün, XP x2 düğmesini görsün)
+  menuReturnDelayMs: 900,     // menü açıldıktan sonra (perde kalkınca)
+  placements: Object.freeze(['match_end', 'menu_return']),
 });
 
 // ---------------------------------------------------------------------
@@ -2709,10 +2753,11 @@ export const STORE_CONFIG = Object.freeze({
   // Destansı (450, Revizyon 33: 900 -> 450) + Efsanevi (1800) = prestij. Sezon Bileti 1.200: hiçbir Destansı
   // ürün bilete yaklaşmaz, tek bir Efsanevi ürün biletten pahalıdır (bilet = 60 kademelik paket).
   cosmeticPrices: Object.freeze({ micro: 25, basic: 25, common: 60, rare: 120, epic: 450, legendary: 1800, mythic: 3000 }),
-  // "Destekçi Paketi" (R58: $2.99, "reklamsız" vaadi kalktı): günlük +5 Jeton otomatik + ilk 3 maçta XP x2
+  // "Destekçi Paketi" (R92: $4.99, REKLAMSIZ): geçiş reklamı yok, ödüllü reklam kapalı (ödüller otomatik),
+  // günlük +25 Jeton (ücretsiz oyuncunun günde 5 ödüllü reklamla kazandığına eşit) + ilk 3 maçta XP x2
   // + Destekçi amblem/çerçeve/unvan/kozmetikleri. Tek seferlik.
-  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 2.99 }),
-  supporterDailyTokens: 5,              // Destekçi günlük otomatik ödülü: SABİT 5 (reklam ödülünden bağımsız, Revizyon 35)
+  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 4.99 }),
+  supporterDailyTokens: 25,             // Destekçi günlük otomatik ödülü: SABİT 25 (Revizyon 92; ücretsiz reklam kazancına eşit)
   authBonusTokens: 10,                  // Google/Apple ile ilk girişte +10 Jeton (kimlik sunucuda doğrulanana kadar üretimde KAPALI)
   adRewardTokens: ADS.shopExitReward,   // Mağazada "Reklam İzle" = +5 Jeton
   // KOMUTAN ADI (Revizyon 35): ilk değişiklik ücretsiz, sonrakiler Jeton. Ad SUNUCUDA saklanır (js/data/names.js).
@@ -2824,21 +2869,22 @@ export const LOBBY = Object.freeze({
 });
 
 // ---------------------------------------------------------------------
-// İLK MAÇ EĞİTİMİ (Revizyon 28)
+// İLK MAÇ EĞİTİMİ (Revizyon 28; Revizyon 89: 11 adıma genişledi)
 //   Hesabın hasCompletedTutorial bayrağı false ise ilk normal maç, YALNIZCA botlara karşı, özel ve güvenli bir odada oynanır:
 //   AI Komutanlar saldırmaz (yalnızca boş araziye yavaş genişler), oda tek insanlıdır, başlangıç altını artırılır.
-//   4 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57).
+//   11 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57; Revizyon 89'da ödül AYNI kaldı).
+//   Adımlar: Genişle, Fabrika, Şehir, Fabrikayı ÜST ÜSTE koy (istifleme), Savunma Karakolu, Liman, Savaş Gemisi, SAM, Füze Silosu, Bomba at, Saldır.
 //   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER. Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
 // ---------------------------------------------------------------------
 export const TUTORIAL = Object.freeze({
-  steps: Object.freeze(['expand', 'factory', 'city', 'attack']), // Genişle, Fabrika kur, Şehir kur, Saldır
-  bonusGold: 560000,         // başlangıç altınına eklenir (Revizyon 53: 60K + 560K = 620K; 8 görevli tam eğitimin binaları + bomba ~510K: Fabrika 55 + Şehir 65 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45)
+  steps: Object.freeze(['expand', 'factory', 'city', 'stack', 'post', 'port', 'ship', 'sam', 'silo', 'bomb', 'attack']), // Revizyon 89: 11 adım (stack = aynı Fabrikanın üstüne ikinci Fabrika)
+  bonusGold: 620000,         // başlangıç altınına eklenir (Revizyon 89: 60K + 620K = 680K; 11 adımlı eğitimin harcaması ~580K: Fabrika 55 + Şehir 65 + 2. Fabrika 69 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45; goldFloor ayrıca tıkanmayı önler)
   buildScale: 0.25,          // Revizyon 53: SADECE eğitimde bina inşa süresi x0,25 (örn. 20 sn -> 5 sn); normal / dereceli maçta 1
   speedScale: 2.5,           // Revizyon 53: SADECE eğitimde saldırı / fetih / genişleme / çıkarma / bomba hızı x2,5 (bomba bekleme süresi de bölünür)
   goldFloor: 150000,         // Revizyon 53: eğitim odasında insanın altını bunun altına düşmez (serbest inşa edilse bile görevler tıkanmaz)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
-  matchMaxMinutes: 8,        // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 57: eğitim 2-3 dk sürer, 8 dk güvenli tavan
+  matchMaxMinutes: 15,       // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 89: 11 adım ~6-8 dk sürer, 15 dk güvenli tavan
   nudgeSeconds: 60,          // Revizyon 57: bitiş kartında bu kadar sn sonra GERÇEK MAÇA GİR düğmesi hafifçe nabız atar (otomatik geçiş YOK)
   rewardTokens: 10,          // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (Jeton)
   rewardXp: 50,              // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (XP)
@@ -3286,7 +3332,7 @@ export const NET_EVENTS = Object.freeze({
   COMBAT_EVENTS: 'combat:events',      // Combat.drainEvents() çıktısı
   EMOTE_SHOW: 'emote:show',            // { from, id }  yalnızca sınır komşularına / sahibi kamerada görenlere
   TUTORIAL_PROGRESS: 'tutorial:progress', // { done:{expand,factory,city,attack} }  eğitim adımı sunucuda doğrulandı
-  TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet }  4 adım bitti; bayrak kapandı (ödül YOK)
+  TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet, reward }  11 adım bitti (R89); bayrak kapandı, tek seferlik ödül
   TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon 48: eğitim atlanamaz; sunucu her zaman { ok:false, reason:'not_allowed' } döner (yalnızca eski istemciler için kayıtlı)
   SESSION_RESUMED: 'session:resumed',
   SESSION_REJECTED: 'session:rejected',
@@ -5090,6 +5136,7 @@ import { GameSettings } from './systems/GameSettings.js';
 import { loadFonts } from './ui/Theme.js';
 import { installBackButton } from './utils/BackButton.js';
 import { fadeTo } from './utils/Transitions.js';
+import { AgeGate } from './systems/AgeGate.js';
 
 // ---------------------------------------------------------------------
 // Ortak servisler (tüm sahneler registry üzerinden erişir)
@@ -5099,7 +5146,9 @@ const world = new ClientWorld(network);
 const audio = new AudioManager();
 audio.attachToWorld(world);
 Haptics.attachToWorld(world);
-const ads = new AdsService(world);
+const ageGate = new AgeGate();
+const ads = new AdsService(world, { ageGate });
+if (ageGate.isOk()) ads.init(); // R92: UMP + ATT + AdMob yalnızca yaş kapısı geçildikten sonra
 ads.on('adStart', () => audio.setAdSilence(true)); // Revizyon 82: reklam ekrandayken oyun sesi kesilir
 ads.on('adEnd', () => audio.setAdSilence(false));
 const iap = new IAPService(world);
@@ -5157,6 +5206,7 @@ const config = {
       game.registry.set('world', world);
       game.registry.set('audio', audio);
       game.registry.set('ads', ads);
+      game.registry.set('ageGate', ageGate);
       game.registry.set('iap', iap);
       game.registry.set('auth', auth);
       game.registry.set('settings', settings);
@@ -5431,6 +5481,7 @@ const DRAG_REASONS = Object.freeze({
   no_free_port: 'Savaş gemisi için boş bitmiş liman yok.',
   too_many_warships: 'Savaş gemisi sınırına ulaşıldı.',
   no_port: 'Önce bitmiş bir Liman gerekir.',
+  tutorial_stack: 'Yeni Fabrika, mevcut Fabrikanın üstüne konmalı.',
 });
 
 export class GameScene extends Phaser.Scene {
@@ -6223,7 +6274,9 @@ export class GameScene extends Phaser.Scene {
     // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
     d.stacked = !!(chk.ok && chk.stacked);
     d.count = d.stacked ? chk.count + 1 : 0;
+    const lock = this.hud && this.hud.buildLock;
     if (!chk.ok) d.reason = chk.reason;
+    else if (lock && lock.stackOnly && !chk.stacked) d.reason = 'tutorial_stack'; // Revizyon 89: eğitimde istifleme dersi: yalnızca mevcut binanın üstü geçerli
     else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
     else d.valid = true;
   }
@@ -8325,6 +8378,7 @@ export class MenuScene extends Phaser.Scene {
     this._layout();
     this._refresh();
     if (this._entry) openShutters(this); // Revizyon 36: girişten sonra efektli açılış
+    if (this.ads && typeof this.ads.onMenuArrival === 'function') this.ads.onMenuArrival(); // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA)
 
     this._scheduleGuestWarning();
     if (this.world.updateRequired) this.modals.updateRequired(this.world.updateRequired);
@@ -10217,8 +10271,8 @@ export class StoreScene extends Phaser.Scene {
       {
         title: removeOwned ? 'DESTEKÇİ' : 'DESTEKÇİ PAKETİ',
         desc: removeOwned
-          ? `Aktif: günlük +${STORE_CONFIG.supporterDailyTokens} Jeton ve ilk ${ADS.xpBoostPerDay} maçta XP x2 otomatik.`
-          : `Her gün +${STORE_CONFIG.supporterDailyTokens} Jeton (reklam izlemeden) • günün ilk ${ADS.xpBoostPerDay} maçında XP x2 • özel amblem, çerçeve, unvan. Tek seferlik.`,
+          ? `Aktif: reklamsız, günlük +${STORE_CONFIG.supporterDailyTokens} Jeton ve ilk ${ADS.xpBoostPerDay} maçta XP x2 otomatik.`
+          : `Reklamsız (geçiş ve ödüllü reklam yok) • her gün +${STORE_CONFIG.supporterDailyTokens} Jeton • günün ilk ${ADS.xpBoostPerDay} maçında XP x2 • özel amblem, çerçeve, unvan. Tek seferlik.`,
         pill: removeOwned ? 'AKTİF' : `$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}`,
         fill: removeOwned ? COLORS.btnGood : COLORS.btnActive,
         enabled: !removeOwned,
@@ -12593,6 +12647,7 @@ import {
   rankedAccess,
   dayKey,
   MILITARY_RANKS,
+  TUTORIAL,
 } from '../config.js';
 import { getCosmetic, normalizeEquipped, COSMETIC_SLOTS } from '../data/cosmetics.js';
 import { canUseEmote, sanitizeEmoteId, cleanOwnedEmotes, EMOTE_COOLDOWN_MS } from '../data/emotes.js';
@@ -12740,6 +12795,8 @@ const DEFAULT_PROFILE = Object.freeze({
   earnedCosmetics: [],       // kazanılan kozmetik ID'leri (sunucu hesaplar)
   equippedCosmetics: normalizeEquipped(null),
   adsRemoved: false,         // "Reklamları Kaldır" satın alındı mı?
+  adUserId: '',              // R92: AdMob SSV user_id (hesap kimliği)
+  ssvRequired: false,        // R92: sunucu SSV istiyor mu (ödüllü reklamda nonce)
   firstPurchaseDone: false,  // ilk IAP yapıldı mı? (%50 bonus bir kez)
   adsWatched: { date: '', count: 0 }, // günlük ödüllü reklam sayacı (Jeton reklamı)
   xpBoost: { date: '', count: 0 },    // günlük XP x2 sayacı
@@ -12851,7 +12908,7 @@ export class ClientWorld extends Emitter {
     this.tutorialMatch = false; // bu maç sunucunun eğitim odası mı (lobi / maç başlangıcı bildirir)
     this.tutorialReward = null; // Revizyon 57: eğitimi bitirince sunucunun verdiği { tokens, xp }
     this._tutorialReplay = false; // "Eğitimi Tekrarla": sıradaki lobi eğitim odası olsun (ödülsüz)
-    this.tutorial = { done: { expand: false, factory: false, city: false, attack: false } };
+    this.tutorial = { done: Object.fromEntries(TUTORIAL.steps.map((k) => [k, false])) }; // Revizyon 89: 11 adım
     this._clockSec = null;   // son dakika geri sayımı: son bildirilen kalan saniye
     this._topCache = { at: -Infinity, n: 0, list: [] };
 
@@ -12962,6 +13019,8 @@ export class ClientWorld extends Emitter {
       earnedCosmetics: Array.isArray(w.earnedCosmetics) ? w.earnedCosmetics : [],
       equippedCosmetics: normalizeEquipped(w.equippedCosmetics),
       adsRemoved: w.adsRemoved,
+      adUserId: typeof w.adUserId === 'string' ? w.adUserId : '',
+      ssvRequired: w.ssvRequired === true,
       firstPurchaseDone: w.firstPurchaseDone,
       adsWatched: w.adsWatched,
       xpBoost: w.xpBoost || { date: '', count: 0 },
@@ -13619,7 +13678,7 @@ export class ClientWorld extends Emitter {
     if (typeof p.winConquestPercent === 'number') this.winConquestPercent = p.winConquestPercent;
     if (p.mode) this.mode = p.mode;
     if (p.tutorial !== undefined) this.tutorialMatch = p.tutorial === true;
-    this.tutorial = { done: { expand: false, factory: false, city: false, attack: false } };
+    this.tutorial = { done: Object.fromEntries(TUTORIAL.steps.map((k) => [k, false])) };
     this.roomId = p.roomId || this.roomId;
     this.suddenDeath = false;
     this.ended = null;
@@ -14814,6 +14873,24 @@ export function defensePostMultiplierAt(map, tile, defender) {
   return 1;
 }
 
+/** `tile` menzilindeki en yakın BİTMİŞ karakola uzaklık (karo); yoksa -1. */
+export function nearestPostDist(map, tile, defender) {
+  const posts = map.getOwnedBuildingTiles(defender, 'DEFENSE_POST');
+  if (posts.size === 0) return -1;
+  const tx = map.xOf(tile);
+  const ty = map.yOf(tile);
+  const r2 = COMBAT_CONFIG.defensePost.range ** 2;
+  let best = -1;
+  for (const p of posts) {
+    if (!map.isBuilt(p)) continue;
+    const dx = map.buildingCenterX(p) - tx;
+    const dy = map.buildingCenterY(p) - ty;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= r2 && (best < 0 || d2 < best)) best = d2;
+  }
+  return best < 0 ? -1 : Math.sqrt(best);
+}
+
 export const COMBAT_CONFIG = Object.freeze({
   attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme düğme kimlikleri = KARE PAKETLERİ (neutralPackages)
   fullAttackPercent: 75,     // rakip / kabile saldırısı ve deniz çıkarması: evdeki askerin %75'i (kalan %25 savunma + üretim)
@@ -14877,6 +14954,8 @@ export const COMBAT_CONFIG = Object.freeze({
   defensePost: Object.freeze({
     range: 6,                       // karo cinsinden yarıçap
     attackerLossMultiplier: 3,      // menzildeki düşman kaybı 3x
+    attackSpeedMultiplier: 0.5,     // karakol ayakta ve cephe menzildeyken saldırı hızı yarıya iner (yıkılınca normale döner)
+    priorityPull: 0.7,              // menzildeki karolar karakola yaklaşan sırayla alınır (karakol öncelikli hedef)
   }),
 
   // GERİ ÇEKİLME (Revizyon 29): askerin %75'i döner (%25 kayıp), dönüş 3 sn sürer ve aynı hedefe 8 sn yeniden saldırılamaz.
@@ -15951,6 +16030,9 @@ export class Combat {
     // ve oyuncunun toplam rakip saldırı hızı tavanına (18 karo/sn) tabidir.
     let speed = this._rawSpeed(attack);
     if (target !== OWNER.NONE) speed *= this._ownerScale[attacker];
+    if (target !== OWNER.NONE && attack.heap.size > 0 && defensePostMultiplierAt(this.map, attack.heap.peekVal(), target) > 1) {
+      speed *= cfg.defensePost.attackSpeedMultiplier; // karakolun direnci: menzilde saldırı yavaşlar
+    }
     attack.progress = Math.min(attack.progress + speed * dt, speed * 2 + 2);
 
     let conquered = 0;
@@ -16036,7 +16118,9 @@ export class Combat {
     // Fetih altını çarpanı: hedefin karosu saldıranın >= 2 katıysa x1,5; yarısından azsa x0,5 (fetihten ÖNCEki sayılarla)
     const goldMult = target === OWNER.NONE ? neutralGoldMultiplier(map.tileCount[attacker]) : conquestRatioMultiplier(map.tileCount[attacker], map.tileCount[target]);
     // Revizyon 44: karoda BİTMİŞ bina varsa yıkılmaz, tüm kaplama alanıyla fetheden oyuncuya GEÇER (liman, şehir, fabrika...)
-    const cap = map.captureTile(tile, attacker);
+    // Savunma Karakolu ele GEÇMEZ, yıkılır (setOwner binayı yıkar)
+    const isPost = target !== OWNER.NONE && map.building[tile] !== 0 && map.building[map.root[tile] - 1] === BUILDING_CODE.DEFENSE_POST;
+    const cap = isPost ? (map.setOwner(tile, attacker), null) : map.captureTile(tile, attacker);
     attack.captured = (attack.captured || 0) + 1;
     if (cap) {
       for (const t of cap.tiles) if (t !== tile) { this.tileChanges.push(t, attacker); if (attack.seeds) attack.seeds.delete(t); }
@@ -16100,6 +16184,10 @@ export class Combat {
     }
     key -= w.holeBonus * map.countNeighborsOwnedBy(tile, attack.attacker);
     if (map.isHighland(tile)) key += w.highlandPenalty;
+    if (attack.target !== OWNER.NONE) {
+      const pd = nearestPostDist(map, tile, attack.target);
+      if (pd >= 0) key += pd * COMBAT_CONFIG.defensePost.priorityPull * w.distWeight * 4; // karakola yakın karo önce
+    }
     // Deterministik sapma (rastgele sayı üretecini tüketmez)
     key += (((Math.imul(tile, 2654435761) >>> 8) & 1023) / 1023) * w.jitter;
     return key;
@@ -16534,7 +16622,7 @@ cat > "js/systems/IAP.js" << '__VANTAGE_EOF__'
 //     İlk satın alıma %50 bonus Jeton (bir kez, en fazla 750 Jeton). $4.99 paketi "ELİT + 100 JETON", $9.99 paketi "KOMUTA + 100 JETON"
 //   - Gelir ürünleri (Revizyon 35 / D3; js/data/offers.js): Başlangıç Paketi $2.99, Haftalık Teklif $4.99, Maaş Kartı $4.99
 //     (içerik ve fiyat SUNUCUDA; istemci yalnızca ürün kimliğini yollar)
-//   - "Destekçi Paketi" $2.99 (tüketilemeyen ürün): günlük otomatik ödül + XP x2
+//   - "Destekçi Paketi" $4.99 (R92) (tüketilemeyen ürün): günlük otomatik ödül + XP x2
 //     + Destekçi amblem/çerçeve/unvan
 //
 // Gerçek mağaza (Google Play / App Store) Faz 5'te Capacitor eklentisiyle
@@ -20504,7 +20592,7 @@ import { ensureBuildingArt } from './BuildingArt.js';
 import { ensureShipArt, SHIP_TEX_W, SHIP_TEX_H } from './ShipArt.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { MatchReportPanel } from './MatchReport.js';
-import { reportYouLine } from '../data/social.js';
+import { reportYouLine, bombFacts, tradeRiskLine } from '../data/social.js';
 import { EMOTES, getEmote, emotePrice } from '../data/emotes.js';
 import { ModalHost } from './Modal.js';
 import { HOWTO_DOC } from '../data/howto.js';
@@ -22269,7 +22357,8 @@ export class HUD {
     if (!show) return;
     const how = tg.payWith === 'gold' ? 'Altın' : 'Jeton';
     const hint = tg.tile === null ? 'haritaya dokunarak hedef seç' : tg.valid ? 'tekrar dokun veya ATEŞLE' : 'geçersiz hedef';
-    const txt = `${BOMBS[tg.bomb].name.toLocaleUpperCase('tr-TR')} (${how})  •  ${hint}`;
+    const facts = tg.tile === null ? bombFacts(COMBAT_CONFIG.bombs.types[tg.bomb]) : '';
+    const txt = `${BOMBS[tg.bomb].name.toLocaleUpperCase('tr-TR')} (${how})  •  ${facts ? `${facts}  •  hedef seç` : hint}`;
     if (this.tgBanner.text !== txt) this.tgBanner.setText(txt);
     this.tgFire.setEnabled(tg.tile !== null && tg.valid);
   }
@@ -23594,7 +23683,7 @@ export class HUD {
       if (binfo.id === 'PORT' && binfo.built > 0) {
         // Liman: savaş gemisi (gümrük) durumu
         const wst = w.warshipState(t);
-        lines[2] = wst.has ? 'Savaş gemisi konuşlu: gümrük açık' : '';
+        lines[2] = wst.has ? 'Savaş gemisi konuşlu: gümrük açık' : tradeRiskLine();
       }
       // Revizyon 53: koruma alanı yazısı (haritada işaretli daire)
       if (binfo.id === 'SAM') lines[2] = `Koruma alanı: ${COMBAT_CONFIG.bombs.samRange} karo (haritada daire)  •  füzeleri engeller`;
@@ -23992,9 +24081,7 @@ export class HUD {
     const a = this._troopAnim;
     if (runtime.reduceMotion || this._troopShown === undefined) { this._troopAnim = null; this._troopShown = target; return target; }
     if (a) {
-      if (target !== a.to) { // hedef animasyon sırasında değişti: bulunduğu yerden devam
-        this._troopAnim = { from: this._troopShown, to: target, t0: now };
-      }
+      if (target !== a.to) a.to = target; // hedef akarken değişir (üretim): t0 SIFIRLANMAZ, yoksa sayaç donar
     } else {
       const base = Math.max(100, this._troopShown);
       if (Math.abs(target - this._troopShown) >= 0.05 * base) this._troopAnim = { from: this._troopShown, to: target, t0: now };
@@ -26049,25 +26136,27 @@ mkdir -p "js/ui"
 cat > "js/ui/Tutorial.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - js/ui/Tutorial.js
-// İlk maç eğitimi - Revizyon 57: HİBRİT YÖNTEM (A'nın adım yapısı + B'nin hafif ipucu dili). 2-3 dakika, "yaparak öğren".
+// İlk maç eğitimi - Revizyon 57: HİBRİT YÖNTEM (A'nın adım yapısı + B'nin hafif ipucu dili), "yaparak öğren".
+// Revizyon 89: 11 ADIM (6-8 dk), tek uzun eğitim + ilerleme çubuğu: tüm binalar kurdurulur, İSTİFLEME (aynı binayı üst üste koyma) öğretilir, bomba attırılır.
 //
 // KURAL: Eğitim yalnızca SUNUCUNUN eğitim odası olarak açtığı maçta çalışır (world.tutorialMatch; MATCH_START'ta `tutorial: true`).
 //   Odada botlar TAMAMEN PASİF ve ZAYIFTIR (sunucu: AI.setPassive + TUTORIAL.botTroopCap).
 //
 // Akış:
-//   1) KOMUTAN BRİFİNGİ (1A): 5 sn'lik tek ekran: "Komutan, 3 görevin var" -> doğrudan oyun. Dokununca erken başlar.
-//   2) 4 ADIM (2A), sırayla: GENİŞLE -> FABRİKA -> ŞEHİR -> SALDIR. Her adımda YALNIZCA o adımın düğmesi açıktır (hud.tutLock), diğerleri soluk ve kilitli.
+//   1) KOMUTAN BRİFİNGİ (1A): 5 sn'lik tek ekran: 11 görevin özeti -> doğrudan oyun. Dokununca erken başlar.
+//   2) 11 ADIM (2A), sırayla: GENİŞLE, FABRİKA, ŞEHİR, ÜST ÜSTE (2. Fabrika aynı yere), KARAKOL, LİMAN, SAVAŞ GEMİSİ, SAM, SİLO, BOMBA, SALDIR.
+//      Her adımda YALNIZCA o adımın düğmesi açıktır (hud.tutLock), diğerleri soluk ve kilitli. Üst üste adımında hayalet yalnızca mevcut Fabrikanın üstünde geçerlidir.
 //   3) GÖRSEL YÖNLENDİRME (3B): OK YOK. Hedefin (karo / düğme / kart) çevresinde ince, mat, durağan bir çerçeve + kısa bir metin balonu.
-//   4) İLK ZAFER (10A): 4. adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
+//   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
 //   6) ATLA (9A): her adımda küçük ATLA düğmesi. Atlayan eğitim ödülünü (Jeton + XP) KAYBEDER (sunucu bayrağı kapatır, ödül vermez); onay istenir.
-// Ödül yalnızca sunucudan gelir (tutorial:complete { reward }). Sunucu dört çekirdek adımı bağımsız doğrular.
-// Eski ileri bölümler (karakol, liman, gemi, SAM, silo, bomba, ittifak, tepki) ve 7 sayfalık brifing KALDIRILDI: SAM / Liman / Füze gibi yeni öğeler
-// oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
+// Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
+// İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
 import { OWNER, TERRAIN, MAP_SIZE, MAP_WIDTH } from '../systems/Map.js';
 import { BUILDINGS, ECONOMY, TUTORIAL } from '../config.js';
+import { TRADE_CONFIG } from '../systems/Trade.js';
 import { ModalHost } from './Modal.js';
 import { TutorialModals } from './TutorialModals.js';
 import { PAL, PAL_CSS } from './Plates.js';
@@ -26089,23 +26178,49 @@ export function tutorialEligible(world, mode) {
   return mode === 'casual' && !!world && world.tutorialMatch === true;
 }
 
-/** Brifing ekranının metni (1A): 3 görev. */
+/** Brifing ekranının metni (1A): 11 görev, beş satırda özet. */
 export const BRIEFING = Object.freeze({
   title: 'KOMUTAN BRİFİNGİ',
-  lead: 'Komutan brifingi: 3 görev.',
-  items: Object.freeze(['1  Toprağını genişlet', '2  Fabrika ve Şehir kur', '3  Zayıf rakibi fethet']),
+  lead: 'Komutan brifingi: 11 görev.',
+  items: Object.freeze([
+    '1  Toprağını genişlet',
+    '2  Fabrika ve Şehir kur, üst üste yığ',
+    '3  Karakol, Liman ve Savaş Gemisi kur',
+    '4  SAM ve Füze Silosu kur, bomba at',
+    '5  Zayıf rakibi fethet',
+  ]),
   foot: 'Botlar saldırmaz. Harekât başlıyor.',
 });
 
-/** Dört çekirdek adım (sunucu bağımsız doğrular). `allow`: bu adımda açık olan denetimler (2A). */
+/** Bina adı (Savaş Gemisi BUILDINGS içinde değil, İNŞA menüsünde ayrı kart). */
+export function buildName(id) {
+  return id === 'WARSHIP' ? 'Savaş Gemisi' : BUILDINGS[id].name;
+}
+
+const stackPct = Math.round(ECONOMY.factoryStackEfficiency * 100);
+const buildBody = (name, extra) => `İNŞA, ${name.toLocaleUpperCase('tr-TR')}, yer seç, İNŞA ET. ${extra}`;
+
+/** 11 adım (sunucu bağımsız doğrular). `allow`: bu adımda açık olan denetimler (2A). `done`: GÖREV TAMAM başlığı. */
 export const STEPS = Object.freeze([
-  { id: 'expand', title: 'GENİŞLE', body: 'Parlak çerçevedeki boş araziye ÇİFT dokun.', bubble: 'Çift dokun', allow: Object.freeze(['pct']) },
-  { id: 'factory', building: 'FACTORY', title: 'FABRİKA KUR', body: 'İNŞA, FABRİKA, yer seç, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın.', bubble: 'FABRİKA', allow: Object.freeze(['build']) },
-  { id: 'city', building: 'CITY', title: 'ŞEHİR KUR', body: 'Aynı adımlar: İNŞA, ŞEHİR, yer seç, İNŞA ET. Asker kapasiteni artırır.', bubble: 'ŞEHİR', allow: Object.freeze(['build']) },
-  { id: 'attack', title: 'SALDIR', body: 'Zayıf rakibe dokun, kartta SALDIR\'a bas. Botlar saldırmaz.', bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.', bubble: 'Dokun, SALDIR', allow: Object.freeze([]) },
+  { id: 'expand', title: 'GENİŞLE', body: 'Parlak çerçevedeki boş araziye ÇİFT dokun.', bubble: 'Çift dokun', allow: Object.freeze(['pct']), done: 'GENİŞLEME BAŞLADI', name: 'Genişleme' },
+  { id: 'factory', building: 'FACTORY', title: 'FABRİKA KUR', body: 'İNŞA, FABRİKA, yer seç, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın.', bubble: 'FABRİKA', allow: Object.freeze(['build']), done: 'FABRİKA KURULDU', name: 'Fabrika' },
+  { id: 'city', building: 'CITY', title: 'ŞEHİR KUR', body: 'Aynı adımlar: İNŞA, ŞEHİR, yer seç, İNŞA ET. Asker kapasiteni artırır.', bubble: 'ŞEHİR', allow: Object.freeze(['build']), done: 'ŞEHİR KURULDU', name: 'Şehir' },
+  {
+    id: 'stack', building: 'FACTORY', stackOnly: true, title: 'ÜST ÜSTE KUR',
+    body: `Aynı bina aynı yere tekrar kurulabilir (yığın): İNŞA, FABRİKA, mevcut Fabrikanın ÜSTÜNE dokun, İNŞA ET. Her ek Fabrika %${stackPct} verimle çalışır.`,
+    bubble: 'Fabrikanın üstü', placeLabel: 'Üstüne dokun', allow: Object.freeze(['build']), done: 'FABRİKALAR ÜST ÜSTE KURULDU', name: 'Üst üste kurma',
+  },
+  { id: 'post', building: 'DEFENSE_POST', title: 'KARAKOL KUR', body: buildBody('Savunma Karakolu', 'Menzilindeki düşman kaybını 3 katına çıkarır.'), bubble: 'KARAKOL', allow: Object.freeze(['build']), done: 'KARAKOL KURULDU', name: 'Karakol' },
+  { id: 'port', building: 'PORT', title: 'LİMAN KUR', body: buildBody('Liman', 'Liman kıyıya kurulur; deniz çıkarması ve +15K/dk.'), bodyFar: 'Liman kıyıya kurulur. Kıyıya doğru genişle (çift dokun); kıyıya ulaşınca Liman kurulabilir.', bubble: 'LİMAN', allow: Object.freeze(['build']), done: 'LİMAN KURULDU', name: 'Liman' },
+  { id: 'ship', building: 'WARSHIP', title: 'SAVAŞ GEMİSİ KUR', body: 'İNŞA, SAVAŞ GEMİSİ, Limana yakın denize dokun, İNŞA ET.', bubble: 'GEMİ', placeLabel: 'Denize dokun', allow: Object.freeze(['build']), done: 'SAVAŞ GEMİSİ KURULDU', name: 'Savaş Gemisi' },
+  { id: 'sam', building: 'SAM', title: 'SAM KUR', body: buildBody('SAM', 'Menzilindeki gelen füzeleri engelleyebilir.'), bubble: 'SAM', allow: Object.freeze(['build']), done: 'SAM KURULDU', name: 'SAM' },
+  { id: 'silo', building: 'MISSILE_SILO', title: 'FÜZE SİLOSU KUR', body: buildBody('Füze Silosu', 'Bomba fırlatmak için gerekir.'), bubble: 'SİLO', allow: Object.freeze(['build']), done: 'FÜZE SİLOSU KURULDU', name: 'Füze Silosu' },
+  { id: 'bomb', title: 'BOMBA AT', body: 'BOMBA AT düğmesine, sonra Napalm\'a bas.', bubble: 'BOMBA AT', allow: Object.freeze(['bomb']), done: 'BOMBA ATILDI', name: 'Bomba' },
+  { id: 'attack', title: 'SALDIR', body: 'Zayıf rakibe dokun, kartta SALDIR\'a bas. Botlar saldırmaz.', bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.', bubble: 'Dokun, SALDIR', allow: Object.freeze([]), done: 'SALDIRI BAŞLADI', name: 'Saldırı' },
 ]);
+const IDX = Object.freeze(Object.fromEntries(STEPS.map((x, i) => [x.id, i])));
+const ATTACK = STEPS[IDX.attack];
 const TOTAL = STEPS.length;
-const NAMES = ['Genişleme', 'Fabrika', 'Şehir', 'Saldırı'];
 
 export class Tutorial {
   /**
@@ -26228,7 +26343,9 @@ export class Tutorial {
     this.tag = this._own(h._text(`GÖREV 1/${TOTAL}`, SZ.tag, PAL_CSS.info, true, DEPTH + 1));
     this.title = this._own(h._text('', SZ.title, THEME_CSS.text, true, DEPTH + 1));
     this.body = this._own(h._text('', SZ.body, THEME_CSS.textSoft, false, DEPTH + 1));
-    this.dots = Array.from({ length: TOTAL }, () => this._own(h._reg(this.scene.add.rectangle(0, 0, 8, 8, THEME.text, 0.3), DEPTH + 1)));
+    // Revizyon 89: 11 adım için ilerleme ÇUBUĞU (kutunun üst kenarında ince, mat şerit; noktalar 11 adımda sığmıyordu)
+    this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
+    this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
     this.skipBtn = h._button('ATLA', 64, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1 });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
@@ -26238,7 +26355,7 @@ export class Tutorial {
     this.bTxt = this._own(h._text('', 12, THEME_CSS.text, true, 97));
     // 1A: brifing
     this.brDim = this._own(h._rect(10, 10, THEME.shadow, 0.72, 97, null));
-    this.brPanel = this._own(h._rect(320, 200, THEME.panel, 1, 98, null));
+    this.brPanel = this._own(h._rect(320, 240, THEME.panel, 1, 98, null));
     this.brPanel.setStrokeStyle(1, THEME.line, 1);
     this.brTitle = this._own(h._text(BRIEFING.title, 17, PAL_CSS.gold, true, 99));
     this.brLead = this._own(h._text(BRIEFING.lead, 14, THEME_CSS.text, false, 99));
@@ -26279,7 +26396,11 @@ export class Tutorial {
     this.tag.setPosition(x + 14, y + 7);
     this.title.setPosition(x + 14, y + 22);
     this.body.setPosition(x + 14, y + 22 + this.title.height + 4);
-    this.dots.forEach((d, i) => d.setPosition(x + bw - 14 - (TOTAL - 1 - i) * 11, y + 14));
+    this.barBg.setPosition(x, y);
+    h._resizeRect(this.barBg, bw, 4);
+    this.barFg.setPosition(x, y);
+    this._barW = bw;
+    this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
     this.skipBtn.setPos(x + bw - 64 - 10, y + bh - BTN_H - 8);
     this._layoutBrief();
@@ -26293,8 +26414,15 @@ export class Tutorial {
     this.title.setColor(THEME_CSS.text);
     this.body.setText(body);
     this.accent.setFillStyle(color, 1);
-    this.dots.forEach((d, i) => d.setFillStyle(i <= this.step ? PAL.info : THEME.text, i <= this.step ? 1 : 0.3));
     this._lw = -1;
+  }
+
+  /** İlerleme çubuğu: biten görev sayısı / 11 (GÖREV TAMAM gösterilirken o görev de sayılır). */
+  _syncBar() {
+    if (!this.barFg || !this._barW) return;
+    const done = this.step + (this.state === 'celebrate' ? 1 : 0);
+    this.hud._resizeRect(this.barFg, Math.max(1, Math.round(this._barW * Math.min(1, done / TOTAL))), 4);
+    this.barFg.setFillStyle(this.state === 'celebrate' ? PAL.ok : PAL.info, 1);
   }
 
   _setText(step) {
@@ -26306,7 +26434,7 @@ export class Tutorial {
   _boxShown(v) {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
-    [this.box, this.accent, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
+    [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
     this.skipBtn.setVisible(v);
   }
 
@@ -26349,7 +26477,7 @@ export class Tutorial {
     const W = h.w;
     const H = h.h;
     const pw = Math.min(340, W - 24);
-    const ph = Math.min(H - 16, 210);
+    const ph = Math.min(H - 16, 246);
     const px = Math.round((W - pw) / 2);
     const py = Math.round(Math.max(8, (H - ph) / 2));
     h._resizeRect(this.brDim, W, H);
@@ -26387,7 +26515,7 @@ export class Tutorial {
     const s = this.state === 'brief' ? null : STEPS[this.step];
     const allow = s && this.state !== 'victory' ? s.allow : [];
     this.hud.tutLock = new Set(allow);
-    this.hud.buildLock = s && s.building && this.state === 'run' ? { allow: s.building } : null;
+    this.hud.buildLock = s && s.building && this.state === 'run' ? { allow: s.building, stackOnly: !!s.stackOnly } : null; // stackOnly: hayalet yalnızca mevcut binanın üstünde geçerli (Revizyon 89)
     this._dimLocked();
   }
 
@@ -26442,12 +26570,12 @@ export class Tutorial {
     this.title.setText(label);
     this.title.setColor(PAL_CSS.ok);
     this.body.setText(customMsg || (this.step + 1 >= TOTAL ? 'Saldırı başladı. Zayıf rakip karosu fethedilmeli.' : 'GÖREV TAMAM. Sıradaki göreve geçiliyor…'));
-    if (this.learned.indexOf(NAMES[this.step]) < 0) this.learned.push(NAMES[this.step]);
-    this.dots[this.step].setFillStyle(PAL.ok, 1);
+    if (this.learned.indexOf(STEPS[this.step].name) < 0) this.learned.push(STEPS[this.step].name);
     if (this.step + 1 >= TOTAL) this._atkBase = this.world.map.tileCount[this.world.youOwner];
     this._scan = null;
     this._lw = -1;
     this._relayout();
+    this._syncBar();
     if (this.hud.audio) this.hud.audio.play('click');
   }
 
@@ -26460,8 +26588,9 @@ export class Tutorial {
     if (this.state !== 'run') return;
     if (e.type !== 'attack:start' && e.type !== 'attack:reinforced') return;
     if (e.attacker !== me) return;
-    if (this.step === 0 && e.target === OWNER.NONE) this._complete('GENİŞLEME BAŞLADI');
-    else if (this.step === 3 && e.target !== OWNER.NONE) this._complete('SALDIRI BAŞLADI');
+    const id = STEPS[this.step].id;
+    if (id === 'expand' && e.target === OWNER.NONE) this._complete(STEPS[this.step].done);
+    else if (id === 'attack' && e.target !== OWNER.NONE) this._complete(ATTACK.done);
   }
 
   // -------------------------------------------------------------------
@@ -26723,6 +26852,53 @@ export class Tutorial {
     return { expand, enemy, far };
   }
 
+  /** Verilen binanın en yakın BİTMİŞ yığınının kök karosu (yoksa -1): "üst üste kur" adımının hedefi. */
+  _findStackRoot(c, id) {
+    const map = this.world.map;
+    let best = -1;
+    let bestD = Infinity;
+    for (const r of map.getOwnedBuildingTiles(this.world.youOwner, id)) {
+      if (!map.isBuilt(r)) continue;
+      const dx = map.buildingCenterX(r) - c.x;
+      const dy = map.buildingCenterY(r) - c.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    return best;
+  }
+
+  /** Liman için: bana ya da sahipsiz olan, merkeze en yakın KIYI kara karosu (yoksa null). Kıyıya sahip olunmadan Liman kurulamaz. */
+  _coastGoal(c) {
+    const w = this.world;
+    const map = w.map;
+    const me = w.youOwner;
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < MAP_SIZE; i++) {
+      if (!map.coastal[i] || map.terrain[i] === TERRAIN.WATER) continue;
+      const o = map.owner[i];
+      if (o !== OWNER.NONE && o !== me) continue;
+      const x = i % MAP_WIDTH;
+      const y = (i / MAP_WIDTH) | 0;
+      const d = (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best < 0 ? null : { x: best % MAP_WIDTH, y: (best / MAP_WIDTH) | 0 };
+  }
+
+  /** Bu adımın bina kartı için bekleyen iskele kalan süresi (sn). */
+  _pendingLeftSec(id) {
+    const w = this.world;
+    let left = 0;
+    for (const rec of w.constructions.values()) {
+      if (rec.owner === w.youOwner && rec.building === id) {
+        const info = w.buildingCardInfo(rec.root);
+        if (info && info.leftSec > left) left = info.leftSec;
+      }
+    }
+    return left;
+  }
+
   _refreshTarget() {
     if (this.state !== 'run') return;
     const w = this.world;
@@ -26730,46 +26906,22 @@ export class Tutorial {
     if (!c) return;
     const cc = { x: c.x - 0.5, y: c.y - 0.5 };
     const s = this.step;
+    const st = STEPS[s];
 
-    if (s === 1 || s === 2) {
-      const id = STEPS[s].building;
-      const root = this._findBuildSpot(cc, id);
-      const price = w.buildingCostNow(id);
-      const poor = w.stats.gold < price;
-      // Adım yalnızca bina TAMAMEN bittiğinde tamamlanır (iskele aşaması sayılmaz; sunucu da build:done ile böyle sayar)
-      if (w.map.countBuilt(w.youOwner, id) >= 1) {
-        this._scan = null;
-        this._complete(`${BUILDINGS[id].name.toLocaleUpperCase('tr-TR')} KURULDU`);
-        return;
-      }
-      if (w.map.countBuildings(w.youOwner, id) >= 1) {
-        // İskele dikildi: yeni yer gösterme, kalan süreyi söyle
-        this._scan = null;
-        let left = 0;
-        for (const rec of w.constructions.values()) {
-          if (rec.owner === w.youOwner && rec.building === id) {
-            const info = w.buildingCardInfo(rec.root);
-            if (info && info.leftSec > left) left = info.leftSec;
-          }
-        }
-        const wait = left > 0 ? `${BUILDINGS[id].name} inşa ediliyor: ${left} sn. Bitince görev tamamlanır.` : `${BUILDINGS[id].name} inşa ediliyor. Bitince görev tamamlanır.`;
-        if (this.body.text !== wait) { this.body.setText(wait); this._lw = -1; }
-        return;
-      }
-      this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor };
-      this._syncBuildText();
-      return;
-    }
+    if (st.id === 'ship') { this._refreshShip(); return; }
+    if (st.building) { this._refreshBuild(st, cc); return; }
 
     const b = this._scanBorders(cc);
-    if (s === 0) {
+    if (st.id === 'expand') {
       this._scan = { kind: 'expand', tile: b.expand };
       if (b.expand < 0) { this._complete('GENİŞLEME TAMAM'); return; } // genişleyecek boş yer kalmadıysa geç
-      if (w.map.tileCount[w.youOwner] >= this._baseTiles + 4) this._complete('GENİŞLEME BAŞLADI');
+      if (w.map.tileCount[w.youOwner] >= this._baseTiles + 4) this._complete(st.done);
       return;
     }
 
-    // s === 3: saldırı
+    if (st.id === 'bomb') { this._refreshBomb(b); return; }
+
+    // attack: saldırı
     if (b.far < 0 && b.enemy < 0) {
       // Karadan ulaşılabilir rakip yok (ayrı ada): saldırı görevi atlanır, doğrudan bitiş kartı
       this._scan = null;
@@ -26779,23 +26931,109 @@ export class Tutorial {
     const near = b.enemy >= 0;
     if (near === this._far) {
       this._far = !near;
-      this.body.setText(near ? STEPS[3].body : STEPS[3].bodyFar);
+      this.body.setText(near ? ATTACK.body : ATTACK.bodyFar);
       this._lw = -1;
     }
     this._scan = near ? { kind: 'enemy', tile: b.enemy } : { kind: 'expand', tile: b.expand, toward: b.far };
+  }
+
+  /** Bina adımları (Fabrika, Şehir, Üst üste, Karakol, Liman, SAM, Silo). */
+  _refreshBuild(st, cc) {
+    const w = this.world;
+    const id = st.building;
+    const name = buildName(id);
+    const stack = !!st.stackOnly;
+    const need = stack ? 2 : 1;
+    // Adım yalnızca bina TAMAMEN bittiğinde tamamlanır (iskele aşaması sayılmaz; sunucu da build:done ile böyle sayar)
+    if (w.map.countBuilt(w.youOwner, id) >= need) {
+      this._scan = null;
+      this._complete(st.done);
+      return;
+    }
+    if (w.map.countBuildings(w.youOwner, id) >= need) {
+      // İskele dikildi: yeni yer gösterme, kalan süreyi söyle
+      this._scan = null;
+      const left = this._pendingLeftSec(id);
+      const wait = left > 0 ? `${name} inşa ediliyor: ${left} sn. Bitince görev tamamlanır.` : `${name} inşa ediliyor. Bitince görev tamamlanır.`;
+      if (this.body.text !== wait) { this.body.setText(wait); this._lw = -1; }
+      return;
+    }
+    const price = w.buildingCostNow(id);
+    const poor = w.stats.gold < price;
+    let root;
+    if (stack) {
+      root = this._findStackRoot(cc, id); // ilk Fabrikanın kök karosu: ikinci Fabrika bunun ÜSTÜNE kurulur
+    } else {
+      root = this._findBuildSpot(cc, id);
+      if (root < 0 && id === 'PORT') { this._scanCoast(cc, st); return; }
+    }
+    if (this._far) { this._far = false; this._lw = -1; } // kıyıya genişleme metninden çık
+    this._scan = { kind: 'build', building: id, tile: root, size: BUILDINGS[id].size, card: true, poor, stack };
+    this._syncBuildText();
+  }
+
+  /** Liman: sahip olunan kıyı yoksa kıyıya doğru genişlemek gerekir (genişleme hedefi gösterilir). */
+  _scanCoast(cc, st) {
+    const goal = this._coastGoal(cc);
+    const b = this._scanBorders(cc, goal);
+    this._far = true;
+    if (this.body.text !== st.bodyFar) { this.body.setText(st.bodyFar); this._lw = -1; }
+    this._scan = { kind: 'expand', tile: b.expand, toward: -1, label: 'Kıyıya doğru' };
+  }
+
+  /** Savaş Gemisi: boş bitmiş limanın yanındaki deniz karosu önerilir; gemi kabul edilince adım biter. */
+  _refreshShip() {
+    const w = this.world;
+    const st = STEPS[this.step];
+    if (w.warships.some((x) => x.owner === w.youOwner)) { this._scan = null; this._complete(st.done); return; }
+    const state = w.warshipBuildState();
+    if (!state.ok) {
+      this._scan = null;
+      const msg = state.reason === 'no_port' ? 'Savaş Gemisi için bitmiş bir Liman gerekir.' : 'Savaş Gemisi için boş bir Liman gerekir.';
+      if (this.body.text !== msg) { this.body.setText(msg); this._lw = -1; }
+      return;
+    }
+    const tile = w.warshipSuggestTile();
+    this._scan = { kind: 'build', building: 'WARSHIP', tile, size: 1, card: true, poor: w.stats.gold < (state.cost || TRADE_CONFIG.warship.goldCost) };
+    this._syncBuildText();
+  }
+
+  /** Bomba adımı: hedef rakip karosu (yoksa sahipsiz kara); BOMBA AT, Napalm, hedef, ATEŞLE. */
+  _refreshBomb(b) {
+    const w = this.world;
+    if ((w.tutorial && w.tutorial.done && w.tutorial.done.bomb === true) || w.bombsInFlight() > 0 || w.bombCooldownLeftMs() > 0) {
+      this._scan = null;
+      this._complete(STEPS[this.step].done);
+      return;
+    }
+    const tile = b.enemy >= 0 ? b.enemy : b.far >= 0 ? b.far : b.expand;
+    this._scan = { kind: 'bomb', tile };
+    this._syncBombText();
   }
 
   /** İnşa adımının aşamasına göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
   _syncBuildText() {
     const t = this._scan;
     if (!t || t.kind !== 'build' || this.state !== 'run') return;
-    const name = BUILDINGS[t.building].name;
+    const name = buildName(t.building);
     const ph = this._buildPhase();
     let body;
     if (t.poor && ph !== 'place') body = `Altın birikmesi beklenmeli; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
     else if (ph === 'menu') body = `${name} kartına dokun.`;
-    else if (ph === 'place') body = 'Parlak çerçeveli alana dokun, sonra İNŞA ET\'e bas.';
+    else if (ph === 'place') body = t.stack ? 'Mevcut Fabrikanın üstüne dokun (yığın sayısı artar), sonra İNŞA ET\'e bas.' : t.building === 'WARSHIP' ? 'Parlak çerçevedeki denize dokun, sonra İNŞA ET\'e bas.' : 'Parlak çerçeveli alana dokun, sonra İNŞA ET\'e bas.';
     else body = STEPS[this.step].body;
+    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
+  }
+
+  /** Bomba adımı yönergesi: düğme, menü, hedef, ateş aşamasına göre. */
+  _syncBombText() {
+    const t = this._scan;
+    if (!t || t.kind !== 'bomb' || this.state !== 'run') return;
+    const ph = this._bombPhase();
+    const body = ph === 'menu' ? 'NAPALM kartında ALTIN düğmesine bas.'
+      : ph === 'target' ? 'Parlak çerçevedeki hedef karoya dokun.'
+      : ph === 'fire' ? 'Hedef kilitlendi. ATEŞLE\'ye bas.'
+      : STEPS[this.step].body;
     if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
   }
 
@@ -26809,6 +27047,15 @@ export class Tutorial {
     return 'button';
   }
 
+  /** Bomba adımının aşaması: 'button' (BOMBA AT), 'menu' (Napalm seç), 'target' (karo seç), 'fire' (ATEŞLE). */
+  _bombPhase() {
+    const t = this._scan;
+    if (!t || t.kind !== 'bomb') return null;
+    const tg = this.scene.bombTargeting;
+    if (tg) return tg.tile !== null && tg.locked && tg.valid ? 'fire' : 'target';
+    if (this.hud.bombMenuOpen) return 'menu';
+    return 'button';
+  }
 
   _showTarget() {
     const t = this._scan;
@@ -26850,12 +27097,14 @@ export class Tutorial {
     const hidden = this.cardOpen || h.menuOpen || h.leaveOpen || h.guideOpen;
     const showable = !!t && this.state === 'run' && !hidden;
     const phase = showable ? this._buildPhase() : null;
+    const bphase = showable ? this._bombPhase() : null;
     this.showBtn.setVisible(showable && t.kind !== 'build' && this._boxVisible !== false);
     // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
-    g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
+    g.setDepth(phase === 'menu' || bphase === 'menu' ? 95 : DEPTH - 1);
     const boxOn = !hidden && (this.state === 'run' || this.state === 'celebrate') && phase !== 'place';
     this._boxShown(boxOn);
     if (phase) this._syncBuildText();
+    if (bphase) this._syncBombText();
     if (!showable) { this._bubbleShown(false); return; }
 
     let fr = null;
@@ -26868,16 +27117,27 @@ export class Tutorial {
         if (card && card.bg.visible) fr = { x: card.bg.x - 1, y: card.bg.y - 1, w: card.w + 2, h: card.bg.height + 2, text: step.bubble };
       } else if (phase === 'place') {
         if (h.plConfirm.bg.visible && h.plConfirm.enabled) fr = this._rectFrame(h.plConfirm.hitRect(), 'İNŞA ET');
-        else fr = this._tileFrame(t, 'Buraya dokun');
+        else fr = this._tileFrame(t, step.placeLabel || 'Buraya dokun');
+      }
+    } else if (t.kind === 'bomb') {
+      if (bphase === 'button') {
+        if (h.bombToggle.bg.visible) fr = this._rectFrame(h.bombToggle.hitRect(), step.bubble);
+      } else if (bphase === 'menu') {
+        const row = h.bbRows.find((r) => r.id === 'NAPALM');
+        if (row && row.gold && row.gold.bg.visible) fr = this._rectFrame(row.gold.hitRect(), 'NAPALM');
+      } else if (bphase === 'fire') {
+        if (h.tgFire.bg.visible) fr = this._rectFrame(h.tgFire.hitRect(), 'ATEŞLE');
+      } else {
+        fr = this._tileFrame(t, 'Hedef');
       }
     } else if (t.kind === 'enemy') {
       fr = this._tileFrame(t, step.bubble);
     } else {
-      fr = this._tileFrame(t, t.toward >= 0 ? 'Rakibe doğru' : step.bubble);
+      fr = this._tileFrame(t, t.label || (t.toward >= 0 ? 'Rakibe doğru' : step.bubble));
     }
 
     // Hedef ekran dışındaysa kamera bir kez hedefe kayar (ok yok; çerçeve görününce çizilir)
-    const tileTarget = t.kind !== 'build' || phase === 'place';
+    const tileTarget = (t.kind !== 'build' && t.kind !== 'bomb') || phase === 'place' || bphase === 'target';
     if (!fr && tileTarget && t.tile >= 0 && this._glided !== this.step) { this._glided = this.step; this._showTarget(); }
 
     if (!fr) { this._bubbleShown(false); return; }
@@ -27646,6 +27906,12 @@ import { COMMON } from '../i18n/tr.js';
 import { Emitter } from '../systems/Emitter.js';
 import { DEV_TOOLS } from './DevTools.js';
 import { createTestAdProvider } from './TestProviders.js';
+import { InterstitialPolicy } from '../systems/AdPolicy.js';
+import { INTERSTITIAL } from '../config.js';
+import { AgeGate } from '../systems/AgeGate.js';
+import { createAdMobProvider } from './AdMobProvider.js';
+
+const MATCH_COUNT_KEY = 'vantage_match_count_v1';
 
 /** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek reklam ağı bağlanana kadar "beklemede"). */
 function resolveMode() {
@@ -27666,15 +27932,39 @@ export function todayKey() {
   return dayKey(); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
 }
 
+/** SSV için tek kullanımlık, tahmin edilemez 24 hex karakterlik nonce (sunucu `custom_data` ile eşler). */
+export function makeNonce() {
+  try {
+    const c = typeof crypto !== 'undefined' ? crypto : null;
+    if (c && typeof c.getRandomValues === 'function') {
+      const a = new Uint8Array(12);
+      c.getRandomValues(a);
+      return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (_) { /* yoksay */ }
+  return Array.from({ length: 24 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
 export class AdsService extends Emitter {
   /** @param {import('../systems/ClientWorld.js').ClientWorld} world */
   constructor(world, options = {}) {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    // Gerçek reklam ağı (AdMob vb.) hesaplar açılınca eklenecek: şimdilik BEKLEMEDE (null).
-    this.provider = this.mode === 'test' ? createTestAdProvider() : null;
+    // Test modunda sahte sağlayıcı; canlı modda AdMob (Capacitor eklentisi yoksa null = "beklemede"). Banner YOK.
+    this.provider = options.provider !== undefined ? options.provider
+      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider();
+    this.ageGate = options.ageGate || new AgeGate();
+    this.policy = options.policy || new InterstitialPolicy({ now: options.now });
+    this.storage = options.storage !== undefined ? options.storage : (() => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; } })();
+    this.consentOk = false;      // UMP / ATT akışı tamamlandı ve reklam istenebilir
+    this._initPromise = null;
+    this._inMatchOverride = null;
     this._busy = false;
+    this._unsubs = [];
+    if (world && typeof world.on === 'function') {
+      this._unsubs.push(world.on('matchEnd', () => this._onMatchEnd()));
+    }
     this._adActive = false;
     this.startTimeoutMs = options.startTimeoutMs || AD_START_TIMEOUT_MS;
     this.maxWatchMs = options.maxWatchMs || AD_WATCH_MAX_MS;
@@ -27683,7 +27973,89 @@ export class AdsService extends Emitter {
   /** Reklamlar kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
   get enabled() {
     if (!this.provider) return false;
+    if (typeof this.provider.init === 'function' && !this.consentOk) return false; // AdMob: UMP / ATT / yaş kapısı tamamlanmadan reklam yok
     return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
+
+  /** Rıza (UMP) + ATT + SDK başlatma; yaş kapısı geçilmeden ÇALIŞMAZ. Birden fazla çağrı tek akıştır. */
+  init() {
+    if (this._initPromise) return this._initPromise;
+    if (!this.provider || typeof this.provider.init !== 'function') {
+      this.consentOk = !!this.provider; // test sağlayıcısında rıza akışı yok
+      return Promise.resolve({ ok: !!this.provider, canRequestAds: this.consentOk });
+    }
+    if (!this.ageGate.isOk()) return Promise.resolve({ ok: false, canRequestAds: false, reason: 'age' });
+    this._initPromise = Promise.resolve(this.provider.init({ nonPersonalized: this.ageGate.nonPersonalized() }))
+      .then((r) => { this.consentOk = !!(r && r.ok && r.canRequestAds); return r; })
+      .catch(() => { this.consentOk = false; return { ok: false, canRequestAds: false }; });
+    return this._initPromise;
+  }
+
+  /** Kill switch (VANTAGE_FLAGS_OFF=ads) sunucudan gelen listeden. */
+  get flagOff() {
+    const off = this.world && this.world.live && Array.isArray(this.world.live.off) ? this.world.live.off : [];
+    return off.includes('ads');
+  }
+
+  /** Bu cihazda biten toplam maç (yeni oyuncu muafiyeti için). */
+  get lifetimeMatches() {
+    try { return Math.max(this._matches || 0, Number(this.storage && this.storage.getItem(MATCH_COUNT_KEY)) || 0); } catch (_) { return this._matches || 0; }
+  }
+
+  _onMatchEnd() {
+    this._matches = this.lifetimeMatches + 1;
+    try { if (this.storage) this.storage.setItem(MATCH_COUNT_KEY, String(this._matches)); } catch (_) { /* yoksay */ }
+    this.policy.noteMatchEnd();
+    const delay = INTERSTITIAL.matchEndDelayMs;
+    const run = () => { this.showInterstitial({ placement: 'match_end' }); };
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = typeof setTimeout === 'function' ? setTimeout(run, delay) : null;
+  }
+
+  /** Ana menü açıldı (MenuScene). Yalnızca maç sonrası ilk varışta, kısa gecikmeyle reklam denenir. */
+  onMenuArrival() {
+    const armed = this.policy.consumeMenuArrival();
+    if (!armed) return false;
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    setTimeout(() => { this.showInterstitial({ placement: 'menu_return', armed: true }); }, INTERSTITIAL.menuReturnDelayMs);
+    return true;
+  }
+
+  _interstitialCtx() {
+    const w = this.world;
+    return {
+      adsRemoved: !!(w && w.profile && w.profile.adsRemoved),
+      ageOk: this.ageGate.isOk(),
+      consentOk: this.consentOk,
+      flagOff: this.flagOff,
+      lifetimeMatches: this.lifetimeMatches,
+      inMatch: this._inMatchOverride !== null ? this._inMatchOverride : !!(w && w.phase === 'playing'),
+      busy: this._busy || this._adActive,
+    };
+  }
+
+  /** Geçiş reklamı göstermeye çalışır. Politika uygun değilse sessizce {shown:false, reason}. */
+  async showInterstitial({ placement = 'match_end', armed = false } = {}) {
+    if (!this.provider || typeof this.provider.showInterstitial !== 'function' || !this.enabled) return { shown: false, reason: 'not_configured' };
+    if (placement === 'menu_return' && armed) this.policy.menuArmed = true; // onMenuArrival tüketti; bu çağrı o varışa aittir
+    const verdict = this.policy.check(placement, this._interstitialCtx());
+    if (!verdict.ok) return { shown: false, reason: verdict.reason };
+    this._busy = true;
+    try {
+      const res = await this._callProvider({ placement }, 'showInterstitial');
+      if (res && res.timedOut) return { shown: false, reason: 'ad_timeout' };
+      if (!res || !res.shown) return { shown: false, reason: (res && res.reason) || 'skipped' };
+      this.policy.noteShown();
+      this.emit('interstitial', { placement });
+      return { shown: true };
+    } catch (err) {
+      console.error('[Ads] Geçiş reklamı hatası:', err);
+      return { shown: false, reason: 'error' };
+    } finally {
+      this._busy = false;
+      if (placement === 'menu_return') this.policy.menuArmed = false;
+      this._endAd(placement);
+    }
   }
 
   /** Bugün kalan Jeton reklamı hakkı. */
@@ -27739,16 +28111,20 @@ export class AdsService extends Emitter {
 
     this._busy = true;
     try {
+      // SSV (R92): nonce reklama customData olarak bağlanır; Google geri çağrısı sunucuya bu nonce ile gelir
+      const nonce = this.world.profile.ssvRequired ? makeNonce() : '';
       const res = await this._callProvider({
         reward: xp ? 0 : ADS.shopExitReward,
         rewardText: xp ? 'Maç XP\'si x2' : `+${ADS.shopExitReward} Jeton`,
         placement,
+        userId: this.world.profile.adUserId || '',
+        customData: nonce,
       });
       if (res && res.timedOut) return { ok: false, reason: 'ad_timeout' };
       if (!res || !res.completed) return { ok: false, reason: 'skipped' };
 
       // Ödülü ve günlük sayacı SUNUCU işler (miktarı istemci belirleyemez)
-      const claim = await this.world.claim('ad_reward', { placement });
+      const claim = await this.world.claim('ad_reward', nonce ? { placement, nonce } : { placement });
       if (!claim.ok) return { ok: false, reason: claim.reason === 'daily_limit' && xp ? 'xp_limit' : claim.reason || 'error' };
       if (xp) {
         this.emit('rewarded', { xp: claim.xp, placement });
@@ -27770,7 +28146,7 @@ export class AdsService extends Emitter {
    * Sağlayıcıyı zaman aşımıyla çağırır (Revizyon 82). onStart gelene kadar startTimeoutMs, sonra maxWatchMs bekler;
    * süre dolarsa {timedOut:true} döner (varsa provider.cancel() çağrılır) ve geç gelen sonuç YOK SAYILIR (ödül verilmez).
    */
-  _callProvider(args) {
+  _callProvider(args, method = 'showRewarded') {
     const placement = args.placement;
     return new Promise((resolve, reject) => {
       let done = false;
@@ -27795,7 +28171,7 @@ export class AdsService extends Emitter {
         this.emit('adStart', { placement });
       };
       Promise.resolve()
-        .then(() => this.provider.showRewarded({ ...args, onStart }))
+        .then(() => this.provider[method]({ ...args, onStart }))
         .then((r) => finish(resolve, r), (e) => finish(reject, e));
     });
   }
@@ -27811,7 +28187,8 @@ export const ADS_REASON_TEXT = Object.freeze({
   daily_limit: `Bugünkü ${ADS.maxPerDay} reklam hakkı doldu. Yarın yenilenir.`,
   xp_limit: `Bugünkü ${ADS.xpBoostPerDay} XP x2 hakkı doldu. Yarın yenilenir.`,
   nothing_to_boost: 'Bu maçın XP\'si zaten ikiye katlandı.',
-  ads_removed: 'Destekçi Paketi: ödüller otomatik verilir.',
+  ads_removed: 'Destekçi Paketi: reklamsız, ödüller otomatik verilir.',
+  ssv_blocked: 'Reklam ödülü bugün doğrulanamadı. Yarın tekrar denenebilir.',
   skipped: 'Reklam tamamlanmadı; ödül verilmedi.',
   busy: 'Bir reklam zaten oynatılıyor.',
   offline: COMMON.offline,
@@ -27973,6 +28350,12 @@ export function soundTier(name) {
 }
 /** Sayılır ama ASLA atılmaz: mekanik düğme "klak"ı (5 düğüm, ~70 ms). */
 const VOICE_EXEMPT = Object.freeze(['click']);
+
+/** Otomasyon birikmesini önler: eski planlı olayları siler, sonra hedefe akıtır (uzun maçta ses bozulmasın). */
+function rampTo(param, v, t, tc) {
+  if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(t);
+  param.setTargetAtTime(v, t, tc);
+}
 
 export class AudioManager extends Emitter {
   constructor() {
@@ -28781,13 +29164,13 @@ export class AudioManager extends Emitter {
     const t = ctx.currentTime;
 
     const L = this._layers;
-    L.drums.gain.setTargetAtTime(0.8 + 0.2 * e, t, 0.3);
-    L.horn.gain.setTargetAtTime(0.55 + 0.45 * e, t, 0.4);
-    L.hornLow.gain.setTargetAtTime(clamp01((e - 0.2) / 0.35), t, 0.5);
-    L.perc.gain.setTargetAtTime(sudden ? 1 : clamp01((e - 0.3) / 0.4), t, 0.35);
-    L.tension.gain.setTargetAtTime(sudden ? 0.9 : 0, t, 0.5);
-    L.pad.gain.setTargetAtTime(0.07 + 0.05 * e, t, 0.6);
-    this._pad.filter.frequency.setTargetAtTime(480 + e * 700 + (sudden ? 250 : 0), t, 0.8);
+    rampTo(L.drums.gain, 0.8 + 0.2 * e, t, 0.3);
+    rampTo(L.horn.gain, 0.55 + 0.45 * e, t, 0.4);
+    rampTo(L.hornLow.gain, clamp01((e - 0.2) / 0.35), t, 0.5);
+    rampTo(L.perc.gain, sudden ? 1 : clamp01((e - 0.3) / 0.4), t, 0.35);
+    rampTo(L.tension.gain, sudden ? 0.9 : 0, t, 0.5);
+    rampTo(L.pad.gain, 0.07 + 0.05 * e, t, 0.6);
+    rampTo(this._pad.filter.frequency, 480 + e * 700 + (sudden ? 250 : 0), t, 0.8);
 
     // Müzik barı (+ duck)
     const pNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -28795,7 +29178,7 @@ export class AudioManager extends Emitter {
     const ducked = this._ducks.length > 0;
     let duckK = 1;
     for (const d of this._ducks) if (d.k < duckK) duckK = d.k; // bomba + uyarı üst üste: en derin katsayı, en geç bitiş
-    this.musicBus.gain.setTargetAtTime(this.music * duckK, t, ducked ? 0.04 : 0.5);
+    rampTo(this.musicBus.gain, this.music * duckK, t, ducked ? 0.04 : 0.5);
 
     // Tempo yumuşak geçiş
     const targetBpm = sudden ? SUDDEN_BPM : BASE_BPM + e * BPM_BOOST;
@@ -29419,8 +29802,15 @@ const dur = (ms) => Math.max(60, Math.round(ms * runtime.profile.uiAnim));
 /** Ekranlar arası kısa yatay perde (Revizyon 58): giriş ekranıyla aynı çelik kapak dili, 250 ms; Hareketi azalt: anlık. */
 export const CURTAIN_MS = 250;
 
-export function fadeIn(scene, ms = CURTAIN_MS) {
+/** Sahne yeniden açıldığında kilitleri sıfırla: Phaser sahne örneğini yeniden kullanır, `input.enabled=false` kalıcı olabilir. */
+export function armScene(scene) {
+  if (!scene) return;
   scene._leaving = false;
+  if (scene.input) scene.input.enabled = true;
+}
+
+export function fadeIn(scene, ms = CURTAIN_MS) {
+  armScene(scene);
   if (runtime.reduceMotion) return;
   try {
     if (!scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return;
@@ -29516,6 +29906,7 @@ export function shutterTo(scene, key, data) {
 
 /** Kapalı kapaklı sahne açılışı: kapaklar ayrılır, kamera 1,06 -> 1 yerine oturur. */
 export function openShutters(scene) {
+  armScene(scene);
   if (!scene || !scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return false;
   const ms = dur(SHUTTER_OPEN_MS);
   const { top, bottom, H, half } = makeShutters(scene, true);
@@ -29564,6 +29955,7 @@ cat > "package.json" << '__VANTAGE_EOF__'
     "@capacitor/ios": "^8.0.0",
     "@capacitor/preferences": "^8.0.0",
     "@capacitor/screen-orientation": "^8.0.0",
+    "@capacitor/share": "^8.0.0",
     "@capacitor/splash-screen": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
     "cors": "^2.8.5",
@@ -29635,6 +30027,7 @@ import {
 } from './season.js';
 import { ensureCareer, careerView } from './career.js';
 import { isProductionEnv } from './envGuard.js';
+import { validNonce, SSV_PENDING_MS, SSV_MAX_STRIKES, SSV_MAX_PENDING, SSV_MAX_TX } from './ssv.js';
 import { ensureOffers, offersView, purchaseOffer, claimSalary, buyArchive, mergeOffers } from './offers.js';
 import { isOfferProduct } from '../js/data/offers.js';
 
@@ -29723,7 +30116,7 @@ function fsyncDir(dir) {
 }
 
 const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
-const todayKey = () => dayKey(); // Türkiye gece yarısı (js/config.js -> DAY_RESET)
+const todayKey = (ms) => dayKey(ms); // Türkiye gece yarısı (js/config.js -> DAY_RESET)
 
 export class AccountStore {
   /**
@@ -29742,6 +30135,7 @@ export class AccountStore {
     // dışarıdan (opts / ALLOW_* bayrakları) ne verilirse verilsin KAPALIDIR. Bu, server.js'teki kapıdan BAĞIMSIZ ikinci bir
     // savunmadır: biri server.js'i ya da bayrakları yanlış yapılandırsa bile depo kendini korur.
     this.production = (opts.production ?? isProductionEnv()) === true;
+    this.ssvRequired = (opts.ssvRequired ?? process.env.VANTAGE_SSV === '1') === true; // R92: AdMob SSV (bkz. server/ssv.js)
     // Hesap bağlama (Google/Apple) ödülü: kimlik sunucuda doğrulanana kadar üretimde KAPALI.
     this.authBonusEnabled = !this.production && opts.authBonusEnabled !== false;
     // Hesap bağlama (Google/Apple, Revizyon 34): sağlayıcı kimliği sunucuda doğrulanana kadar üretimde KAPALI
@@ -29884,7 +30278,7 @@ export class AccountStore {
     return acc.tutorialAttempts;
   }
 
-  /** Bayrak true olur (4 adım bitti ya da oyuncu atladı). Ödülü ÇAĞIRAN verir (server.js tutorialNote); atlama ödül vermez. */
+  /** Bayrak true olur (11 adım bitti ya da oyuncu atladı). Ödülü ÇAĞIRAN verir (server.js tutorialNote); atlama ödül vermez. */
   completeTutorial(acc) {
     if (acc.hasCompletedTutorial === true) return { ok: false, reason: 'already_done' };
     acc.hasCompletedTutorial = true;
@@ -29995,6 +30389,61 @@ export class AccountStore {
   }
 
   // ----- Hesap yaşam döngüsü -----
+  // -------------------------------------------------------------------
+  // R92: AdMob SSV defteri (acc.ssv = { pending:[{n,at,placement}], strikes:{date,count}, tx:[] })
+  // -------------------------------------------------------------------
+  _ssv(acc) {
+    if (!acc.ssv || typeof acc.ssv !== 'object') acc.ssv = { pending: [], strikes: { date: '', count: 0 }, tx: [] };
+    if (!Array.isArray(acc.ssv.pending)) acc.ssv.pending = [];
+    if (!Array.isArray(acc.ssv.tx)) acc.ssv.tx = [];
+    if (!acc.ssv.strikes || typeof acc.ssv.strikes !== 'object') acc.ssv.strikes = { date: '', count: 0 };
+    return acc.ssv;
+  }
+
+  /** Süresi dolan doğrulanmamış ödülleri ihlal olarak sayar. */
+  ssvSweep(acc, now) {
+    const l = this._ssv(acc);
+    const today = todayKey(now);
+    const keep = [];
+    for (const p of l.pending) {
+      if (now - p.at <= SSV_PENDING_MS) { keep.push(p); continue; }
+      l.strikes = l.strikes.date === today ? { date: today, count: l.strikes.count + 1 } : { date: today, count: 1 };
+    }
+    l.pending = keep;
+    return l;
+  }
+
+  /** ad_reward öncesi: nonce geçerli mi, hesap bugün ihlal sınırında mı? Geçerliyse bekleyene yazar. */
+  ssvAdmit(acc, nonce, placement, now) {
+    const l = this.ssvSweep(acc, now);
+    const today = todayKey(now);
+    if (l.strikes.date === today && l.strikes.count >= SSV_MAX_STRIKES) return { ok: false, reason: 'ssv_blocked' };
+    if (!validNonce(nonce)) return { ok: false, reason: 'invalid_payload' };
+    if (l.pending.some((p) => p.n === nonce) || l.tx.includes(`n:${nonce}`)) return { ok: false, reason: 'duplicate' };
+    if (l.pending.length >= SSV_MAX_PENDING) l.pending.shift();
+    l.pending.push({ n: nonce, at: now, placement });
+    return { ok: true };
+  }
+
+  /** Google geri çağrısı doğrulandı: nonce bekleyenden çıkar, transaction_id kaydedilir. */
+  ssvConfirm(accountId, nonce, txId, now = Date.now()) {
+    const acc = this.get(accountId);
+    if (!acc) return { ok: false, reason: 'unknown_user' };
+    const l = this._ssv(acc);
+    if (l.tx.includes(txId)) return { ok: true, duplicate: true };
+    const i = l.pending.findIndex((p) => p.n === nonce);
+    if (i < 0) {
+      // Süresi dolmuş (ihlal yazılmış) olabilir: geç doğrulama geçerli sayılır, işlem kimliği yine kaydedilir
+      l.tx = [...l.tx, txId, `n:${nonce}`].slice(-SSV_MAX_TX);
+      this._markDirty();
+      return { ok: true, late: true };
+    }
+    l.pending.splice(i, 1);
+    l.tx = [...l.tx, txId, `n:${nonce}`].slice(-SSV_MAX_TX);
+    this._markDirty();
+    return { ok: true };
+  }
+
   /** Yeni hesap açar. secret SADECE bu çağrıda döner. */
   create() {
     const secret = randomBytes(24).toString('hex');
@@ -30311,6 +30760,8 @@ export class AccountStore {
       earnedCosmetics: this.earnedCosmetics(acc), // maç / zafer / seviye / lig ile kazanılanlar
       equippedCosmetics: normalizeEquipped(acc.equippedCosmetics),
       adsRemoved: acc.adsRemoved,
+      adUserId: acc.id,                   // R92: AdMob SSV user_id (hesap kimliği; gizli anahtar DEĞİL)
+      ssvRequired: this.ssvRequired === true, // R92: istemci ödüllü reklamda nonce (custom_data) gönderir
       firstPurchaseDone: acc.firstPurchaseDone,
       adsWatched: { ...acc.adsWatched },
       authBonusClaimed: acc.authBonusClaimed,
@@ -30480,11 +30931,15 @@ export class AccountStore {
     }
 
     if (req.kind === 'ad_reward') {
-      // TODO(canlı): AdMob sunucu tarafı doğrulaması (SSV) ile sertleştir.
       if (acc.adsRemoved) return { ok: false, reason: 'ads_removed' }; // Destekçi ödülü zaten otomatik
       const now = Date.now();
       const today = todayKey();
       if (now - acc.lastAdAt < AD_MIN_GAP_MS) return { ok: false, reason: 'too_fast' };
+      // R92 SSV: ödül hemen verilir (Google önerisi), nonce doğrulama bekleyene yazılır; doğrulanmayan ödül ihlal sayılır
+      if (this.ssvRequired) {
+        const gate = this.ssvAdmit(acc, req.nonce, req.placement === 'xp2' ? 'xp2' : 'store', now);
+        if (!gate.ok) return gate;
+      }
 
       if (req.placement === 'xp2') {
         // Son maçın XP'sini ikiye katla (günde ADS.xpBoostPerDay kez, maç başına bir kez)
@@ -31401,11 +31856,12 @@ import { Leaderboard } from './leaderboard.js';
 import {
   ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount,
 } from './social.js';
-import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
+import { TutorialTracker, stepForAttack } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
 import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
 import { resolveEnvFlags, describeEnv } from './envGuard.js';
 import { LiveFlags } from './liveFlags.js';
+import { SsvKeyCache, createSsvHandler } from './ssv.js';
 import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
 
 // ---------------------------------------------------------------------
@@ -31567,6 +32023,11 @@ const GAME = Object.freeze({
 
 const app = express();
 app.use(cors());
+// R92: AdMob SSV geri çağrısı (yalnızca VANTAGE_SSV=1 iken kayıtlı). Google bu adrese GET atar; ayrıntı: server/ssv.js
+if (store.ssvRequired) {
+  const ssvKeys = new SsvKeyCache({});
+  app.get('/ssv/admob', createSsvHandler({ keys: ssvKeys, store }));
+}
 app.get('/health', (_req, res) => {
   res.json({ ok: true, rooms: rooms.size });
 });
@@ -32095,10 +32556,9 @@ function tickRoom(room) {
     if (room.tutorial) {                             // eğitim: Fabrika / Şehir adımı bina bitince
       for (const e of events) {
         if (e.type !== 'build:done') continue;
-        const step = stepForBuild(e.building);
-        if (!step) continue;
         for (const pl of room.players.values()) {
-          if (!pl.isAI && pl.ownerId === e.owner) tutorialNote({ room, player: pl }, step);
+          if (pl.isAI || pl.ownerId !== e.owner) continue;
+          for (const step of room.tutorial.buildSteps(e.building, e.root)) tutorialNote({ room, player: pl }, step); // Revizyon 89: 11 adım (Fabrika kökü "stack" için izlenir)
         }
       }
     }
@@ -33225,7 +33685,7 @@ function actionContext(socket, action) {
 }
 
 /**
- * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. Dört adım da görülünce hesap bayrağı
+ * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. On bir adım (R89) da görülünce hesap bayrağı
  * hasCompletedTutorial kapanır ve (Revizyon 57) tek seferlik ödül verilir: TUTORIAL.rewardTokens Jeton + rewardXp XP.
  * Önce atlayan hesap bayrağı zaten almıştır: completeTutorial `already_done` döner, ödül VERİLMEZ.
  */
@@ -33312,7 +33772,7 @@ function handleWarship(socket, p) {
     return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
   }
   const res = ctx.g.trade.commissionWarship(ctx.owner, hasStation ? -1 : p.portTile, hasStation ? p.stationTile : -1);
-  if (res.ok) ctx.g.ledger.note(ctx.owner, 'warship');
+  if (res.ok) { ctx.g.ledger.note(ctx.owner, 'warship'); tutorialNote(ctx, 'ship'); }
   reply(socket, 'warship', res, res.ok ? { gold: Math.floor(ctx.g.economy.getGold(ctx.owner)), cost: res.cost } : {});
 }
 
@@ -33336,7 +33796,7 @@ function handleBuild(socket, p) {
   g.ledger.note(owner, 'build');
   // Eğitim adımı: bina TAMAMEN bitince (build:done, aşağıda sunucu tick'inde) sayılır; iskele sayılmaz.
   // Anında biten inşa (VANTAGE_BUILD_SCALE=0, yalnızca test) için hemen sayılır.
-  if (res.instant) tutorialNote(ctx, stepForBuild(p.building));
+  if (res.instant && ctx.room.tutorial) for (const step of ctx.room.tutorial.buildSteps(p.building, res.root)) tutorialNote(ctx, step);
   reply(socket, 'build', { ok: true }, {
     gold: Math.floor(g.economy.getGold(owner)), root: res.root, cost: res.cost, stacked: !!res.stacked, count: res.count,
     constructionId: res.id ?? null, endAt: res.endAt, durationMs: res.durationMs,
@@ -33454,6 +33914,7 @@ function handleBomb(socket, p) {
   const res = g.combat.launchBomb(owner, p.bomb, p.tile);
   if (!res.ok) return reply(socket, 'bomb', res);
   g.ledger.note(owner, 'bomb');
+  tutorialNote(ctx, 'bomb'); // eğitim: bomba fırlatıldı (Revizyon 89)
 
   let tokensSpent = 0;
   if (p.payWith === 'gold') g.economy.spend(owner, def.goldCost);
@@ -38300,6 +38761,93 @@ export function mvpHasWinner(entry) {
 export function medalOf(rank) {
   return rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : null;
 }
+
+// ---------------------------------------------------------------------
+// PAYLAŞIM (Revizyon 87, Bölüm 18): metin üreticileri + tek istemci yardımcı. Emoji / ünlem yok; hitapsız, edilgen ton.
+// Davet kodu YALNIZCA davet paylaşımında geçer; maç sonu ve klan metninde kod / link yoktur.
+// ---------------------------------------------------------------------
+const cleanShare = (v, max) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Davet paylaşımı (tek yer: kod burada). */
+export function inviteShareText(code) {
+  return `VANTAGE: World PvP'ye davet. Davet kodu: ${cleanShare(code, 6)}`;
+}
+
+/** Maç sonu paylaşımı: "500 karo, 3 bomba, 2. sıra — VANTAGE: World PvP". Sıra yoksa o parça atlanır (uydurulmaz). */
+export function matchShareText(me, rank) {
+  if (!me || typeof me !== 'object') return '';
+  const parts = [`${fmtInt(me.tiles)} karo`, `${fmtInt(me.bombs)} bomba`];
+  if (Number.isInteger(rank) && rank > 0 && rank < 1000) parts.push(`${rank}. sıra`);
+  return `${parts.join(', ')} — VANTAGE: World PvP`;
+}
+
+/** Raporda benim sıram: önce tablo satırından, yoksa `me.rank`. Bilinmiyorsa null. */
+export function myReportRank(report) {
+  if (!report || typeof report !== 'object' || !report.me) return null;
+  const me = report.me;
+  const row = Array.isArray(report.rows) ? report.rows.find((r) => r && r.o === me.o) : null;
+  const r = row ? row.rank : me.rank;
+  return Number.isInteger(r) && r > 0 ? r : null;
+}
+
+/** Klan paylaşımı: ad + etiket; link / kod yok. */
+export function clanShareText(clan) {
+  if (!clan || typeof clan !== 'object') return '';
+  const tag = cleanShare(clan.tag, 4);
+  const name = cleanShare(clan.name, 16);
+  if (!tag) return '';
+  return `${tag} adlı klana ara${name ? ` (${name})` : ''} — VANTAGE: World PvP`;
+}
+
+/**
+ * Metni paylaşır. Zincir: Capacitor Share eklentisi (çalışma anında, import yok) -> navigator.share -> pano.
+ * @returns {Promise<{ok:boolean, via:'plugin'|'native'|'clipboard'|'cancelled'|'none'}>}
+ */
+export async function shareText(text, env = globalThis) {
+  const msg = cleanShare(text, 280);
+  if (!msg) return { ok: false, via: 'none' };
+  const isCancel = (e) => !!e && (e.name === 'AbortError' || /cancel/i.test(String(e.message || e)));
+  try {
+    const plugin = env && env.Capacitor && env.Capacitor.Plugins && env.Capacitor.Plugins.Share;
+    if (plugin && typeof plugin.share === 'function') {
+      try { await plugin.share({ text: msg, dialogTitle: 'VANTAGE: World PvP' }); return { ok: true, via: 'plugin' }; } catch (e) { if (isCancel(e)) return { ok: false, via: 'cancelled' }; }
+    }
+    const nav = env && env.navigator;
+    if (nav && typeof nav.share === 'function') {
+      try { await nav.share({ text: msg }); return { ok: true, via: 'native' }; } catch (e) { if (isCancel(e)) return { ok: false, via: 'cancelled' }; }
+    }
+    if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+      await nav.clipboard.writeText(msg);
+      return { ok: true, via: 'clipboard' };
+    }
+  } catch (_) { /* yedek: toast */ }
+  return { ok: false, via: 'none' };
+}
+
+/** Paylaşım sonucu için sakin bildirim metni (boş: bildirim gerekmez). */
+export function shareToast(res, text) {
+  if (!res || res.via === 'plugin' || res.via === 'native' || res.via === 'cancelled') return '';
+  if (res.via === 'clipboard') return 'Metin panoya kopyalandı.';
+  return cleanShare(text, 120) || 'Paylaşılamadı.';
+}
+
+// ---------------------------------------------------------------------
+// OYNANIŞ İPUÇLARI (Revizyon 88, Bölüm 19): mevcut kuralları GÖSTERİR, yeni kural eklemez. Değerler çağıranın verdiği tablodan türer.
+// ---------------------------------------------------------------------
+/** Bomba hedeflerken tek satırlık fark özeti: "yarıçap 4 • asker kaybı %15 • toprak sahipsiz kalır". */
+export function bombFacts(def) {
+  if (!def || typeof def !== 'object') return '';
+  const parts = [];
+  if (Number.isFinite(def.radius)) parts.push(`yarıçap ${def.radius}`);
+  if (Number.isFinite(def.troopKill)) parts.push(`asker kaybı %${Math.round(def.troopKill * 100)}`);
+  if (typeof def.neutralize === 'boolean') parts.push(def.neutralize ? 'toprak sahipsiz kalır' : 'toprak kalır');
+  return parts.join(' • ');
+}
+
+/** Liman kartında ticaret riski satırı (Trade.js kuralı: alıcı liman yok olursa alıcı payı, gönderenin eline geçerse yük yanar). */
+export function tradeRiskLine() {
+  return 'Ticaret: hedef liman yok olursa alıcı payı yanar';
+}
 __VANTAGE_EOF__
 
 mkdir -p "js/ui"
@@ -38315,7 +38863,7 @@ cat > "js/ui/MatchReport.js" << '__VANTAGE_EOF__'
 // Veri sunucudan gelir (server/matchReport.js -> reportFor); bu dosya yalnızca gösterir.
 // Görünüm: "Savaş Odası" (mat metal plaka, kehribar vurgu, keskin köşe). HUD'un üretici yardımcılarını kullanır.
 // =====================================================================
-import { REPORT_RULES, MVP_CATEGORIES, fmtInt, reportYouLine, mvpHasWinner } from '../data/social.js';
+import { REPORT_RULES, MVP_CATEGORIES, fmtInt, reportYouLine, mvpHasWinner, matchShareText, myReportRank, shareText, shareToast } from '../data/social.js';
 import { THEME, THEME_CSS } from './Theme.js';
 import { fmtClock } from '../utils/format.js';
 import { PAL, PAL_CSS } from './Plates.js';
@@ -38364,6 +38912,7 @@ export class MatchReportPanel {
     this.title = h._title('MAÇ RAPORU', 20, THEME_CSS.text, DEPTH + 1);
     this.sub = h._text('', 11, THEME_CSS.textDim, false, DEPTH + 1);
     this.closeBtn = h._button('KAPAT', 92, 30, () => this.hide(), { depth: DEPTH + 1, size: 13 });
+    this.shareBtn = h._button('PAYLAŞ', 92, 30, () => this.share(), { depth: DEPTH + 1, size: 13 });
 
     // Maçın yıldızları
     this.mvps = MVP_CATEGORIES.map((cat) => {
@@ -38390,11 +38939,21 @@ export class MatchReportPanel {
     this.youLine = h._text('', 14, PAL_CSS.gold, true, DEPTH + 2);
     this.empty = h._text('Bu maç için rapor yok.', 14, THEME_CSS.textSoft, true, DEPTH + 2);
     this.all = [
-      this.dim, this.panel, this.title, this.sub, this.closeBtn,
+      this.dim, this.panel, this.title, this.sub, this.closeBtn, this.shareBtn,
       ...this.mvps.flatMap((m) => [m.bg, m.head, m.name, m.val, m.tag]),
       ...this.headRow, ...this.rows.flatMap((r) => [r.bg, ...r.cells]),
       this.sep, this.youLine, this.empty,
     ];
+  }
+
+  /** Revizyon 87: sonuç metni paylaşılır (kod / link yok). Sıra raporda yoksa o parça atlanır. */
+  async share() {
+    const d = this.data;
+    const text = d && d.me ? matchShareText(d.me, myReportRank(d)) : '';
+    if (!text) return;
+    const res = await shareText(text);
+    const t = shareToast(res, text);
+    if (t && typeof this.hud._toast === 'function') this.hud._toast(t, 'info');
   }
 
   /** Raporu doldurup açar. report: sunucunun gönderdiği özet; youOwner: benim sahip numaram. */
@@ -38424,6 +38983,7 @@ export class MatchReportPanel {
   _applyContentVisibility() {
     const has = !!this.data;
     this.empty.setVisible(!has);
+    this.shareBtn.setVisible(has && !!this.data.me);
     for (const m of this.mvps) [m.bg, m.head, m.name, m.val].forEach((o) => o.setVisible(has));
     this.headRow.forEach((o) => o.setVisible(has));
     this.youLine.setVisible(has && this.youLine.text !== '');
@@ -38501,6 +39061,7 @@ export class MatchReportPanel {
     this.title.setPosition(px + PAD, py + 8);
     this.sub.setPosition(px + PAD, py + 28);
     this.closeBtn.setPos(px + pw - PAD - 92, py + 6);
+    this.shareBtn.setPos(px + pw - PAD - 92 * 2 - 8, py + 6);
 
     // Yıldız kartları
     let y = py + HEAD_H + 2;
@@ -40976,15 +41537,22 @@ mkdir -p "server"
 cat > "server/tutorial.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - server/tutorial.js
-// İlk maç eğitimi (Revizyon 28): sunucu otoriteli adım takibi.
+// İlk maç eğitimi (Revizyon 28; Revizyon 89: 11 adım): sunucu otoriteli adım takibi.
 //
-// İstemci "GÖREV TAMAM" diyebilir ama bitişi yalnızca SUNUCU kabul eder (ödül YOK, yalnızca bayrak): adımlar, oyuncunun sunucuya gönderdiği ve
+// İstemci "GÖREV TAMAM" diyebilir ama bitişi yalnızca SUNUCU kabul eder (ödül yalnızca sunucudan): adımlar, oyuncunun sunucuya gönderdiği ve
 // sunucunun KABUL ettiği gerçek eylemlerden çıkar:
 //   expand  : boş araziye (sahipsiz) saldırı başlatıldı
 //   factory : Fabrika TAMAMEN kuruldu (iskele bitti: build:done; Revizyon 30)
 //   city    : Şehir TAMAMEN kuruldu (iskele bitti: build:done)
+//   stack   : ikinci Fabrika, ilk Fabrikanın AYNI köküne (üst üste) TAMAMEN kuruldu (istifleme dersi; Revizyon 89)
+//   post    : Savunma Karakolu TAMAMEN kuruldu
+//   port    : Liman TAMAMEN kuruldu
+//   ship    : Savaş Gemisi kabul edildi (action:warship ok)
+//   sam     : SAM TAMAMEN kuruldu
+//   silo    : Füze Silosu TAMAMEN kuruldu
+//   bomb    : bomba fırlatıldı (action:bomb ok)
 //   attack  : rakibe / kabileye saldırı başlatıldı
-// Adım sırası zorunlu değildir (istemci sırayla yönlendirir); dördü de görülünce bitiş tek sefer işlenir.
+// Adım sırası zorunlu değildir (istemci sırayla yönlendirir); hepsi görülünce bitiş tek sefer işlenir.
 // =====================================================================
 import { TUTORIAL } from '../js/config.js';
 
@@ -40993,6 +41561,20 @@ export class TutorialTracker {
     this.done = Object.fromEntries(TUTORIAL.steps.map((k) => [k, false]));
     this.finished = false;  // bitiş işlendi mi (tek sefer)
     this.skipped = false;   // oyuncu ATLA dedi: bitiş işlenmez
+    this.factoryRoot = -1;  // ilk bitmiş Fabrikanın kök karosu ("stack" adımı bu köke üst üste kurulmalı)
+  }
+
+  /**
+   * Biten bir inşadan (build:done) sayılacak adımlar. Fabrika: ilki "factory"; sonraki, İLK Fabrikanın AYNI köküne biterse "stack".
+   * Başka kökte biten ikinci Fabrika hiçbir adım sayılmaz (istifleme dersi bu köke yığmayı ister).
+   */
+  buildSteps(buildingId, root) {
+    if (buildingId === 'FACTORY') {
+      if (!this.done.factory) { this.factoryRoot = root; return ['factory']; }
+      return root === this.factoryRoot ? ['stack'] : [];
+    }
+    const step = stepForBuild(buildingId);
+    return step ? [step] : [];
   }
 
   /** Adım ilk kez görüldüyse true. Bilinmeyen adım / tekrar = false. */
@@ -41016,11 +41598,17 @@ export function stepForAttack(targetOwner, ownerNone = 0) {
   return targetOwner === ownerNone ? 'expand' : 'attack';
 }
 
-/** Biten bir inşadan adım adı (yalnızca Fabrika ve Şehir sayılır; yığındaki her biten bina sayılır). */
+/** Biten bir inşadan adım adı (Fabrika burada yalnızca "factory"; "stack" için TutorialTracker.buildSteps kökü de değerlendirir). */
 export function stepForBuild(buildingId) {
-  if (buildingId === 'FACTORY') return 'factory';
-  if (buildingId === 'CITY') return 'city';
-  return null;
+  switch (buildingId) {
+    case 'FACTORY': return 'factory';
+    case 'CITY': return 'city';
+    case 'DEFENSE_POST': return 'post';
+    case 'PORT': return 'port';
+    case 'SAM': return 'sam';
+    case 'MISSILE_SILO': return 'silo';
+    default: return null;
+  }
 }
 __VANTAGE_EOF__
 
@@ -42225,6 +42813,8 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, shutterTo } from '../utils/Transitions.js';
 import { applySafeViewport } from '../ui/Layout.js';
+import { AgeGate } from '../systems/AgeGate.js';
+import { openAgeGate } from '../ui/AgeGateUi.js';
 
 /** Giriş ekranı ana düğmesi (Revizyon 56): kısa ve net. */
 export const GUEST_LABEL = 'MİSAFİR OYNA';
@@ -42243,6 +42833,23 @@ export class AuthScene extends Phaser.Scene {
     super({ key: 'AuthScene' });
   }
 
+  /** Yaş kapısı: cevaplanana kadar pencere yeniden açılır (GERİ ile kapatılamaz); uygunsa sahne yeniden kurulur. */
+  _ageGuard() {
+    this.cameras.main.setBackgroundColor(COLORS.bg);
+    this.modal = new ModalHost(this, { audio: this.audio, depth: 80 });
+    const open = () => {
+      if (this.ageGate.isOk()) {
+        const ads = this.registry.get('ads');
+        if (ads && typeof ads.init === 'function') ads.init();
+        this.scene.restart();
+        return;
+      }
+      if (!this.modal.isOpen) openAgeGate(this.modal, this.ageGate, { onDone: () => open() });
+    };
+    open();
+    this.time.addEvent({ delay: 500, loop: true, callback: () => { if (!this.ageGate.isOk() && !this.modal.isOpen) open(); } });
+  }
+
   create() {
     this.world = this.registry.get('world');
     this.network = this.registry.get('network');
@@ -42251,6 +42858,10 @@ export class AuthScene extends Phaser.Scene {
     this._unsubs = [];
     this._busy = false;
     this._applySafe();
+
+    // Revizyon 92: YAŞ KAPISI her şeyden önce (otomatik girişten de önce). 13 yaş altı oyuna alınmaz.
+    this.ageGate = this.registry.get('ageGate') || new AgeGate();
+    if (!this.ageGate.isOk()) { this._ageGuard(); return; }
 
     // Bağlı hesap + kayıtlı kimlik: giriş ekranı gerekmez, doğrudan menüye (otomatik giriş; menü kapakları açarak girer)
     if (this.auth && !this.auth.needsAuthScreen()) {
@@ -49572,6 +50183,7 @@ class TestAuthProvider {
 class TestAdProvider {
   constructor() { this.isTest = true; }
   showRewarded({ reward, rewardText, onStart }) { return testRewardedAd({ seconds: 3, reward, rewardText, onStart }); }
+  showInterstitial({ onStart }) { return testRewardedAd({ seconds: 2, reward: 0, rewardText: 'Test geçiş reklamı', onStart }).then((r) => ({ shown: !!(r && r.completed) })); }
   cancel() { cancelTestAd(); }
 }
 
@@ -51526,6 +52138,7 @@ export function decideBack(scenes, actions) {
       if (typeof sc.onBackButton === 'function' && sc.onBackButton()) return 'game';
       return 'game'; // maçta uygulama hiçbir koşulda kapanmaz
     }
+    if (sc._inputModal && sc._inputModal.state && !sc._inputModal.state.closed) { sc._inputModal.cancel(); return 'modal'; }
     if (sc.modal && sc.modal.isOpen) { sc.modal.close(); return 'modal'; }
     if (sc._busy) return 'busy'; // sunucu isteği sürüyor (silme, satın alma ...)
     if (SUB_SCENES.includes(key)) { actions.toMenu(sc); return 'menu'; }
@@ -54517,6 +55130,7 @@ import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { openTextInput, openChoiceGrid, openSearchInput, emblemItems } from '../ui/InputModal.js';
+import { shareText, shareToast, inviteShareText, clanShareText } from '../data/social.js';
 import { agoText, rankLabel, clanEmblem, CLAN_EMBLEMS } from '../ui/SocialUi.js';
 
 const HEADER_H = 50;
@@ -54806,6 +55420,8 @@ export class SocialScene extends Phaser.Scene {
     y += 8;
     this._btn(c.left, y, c.total, 34, 'KLAN SOHBETİ', () => fadeTo(this, 'ChatScene'), 'good');
     y += 44;
+    this._btn(c.left, y, c.total, 34, 'KLANI PAYLAŞ', () => this._shareOut(clanShareText(cl)));
+    y += 44;
     this._btn(c.left, y, c.total, 34, 'KLANDAN AYRIL', () => this._confirmLeave(d), 'danger');
     return y + 44;
   }
@@ -54933,17 +55549,19 @@ export class SocialScene extends Phaser.Scene {
     if (!d.redeemed) { this._btn(c.left, y, c.total, 34, 'DAVET KODU GİR', () => this._redeem()); y += 44; }
     else this._add(text(this, c.left + 4, y + 4, d.invitedDone ? 'Davet ödülü alındı.' : `Davet edildi: ${d.level}. seviyeye gelince ${d.reward} Jeton verilir.`, 12, THEME_CSS.textSoft, false, 6));
     if (d.redeemed) y += 28;
-    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Ödül aldığın: ${d.rewarded} / ${d.maxRewards}`, 12, THEME_CSS.textSoft, true, 6));
+    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
     return y + 30;
   }
 
   async _shareCode(code) {
-    const msg = `VANTAGE: World PvP'de bana katıl! Davet kodum: ${code}`;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.share) { await navigator.share({ text: msg }); return; }
-      if (typeof navigator !== 'undefined' && navigator.clipboard) { await navigator.clipboard.writeText(msg); this.toasts.show('Davet metni panoya kopyalandı.', 'info'); return; }
-    } catch (_) { /* iptal edildi */ }
-    this.toasts.show(`Davet kodun: ${code}`, 'info');
+    return this._shareOut(inviteShareText(code));
+  }
+
+  /** Revizyon 87: tek paylaşım yolu (eklenti -> navigator.share -> pano -> toast). */
+  async _shareOut(msg) {
+    const res = await shareText(msg);
+    const t = shareToast(res, msg);
+    if (t) this.toasts.show(t, 'info');
   }
 
   _redeem() {
@@ -56334,6 +56952,8 @@ export function openTextInput(scene, o) {
     errorText: () => err.text, counterText: () => counter.text,
   };
   inputModals.last = api;
+  if (scene.events && scene.events.once) scene.events.once('shutdown', () => api.close());
+  scene._inputModal = api;
   return api;
 }
 
@@ -56426,7 +57046,10 @@ export function openSearchInput(scene, o) {
   unwatch = watchViewport(st);
   if (dom) { try { dom.focus(); } catch (_) { /* odak yok */ } }
   run();
-  return { close, run, state: st, getValue: () => value, setValue: (v) => { value = String(v).slice(0, max); if (dom) dom.value = value; refresh(); }, results: () => results };
+  const api = { close, cancel, run, state: st, getValue: () => value, setValue: (v) => { value = String(v).slice(0, max); if (dom) dom.value = value; refresh(); }, results: () => results };
+  if (scene.events && scene.events.once) scene.events.once('shutdown', () => api.close());
+  scene._inputModal = api;
+  return api;
 }
 
 /** Amblem seçimi için hazır öğe listesi. */
@@ -57098,6 +57721,498 @@ export class LiveFlags {
     if (this.minVersion) parts.push(`en düşük istemci sürümü: ${this.minVersion}`);
     return parts.length ? `[canlı] ${parts.join(' | ')}` : '[canlı] bayrak yok: tüm özellikler açık, bakım yok, sürüm engeli yok.';
   }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/systems"
+cat > "js/systems/AdPolicy.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/systems/AdPolicy.js
+// GEÇİŞ REKLAMI KARAR MANTIĞI (Revizyon 92, saf sınıf; Phaser / ağ gerektirmez, testlerde doğrudan denenir).
+//   - Her `everyMatches` maçta 1; yeni oyuncuya `graceMatches` maç muafiyet (hesabın toplam maç sayısına göre)
+//   - Oturumdaki ilk reklam `firstDelayMs` sonra; iki reklam arası `minGapMs`; oturum başına `maxPerSession`
+//   - Yalnızca config.INTERSTITIAL.placements içindeki yerlerde; Destekçi, yaş kapısı, rıza, kill switch engeller
+//   - `menu_return`, yalnızca maç bitince KURULAN ("armed") tek bir menü dönüşünde geçerlidir (mağaza çıkışı vb. asla)
+// =====================================================================
+import { INTERSTITIAL } from '../config.js';
+
+export class InterstitialPolicy {
+  /** @param {{now?:()=>number, cfg?:object}} [opts] */
+  constructor(opts = {}) {
+    this.now = opts.now || (() => Date.now());
+    this.cfg = opts.cfg || INTERSTITIAL;
+    this.sessionStart = this.now();
+    this.matchesSinceAd = 0;
+    this.shownThisSession = 0;
+    this.lastShownAt = 0;
+    this.menuArmed = false;
+  }
+
+  /** Maç bitti: sayaç artar, menü dönüşü kurulur. */
+  noteMatchEnd() {
+    this.matchesSinceAd += 1;
+    this.menuArmed = true;
+  }
+
+  /** Menüye varış tüketildi (reklam gösterilsin ya da gösterilmesin): bir sonraki varış maç sonrası değildir. */
+  consumeMenuArrival() {
+    const was = this.menuArmed;
+    this.menuArmed = false;
+    return was;
+  }
+
+  /** Reklam gösterildi (sayaçlar sıfırlanır). */
+  noteShown() {
+    this.matchesSinceAd = 0;
+    this.shownThisSession += 1;
+    this.lastShownAt = this.now();
+  }
+
+  /**
+   * @param {string} placement 'match_end' | 'menu_return'
+   * @param {{adsRemoved?:boolean, ageOk?:boolean, consentOk?:boolean, flagOff?:boolean, lifetimeMatches?:number, inMatch?:boolean, busy?:boolean}} ctx
+   * @returns {{ok:boolean, reason?:string}}
+   */
+  check(placement, ctx = {}) {
+    const c = this.cfg;
+    if (!c.placements.includes(placement)) return { ok: false, reason: 'bad_placement' };
+    if (ctx.flagOff) return { ok: false, reason: 'flag_off' };
+    if (ctx.adsRemoved) return { ok: false, reason: 'supporter' };
+    if (!ctx.ageOk) return { ok: false, reason: 'age' };
+    if (!ctx.consentOk) return { ok: false, reason: 'consent' };
+    if (ctx.inMatch) return { ok: false, reason: 'in_match' };
+    if (ctx.busy) return { ok: false, reason: 'busy' };
+    if ((ctx.lifetimeMatches || 0) <= c.graceMatches) return { ok: false, reason: 'grace' };
+    if (this.matchesSinceAd < c.everyMatches) return { ok: false, reason: 'not_due' };
+    if (this.shownThisSession >= c.maxPerSession) return { ok: false, reason: 'session_max' };
+    const t = this.now();
+    if (t - this.sessionStart < c.firstDelayMs) return { ok: false, reason: 'first_delay' };
+    if (this.lastShownAt && t - this.lastShownAt < c.minGapMs) return { ok: false, reason: 'min_gap' };
+    if (placement === 'menu_return' && !this.menuArmed) return { ok: false, reason: 'not_armed' };
+    return { ok: true };
+  }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/systems"
+cat > "js/systems/AgeGate.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/systems/AgeGate.js
+// YAŞ KAPISI (Revizyon 92): nötr, tek soru: "13 yaşında veya daha büyük müsünüz?"
+// 13 yaş altı oyuna ALINMAZ (askeri tema; çocuk uygulaması DEĞİL, Play hedef kitle 13+). Cevap cihazda saklanır.
+// Not: cihaz verisi silinirse soru yeniden sorulur; sunucu tarafı yaş doğrulaması YOKTUR (dürüst sınır).
+// 13-15 yaşındaki oyuncu (isteğe bağlı ikinci soru) için reklam isteği kişiselleştirmesiz yapılır (AdMob: tagForUnderAgeOfConsent).
+// =====================================================================
+const KEY = 'vantage_age_gate_v1';
+
+export const AGE_GATE = Object.freeze({
+  adultAge: 13,        // oyuna girmek için asgari yaş
+  personalizedAge: 16, // altı: kişiselleştirilmemiş reklam (GDPR-K ülkeye göre 13-16 arası; en temkinli değer)
+});
+
+function safeStorage(storage) {
+  if (storage) return storage;
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; }
+}
+
+export class AgeGate {
+  /** @param {{storage?:Storage}} [opts] */
+  constructor(opts = {}) {
+    this.storage = safeStorage(opts.storage);
+    this._mem = null;
+  }
+
+  _read() {
+    if (this._mem) return this._mem;
+    try {
+      const raw = this.storage && this.storage.getItem(KEY);
+      const v = raw ? JSON.parse(raw) : null;
+      if (v && (v.state === 'ok' || v.state === 'blocked')) this._mem = v;
+    } catch (_) { /* bozuk kayıt: yeniden sorulur */ }
+    return this._mem;
+  }
+
+  _write(v) {
+    this._mem = v;
+    try { if (this.storage) this.storage.setItem(KEY, JSON.stringify(v)); } catch (_) { /* yoksay */ }
+  }
+
+  /** 'ok' | 'blocked' | null (henüz cevaplanmadı) */
+  state() { const v = this._read(); return v ? v.state : null; }
+  isOk() { return this.state() === 'ok'; }
+  isBlocked() { return this.state() === 'blocked'; }
+
+  /** @param {boolean} adult 13 veya üzeri mi */
+  answer(adult) { this._write({ state: adult ? 'ok' : 'blocked', at: Date.now(), under16: false }); }
+
+  /** İsteğe bağlı: 13-15 yaş bandı bildirimi (kişiselleştirmesiz reklam). */
+  setUnder16(flag) {
+    const v = this._read();
+    if (v && v.state === 'ok') this._write({ ...v, under16: flag === true });
+  }
+
+  /** Reklam isteği kişiselleştirmesiz mi olmalı? */
+  nonPersonalized() { const v = this._read(); return !!(v && v.under16); }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/AdMobProvider.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/AdMobProvider.js
+// ADMOB ADAPTÖRÜ (Revizyon 92). `@capacitor-community/admob` eklentisine ÇALIŞMA ZAMANINDA erişir
+// (window.Capacitor.Plugins.AdMob): paket derlemeye girmez, eklenti yoksa fabrika null döner (reklam "beklemede").
+//
+// Sağlayıcı arayüzü (Ads.js):
+//   init({nonPersonalized}) -> {ok, canRequestAds}   UMP rıza + (iOS) ATT + SDK başlatma
+//   showRewarded({rewardText, placement, onStart, userId, customData}) -> Promise<{completed}>   (SSV: userId + customData=nonce)
+//   showInterstitial({placement, onStart}) -> Promise<{shown}>
+//   cancel()
+// Sıra: UMP (AEA/UK/İsviçre/ABD eyaletleri AdMob konsol ayarına göre; diğer ülkede form çıkmaz) -> iOS'ta ATT -> SDK -> ön yükleme.
+// ATT reddi: reklam yine istenir (IDFA gönderilmez).
+// Banner YOK (kalıcı karar).
+// DİKKAT: eklenti API adları eklenti belgesine göre yazıldı; gerçek cihazda doğrulanmadı (REVIZE_NOTLARI R92 eksikler).
+// =====================================================================
+
+/** Eklenti olay adları (eklenti belgesindeki sabit dizgeler). */
+export const ADMOB_EVENTS = Object.freeze({
+  rewarded: 'onRewardedVideoAdReward',
+  rewardedDismissed: 'onRewardedVideoAdDismissed',
+  rewardedFailedToLoad: 'onRewardedVideoAdFailedToLoad',
+  rewardedFailedToShow: 'onRewardedVideoAdFailedToShow',
+  rewardedShowed: 'onRewardedVideoAdShowed',
+  interstitialDismissed: 'onInterstitialAdDismissed',
+  interstitialFailedToLoad: 'onInterstitialAdFailedToLoad',
+  interstitialFailedToShow: 'onInterstitialAdFailedToShow',
+  interstitialShowed: 'onInterstitialAdShowed',
+});
+
+/** AdMob reklam birimleri. Boşsa ya da DEV derlemede Google'ın TEST birimleri kullanılır (canlı reklam kazara gösterilmesin). */
+export const ADMOB_TEST_UNITS = Object.freeze({
+  android: Object.freeze({ rewarded: 'ca-app-pub-3940256099942544/5224354917', interstitial: 'ca-app-pub-3940256099942544/1033173712' }),
+  ios: Object.freeze({ rewarded: 'ca-app-pub-3940256099942544/1712485313', interstitial: 'ca-app-pub-3940256099942544/4411468910' }),
+});
+
+function readPlugin(win) {
+  try { return (win && win.Capacitor && win.Capacitor.Plugins && win.Capacitor.Plugins.AdMob) || null; } catch (_) { return null; }
+}
+
+function platformOf(win) {
+  try { return win && win.Capacitor && typeof win.Capacitor.getPlatform === 'function' ? win.Capacitor.getPlatform() : 'web'; } catch (_) { return 'web'; }
+}
+
+export class AdMobProvider {
+  /**
+   * @param {{plugin:object, platform:'android'|'ios', units?:{rewarded?:string, interstitial?:string}, testing?:boolean}} o
+   */
+  constructor(o) {
+    this.plugin = o.plugin;
+    this.platform = o.platform;
+    this.testing = o.testing !== false; // varsayılan: TEST birimi (üretim derlemesi birimleri açıkça verir)
+    const test = ADMOB_TEST_UNITS[o.platform] || ADMOB_TEST_UNITS.android;
+    this.units = {
+      rewarded: (!this.testing && o.units && o.units.rewarded) || test.rewarded,
+      interstitial: (!this.testing && o.units && o.units.interstitial) || test.interstitial,
+    };
+    this.isTest = false;
+    this.canRequestAds = false;
+    this._inited = false;
+    this._handles = [];
+    this._cancel = null;
+  }
+
+  /** UMP + ATT + SDK başlatma. Hata vermez; sonuç {ok, canRequestAds}. */
+  async init({ nonPersonalized = false } = {}) {
+    if (this._inited) return { ok: true, canRequestAds: this.canRequestAds };
+    const p = this.plugin;
+    try {
+      // 1) UMP rıza bilgisi (form yalnızca gerekli bölgede çıkar; AdMob konsolundaki "Gizlilik ve mesajlaşma" ayarı belirler)
+      let canRequest = true;
+      try {
+        const info = await p.requestConsentInfo(nonPersonalized ? { tagForUnderAgeOfConsent: true } : {});
+        if (info && info.isConsentFormAvailable && info.status === 'REQUIRED') {
+          const after = await p.showConsentForm();
+          canRequest = !(after && after.status === 'REQUIRED');
+        }
+        if (info && info.canRequestAds === false && !(info.status === 'REQUIRED')) canRequest = false;
+      } catch (_) { canRequest = true; /* rıza servisi yanıt vermezse AdMob SDK kendi kuralını uygular */ }
+      // 2) iOS: ATT (UMP'den SONRA). Reddedilirse reklam yine çalışır, IDFA gönderilmez.
+      if (this.platform === 'ios' && typeof p.trackingAuthorizationStatus === 'function') {
+        try {
+          const st = await p.trackingAuthorizationStatus();
+          if (st && st.status === 'notDetermined' && typeof p.requestTrackingAuthorization === 'function') await p.requestTrackingAuthorization();
+        } catch (_) { /* yoksay */ }
+      }
+      // 3) SDK
+      await p.initialize({ initializeForTesting: this.testing, ...(nonPersonalized ? { tagForUnderAgeOfConsent: true } : {}) });
+      this.canRequestAds = canRequest;
+      this._inited = true;
+      return { ok: true, canRequestAds: canRequest };
+    } catch (err) {
+      return { ok: false, canRequestAds: false, error: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  _once(eventName, fn) {
+    // Eklenti addListener -> Promise<PluginListenerHandle>
+    const h = this.plugin.addListener(eventName, (...a) => fn(...a));
+    this._handles.push(h);
+    return h;
+  }
+
+  async _clearListeners() {
+    const hs = this._handles.splice(0);
+    for (const h of hs) {
+      try { const r = await h; if (r && typeof r.remove === 'function') await r.remove(); } catch (_) { /* yoksay */ }
+    }
+  }
+
+  /** Ödüllü reklam. SSV: userId + customData (nonce) reklama bağlanır; sunucu geri çağrıyı bununla eşler. */
+  async showRewarded({ onStart, userId, customData } = {}) {
+    if (!this._inited || !this.canRequestAds) return { completed: false, reason: 'not_ready' };
+    const p = this.plugin;
+    return new Promise((resolve) => {
+      let rewarded = false;
+      let settled = false;
+      const done = async (completed, reason) => {
+        if (settled) return;
+        settled = true;
+        this._cancel = null;
+        await this._clearListeners();
+        resolve(reason ? { completed, reason } : { completed });
+      };
+      this._cancel = () => done(false, 'cancelled');
+      this._once(ADMOB_EVENTS.rewardedShowed, () => { if (typeof onStart === 'function') onStart(); });
+      this._once(ADMOB_EVENTS.rewarded, () => { rewarded = true; });
+      this._once(ADMOB_EVENTS.rewardedDismissed, () => done(rewarded));
+      this._once(ADMOB_EVENTS.rewardedFailedToLoad, () => done(false, 'load_failed'));
+      this._once(ADMOB_EVENTS.rewardedFailedToShow, () => done(false, 'show_failed'));
+      const opts = { adId: this.units.rewarded, isTesting: this.testing };
+      if (userId || customData) opts.ssv = { userId: String(userId || ''), customData: String(customData || '') };
+      Promise.resolve()
+        .then(() => p.prepareRewardVideoAd(opts))
+        .then(() => p.showRewardVideoAd())
+        .catch(() => done(false, 'load_failed'));
+    });
+  }
+
+  /** Geçiş reklamı (ödülsüz). */
+  async showInterstitial({ onStart } = {}) {
+    if (!this._inited || !this.canRequestAds) return { shown: false, reason: 'not_ready' };
+    const p = this.plugin;
+    return new Promise((resolve) => {
+      let started = false;
+      let settled = false;
+      const done = async (shown, reason) => {
+        if (settled) return;
+        settled = true;
+        this._cancel = null;
+        await this._clearListeners();
+        resolve(reason ? { shown, reason } : { shown });
+      };
+      this._cancel = () => done(started, 'cancelled');
+      this._once(ADMOB_EVENTS.interstitialShowed, () => { started = true; if (typeof onStart === 'function') onStart(); });
+      this._once(ADMOB_EVENTS.interstitialDismissed, () => done(true));
+      this._once(ADMOB_EVENTS.interstitialFailedToLoad, () => done(false, 'load_failed'));
+      this._once(ADMOB_EVENTS.interstitialFailedToShow, () => done(false, 'show_failed'));
+      Promise.resolve()
+        .then(() => p.prepareInterstitial({ adId: this.units.interstitial, isTesting: this.testing }))
+        .then(() => p.showInterstitial())
+        .catch(() => done(false, 'load_failed'));
+    });
+  }
+
+  cancel() { if (this._cancel) this._cancel(); }
+}
+
+/**
+ * Eklenti varsa sağlayıcı kurar, yoksa null (reklam "beklemede"). Birimler üretim derlemesinde Vite ortam değişkeninden:
+ *   VITE_ADMOB_ANDROID_REWARDED, VITE_ADMOB_ANDROID_INTERSTITIAL, VITE_ADMOB_IOS_REWARDED, VITE_ADMOB_IOS_INTERSTITIAL
+ * Birim yoksa TEST birimi kullanılır (kazara canlı reklam politika ihlalidir).
+ */
+export function createAdMobProvider(win = typeof window !== 'undefined' ? window : null, env = null) {
+  const plugin = readPlugin(win);
+  if (!plugin) return null;
+  const platform = platformOf(win) === 'ios' ? 'ios' : platformOf(win) === 'android' ? 'android' : null;
+  if (!platform) return null;
+  let e = env;
+  if (!e) { try { e = import.meta.env || {}; } catch (_) { e = {}; } }
+  const key = platform === 'ios' ? 'IOS' : 'ANDROID';
+  const rewarded = e[`VITE_ADMOB_${key}_REWARDED`];
+  const interstitial = e[`VITE_ADMOB_${key}_INTERSTITIAL`];
+  const live = !!(rewarded && interstitial && e.VITE_ADMOB_LIVE === '1');
+  return new AdMobProvider({ plugin, platform, units: { rewarded, interstitial }, testing: !live });
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/ui"
+cat > "js/ui/AgeGateUi.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/ui/AgeGateUi.js
+// YAŞ KAPISI penceresi (Revizyon 92). Nötr soru; iki düğme eşit ağırlıkta. 13 yaş altı oyuna alınmaz.
+// Pencere cevaplanmadan kapatılırsa (Android GERİ) çağıran sahne yeniden açar (bkz. AuthScene._ageGuard).
+// Yazı: hitapsız, edilgen; "TAMAM / İPTAL" düğmesi yok.
+// =====================================================================
+export const AGE_TEXT = Object.freeze({
+  title: 'YAŞ DOĞRULAMA',
+  ask: 'Bu oyun savaş temalıdır ve 13 yaş ve üzeri oyuncular içindir.\nOyuncu 13 yaşında veya daha büyük müdür?',
+  yes: '13 YAŞ VE ÜZERİ',
+  no: '13 YAŞ ALTI',
+  ask16: 'Reklamlar yaşa göre ayarlanır.\nOyuncu 16 yaşında veya daha büyük müdür?',
+  yes16: '16 YAŞ VE ÜZERİ',
+  no16: '13-15 YAŞ',
+  blockedTitle: 'OYUN KULLANILAMIYOR',
+  blocked: 'Bu oyun 13 yaş altı oyuncular için uygun değildir.',
+  close: 'KAPAT',
+});
+
+/**
+ * @param {import('./Modal.js').ModalHost} modal
+ * @param {import('../systems/AgeGate.js').AgeGate} gate
+ * @param {{onDone:()=>void}} cb  yaş uygunsa çağrılır
+ */
+export function openAgeGate(modal, gate, cb = {}) {
+  if (gate.isBlocked()) {
+    modal.info({ title: AGE_TEXT.blockedTitle, body: AGE_TEXT.blocked, okLabel: AGE_TEXT.close });
+    return;
+  }
+  modal.confirm({
+    title: AGE_TEXT.title,
+    body: AGE_TEXT.ask,
+    yesLabel: AGE_TEXT.yes,
+    noLabel: AGE_TEXT.no,
+    onYes: () => {
+      gate.answer(true);
+      modal.confirm({
+        title: AGE_TEXT.title,
+        body: AGE_TEXT.ask16,
+        yesLabel: AGE_TEXT.yes16,
+        noLabel: AGE_TEXT.no16,
+        onYes: () => { gate.setUnder16(false); if (cb.onDone) cb.onDone(); },
+        onNo: () => { gate.setUnder16(true); if (cb.onDone) cb.onDone(); },
+      });
+    },
+    onNo: () => {
+      gate.answer(false);
+      modal.info({ title: AGE_TEXT.blockedTitle, body: AGE_TEXT.blocked, okLabel: AGE_TEXT.close });
+    },
+  });
+}
+__VANTAGE_EOF__
+
+mkdir -p "server"
+cat > "server/ssv.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - server/ssv.js
+// ADMOB SSV (Server-Side Verification, Revizyon 92). Google, ödüllü reklam bitince sunucumuza GET geri çağrısı yollar.
+//   GET /ssv/admob?ad_network=..&ad_unit=..&custom_data=<nonce>&reward_amount=..&reward_item=..&timestamp=..
+//                  &transaction_id=<hex>&user_id=<hesap kimliği>&signature=<ECDSA, web-safe base64>&key_id=<anahtar kimliği>
+// Doğrulama: imzalanan içerik = sorgu dizgesinde "&signature=" ÖNCESİ kısım (olduğu gibi); imza ECDSA / SHA-256 (DER);
+// açık anahtarlar AdMob anahtar sunucusundan alınır ve en çok 12 saat önbelleğe girer (Google: 24 saati AŞMA, anahtarlar döner).
+// Akış (Google önerisi): ödül istemci tamamlanınca HEMEN verilir (database.claim ad_reward, nonce bekleyene yazılır);
+// bu geri çağrı nonce'u doğrular. Süre içinde doğrulanmayan her ödül "ihlal" sayılır; günde 3 ihlalden sonra o hesaba reklam ödülü kapanır.
+// `transaction_id` tekrar koruması: hesap başına son 100 işlem kimliği saklanır; aynı kimlik ikinci kez kabul edilmez.
+// Etkinleştirme: VANTAGE_SSV=1 (ortam). Kapalıyken istemci nonce göndermez ve davranış R91 öncesiyle aynıdır.
+// =====================================================================
+import { createVerify } from 'crypto';
+
+export const SSV_KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
+export const SSV_KEY_TTL_MS = 12 * 60 * 60 * 1000;
+export const SSV_PENDING_MS = 5 * 60 * 1000;   // ödülden sonra doğrulama için beklenen en uzun süre
+export const SSV_MAX_STRIKES = 3;               // günde bu kadar doğrulanamayan ödülden sonra reklam ödülü kapanır
+export const SSV_MAX_PENDING = 20;
+export const SSV_MAX_TX = 100;
+const NONCE_RE = /^[a-f0-9]{16,64}$/;
+
+export function validNonce(n) { return typeof n === 'string' && NONCE_RE.test(n); }
+
+/** Ham sorgu dizgesini ayrıştırır: { params, content, signature, keyId } (imza yoksa null). */
+export function parseSsvQuery(rawQuery) {
+  const q = typeof rawQuery === 'string' ? rawQuery.replace(/^\?/, '') : '';
+  const idx = q.indexOf('&signature=');
+  if (idx < 0) return null;
+  const content = q.slice(0, idx);
+  const params = Object.fromEntries(new URLSearchParams(q));
+  const signature = params.signature;
+  const keyId = params.key_id;
+  if (!signature || !keyId) return null;
+  return { params, content, signature, keyId: String(keyId) };
+}
+
+function b64urlToBuffer(s) {
+  return Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+/** İmzayı verilen PEM açık anahtarla doğrular (ECDSA, SHA-256, DER). */
+export function verifySignature(content, signature, pem) {
+  try {
+    const v = createVerify('SHA256');
+    v.update(content);
+    v.end();
+    return v.verify(pem, b64urlToBuffer(signature));
+  } catch (_) { return false; }
+}
+
+/** Açık anahtar önbelleği. fetchJson: () => Promise<{keys:[{keyId, pem}]}> (testte sahte). */
+export class SsvKeyCache {
+  constructor({ fetchJson, now = () => Date.now(), ttlMs = SSV_KEY_TTL_MS, minRefetchMs = 60000 } = {}) {
+    this.fetchJson = fetchJson || defaultFetchKeys;
+    this.now = now;
+    this.ttlMs = Math.min(ttlMs, 24 * 60 * 60 * 1000);
+    this.minRefetchMs = minRefetchMs;
+    this.map = new Map();
+    this.fetchedAt = 0;
+    this.lastTry = -Infinity;
+  }
+
+  async _refresh() {
+    this.lastTry = this.now();
+    const data = await this.fetchJson();
+    const list = data && Array.isArray(data.keys) ? data.keys : [];
+    const m = new Map();
+    for (const k of list) if (k && k.keyId !== undefined && typeof k.pem === 'string') m.set(String(k.keyId), k.pem);
+    if (m.size > 0) { this.map = m; this.fetchedAt = this.now(); }
+  }
+
+  /** key_id -> PEM | null. Süre dolduysa ya da anahtar bilinmiyorsa (en çok dakikada bir) yeniler. */
+  async get(keyId) {
+    const t = this.now();
+    const stale = t - this.fetchedAt > this.ttlMs;
+    if ((stale || !this.map.has(keyId)) && t - this.lastTry >= this.minRefetchMs) {
+      try { await this._refresh(); } catch (_) { /* eski önbellek kalır */ }
+    }
+    return this.map.get(keyId) || null;
+  }
+}
+
+async function defaultFetchKeys() {
+  const res = await fetch(SSV_KEYS_URL);
+  if (!res.ok) throw new Error(`ssv keys ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Express işleyicisi. 200 = işlendi (Google yeniden denemesin), 400 = imza / biçim hatalı.
+ * @param {{keys:SsvKeyCache, store:{ssvConfirm:Function}, now?:()=>number}} o
+ */
+export function createSsvHandler({ keys, store, now = () => Date.now() }) {
+  return async function ssvHandler(req, res) {
+    try {
+      const url = req.originalUrl || req.url || '';
+      const raw = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
+      const p = parseSsvQuery(raw);
+      if (!p) return res.status(400).json({ ok: false, reason: 'bad_request' });
+      const pem = await keys.get(p.keyId);
+      if (!pem) return res.status(400).json({ ok: false, reason: 'unknown_key' });
+      if (!verifySignature(p.content, p.signature, pem)) return res.status(400).json({ ok: false, reason: 'bad_signature' });
+      const { user_id: userId, custom_data: nonce, transaction_id: txId } = p.params;
+      if (!userId || !validNonce(nonce) || !txId || !/^[a-f0-9]{8,64}$/i.test(txId)) return res.status(200).json({ ok: false, reason: 'ignored' });
+      const r = store.ssvConfirm(String(userId), nonce, String(txId).toLowerCase(), now());
+      return res.status(200).json(r);
+    } catch (_) {
+      return res.status(500).json({ ok: false, reason: 'error' });
+    }
+  };
 }
 __VANTAGE_EOF__
 

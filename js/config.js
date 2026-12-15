@@ -229,12 +229,29 @@ export function calcIapTokens(pkg, isFirstPurchase) {
 //   "Destekçi Paketi" sahibi bu ödülleri reklam izlemeden, otomatik alır (günlük ödülle birlikte).
 //   Revizyon 35: reklam başına +5 Jeton => günde en çok 25 Jeton. Sadece reklamla Sezon Elit Bileti (1.200 Jeton)
 //   240 reklam / 48 gün sürer (Revizyon 33'te 240 gün idi): bilet satışını yavaşlatan bilinen bir ödünleşimdir
-//   (bkz. REVIZE_NOTLARI Revizyon 35). Destekçi günlük ödülü reklam ödülüne BAĞLI DEĞİLDİR (STORE_CONFIG.supporterDailyTokens = 5).
+//   (bkz. REVIZE_NOTLARI Revizyon 35). Destekçi günlük ödülü reklam ödülüne BAĞLI DEĞİLDİR (STORE_CONFIG.supporterDailyTokens = 25, Revizyon 92).
 export const ADS = Object.freeze({
   maxPerDay: 5,           // Günlük Jeton reklamı sınırı
   shopExitReward: 5,      // Reklam başına +5 Jeton (Revizyon 35)
   xpBoostPerDay: 3,       // Günlük XP x2 reklamı sınırı
   xpBoostMultiplier: 2,   // Maç XP'si çarpanı
+});
+
+// ---------------------------------------------------------------------
+// GEÇİŞ REKLAMI (Revizyon 92, B-temkinli; bölge farkı YOK, tek strateji)
+//   Yalnızca DOĞAL MOLALARDA: maç sonu (sonuç ekranı açıldıktan sonra) ve maçtan sonra ana menüye dönüş.
+//   YASAK: maç sırasında, uygulama açılış / çıkışında, mağaza çıkışında, bir düğmeye basıldıktan hemen sonra, ödül ekranı üstünde.
+//   Destekçi Paketi sahibine GÖSTERİLMEZ. 13 yaş altı oyuna alınmaz (bkz. AgeGate).
+// ---------------------------------------------------------------------
+export const INTERSTITIAL = Object.freeze({
+  everyMatches: 3,            // her 3 maçta 1
+  firstDelayMs: 90000,        // oturumdaki ilk reklam: oturum başlangıcından en az 90 sn sonra
+  graceMatches: 3,            // yeni oyuncu: ilk 3 maç reklamsız
+  maxPerSession: 4,           // oturum başına en çok 4
+  minGapMs: 120000,           // iki geçiş reklamı arası en az 2 dk (güvenlik)
+  matchEndDelayMs: 4000,      // sonuç ekranı açıldıktan sonra beklenir (oyuncu sonucu görsün, XP x2 düğmesini görsün)
+  menuReturnDelayMs: 900,     // menü açıldıktan sonra (perde kalkınca)
+  placements: Object.freeze(['match_end', 'menu_return']),
 });
 
 // ---------------------------------------------------------------------
@@ -288,10 +305,11 @@ export const STORE_CONFIG = Object.freeze({
   // Destansı (450, Revizyon 33: 900 -> 450) + Efsanevi (1800) = prestij. Sezon Bileti 1.200: hiçbir Destansı
   // ürün bilete yaklaşmaz, tek bir Efsanevi ürün biletten pahalıdır (bilet = 60 kademelik paket).
   cosmeticPrices: Object.freeze({ micro: 25, basic: 25, common: 60, rare: 120, epic: 450, legendary: 1800, mythic: 3000 }),
-  // "Destekçi Paketi" (R58: $2.99, "reklamsız" vaadi kalktı): günlük +5 Jeton otomatik + ilk 3 maçta XP x2
+  // "Destekçi Paketi" (R92: $4.99, REKLAMSIZ): geçiş reklamı yok, ödüllü reklam kapalı (ödüller otomatik),
+  // günlük +25 Jeton (ücretsiz oyuncunun günde 5 ödüllü reklamla kazandığına eşit) + ilk 3 maçta XP x2
   // + Destekçi amblem/çerçeve/unvan/kozmetikleri. Tek seferlik.
-  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 2.99 }),
-  supporterDailyTokens: 5,              // Destekçi günlük otomatik ödülü: SABİT 5 (reklam ödülünden bağımsız, Revizyon 35)
+  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 4.99 }),
+  supporterDailyTokens: 25,             // Destekçi günlük otomatik ödülü: SABİT 25 (Revizyon 92; ücretsiz reklam kazancına eşit)
   authBonusTokens: 10,                  // Google/Apple ile ilk girişte +10 Jeton (kimlik sunucuda doğrulanana kadar üretimde KAPALI)
   adRewardTokens: ADS.shopExitReward,   // Mağazada "Reklam İzle" = +5 Jeton
   // KOMUTAN ADI (Revizyon 35): ilk değişiklik ücretsiz, sonrakiler Jeton. Ad SUNUCUDA saklanır (js/data/names.js).
@@ -403,21 +421,22 @@ export const LOBBY = Object.freeze({
 });
 
 // ---------------------------------------------------------------------
-// İLK MAÇ EĞİTİMİ (Revizyon 28)
+// İLK MAÇ EĞİTİMİ (Revizyon 28; Revizyon 89: 11 adıma genişledi)
 //   Hesabın hasCompletedTutorial bayrağı false ise ilk normal maç, YALNIZCA botlara karşı, özel ve güvenli bir odada oynanır:
 //   AI Komutanlar saldırmaz (yalnızca boş araziye yavaş genişler), oda tek insanlıdır, başlangıç altını artırılır.
-//   4 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57).
+//   11 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57; Revizyon 89'da ödül AYNI kaldı).
+//   Adımlar: Genişle, Fabrika, Şehir, Fabrikayı ÜST ÜSTE koy (istifleme), Savunma Karakolu, Liman, Savaş Gemisi, SAM, Füze Silosu, Bomba at, Saldır.
 //   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER. Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
 // ---------------------------------------------------------------------
 export const TUTORIAL = Object.freeze({
-  steps: Object.freeze(['expand', 'factory', 'city', 'attack']), // Genişle, Fabrika kur, Şehir kur, Saldır
-  bonusGold: 560000,         // başlangıç altınına eklenir (Revizyon 53: 60K + 560K = 620K; 8 görevli tam eğitimin binaları + bomba ~510K: Fabrika 55 + Şehir 65 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45)
+  steps: Object.freeze(['expand', 'factory', 'city', 'stack', 'post', 'port', 'ship', 'sam', 'silo', 'bomb', 'attack']), // Revizyon 89: 11 adım (stack = aynı Fabrikanın üstüne ikinci Fabrika)
+  bonusGold: 620000,         // başlangıç altınına eklenir (Revizyon 89: 60K + 620K = 680K; 11 adımlı eğitimin harcaması ~580K: Fabrika 55 + Şehir 65 + 2. Fabrika 69 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45; goldFloor ayrıca tıkanmayı önler)
   buildScale: 0.25,          // Revizyon 53: SADECE eğitimde bina inşa süresi x0,25 (örn. 20 sn -> 5 sn); normal / dereceli maçta 1
   speedScale: 2.5,           // Revizyon 53: SADECE eğitimde saldırı / fetih / genişleme / çıkarma / bomba hızı x2,5 (bomba bekleme süresi de bölünür)
   goldFloor: 150000,         // Revizyon 53: eğitim odasında insanın altını bunun altına düşmez (serbest inşa edilse bile görevler tıkanmaz)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
-  matchMaxMinutes: 8,        // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 57: eğitim 2-3 dk sürer, 8 dk güvenli tavan
+  matchMaxMinutes: 15,       // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 89: 11 adım ~6-8 dk sürer, 15 dk güvenli tavan
   nudgeSeconds: 60,          // Revizyon 57: bitiş kartında bu kadar sn sonra GERÇEK MAÇA GİR düğmesi hafifçe nabız atar (otomatik geçiş YOK)
   rewardTokens: 10,          // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (Jeton)
   rewardXp: 50,              // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (XP)
@@ -865,7 +884,7 @@ export const NET_EVENTS = Object.freeze({
   COMBAT_EVENTS: 'combat:events',      // Combat.drainEvents() çıktısı
   EMOTE_SHOW: 'emote:show',            // { from, id }  yalnızca sınır komşularına / sahibi kamerada görenlere
   TUTORIAL_PROGRESS: 'tutorial:progress', // { done:{expand,factory,city,attack} }  eğitim adımı sunucuda doğrulandı
-  TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet }  4 adım bitti; bayrak kapandı (ödül YOK)
+  TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet, reward }  11 adım bitti (R89); bayrak kapandı, tek seferlik ödül
   TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon 48: eğitim atlanamaz; sunucu her zaman { ok:false, reason:'not_allowed' } döner (yalnızca eski istemciler için kayıtlı)
   SESSION_RESUMED: 'session:resumed',
   SESSION_REJECTED: 'session:rejected',

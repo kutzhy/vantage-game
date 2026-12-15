@@ -1267,8 +1267,8 @@ export class StoreScene extends Phaser.Scene {
       {
         title: removeOwned ? 'DESTEKÇİ' : 'DESTEKÇİ PAKETİ',
         desc: removeOwned
-          ? `Aktif: günlük +${STORE_CONFIG.supporterDailyTokens} Jeton ve ilk ${ADS.xpBoostPerDay} maçta XP x2 otomatik.`
-          : `Her gün +${STORE_CONFIG.supporterDailyTokens} Jeton (reklam izlemeden) • günün ilk ${ADS.xpBoostPerDay} maçında XP x2 • özel amblem, çerçeve, unvan. Tek seferlik.`,
+          ? `Aktif: reklamsız, günlük +${STORE_CONFIG.supporterDailyTokens} Jeton ve ilk ${ADS.xpBoostPerDay} maçta XP x2 otomatik.`
+          : `Reklamsız (geçiş ve ödüllü reklam yok) • her gün +${STORE_CONFIG.supporterDailyTokens} Jeton • günün ilk ${ADS.xpBoostPerDay} maçında XP x2 • özel amblem, çerçeve, unvan. Tek seferlik.`,
         pill: removeOwned ? 'AKTİF' : `$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}`,
         fill: removeOwned ? COLORS.btnGood : COLORS.btnActive,
         enabled: !removeOwned,

@@ -142,6 +142,7 @@ const DRAG_REASONS = Object.freeze({
   no_free_port: 'Savaş gemisi için boş bitmiş liman yok.',
   too_many_warships: 'Savaş gemisi sınırına ulaşıldı.',
   no_port: 'Önce bitmiş bir Liman gerekir.',
+  tutorial_stack: 'Yeni Fabrika, mevcut Fabrikanın üstüne konmalı.',
 });
 
 export class GameScene extends Phaser.Scene {
@@ -934,7 +935,9 @@ export class GameScene extends Phaser.Scene {
     // Aynı türün üstüne / kısmen üstüne bırakmak yığına ekler: hayalet mevcut binanın üstünde durur, sayı +1
     d.stacked = !!(chk.ok && chk.stacked);
     d.count = d.stacked ? chk.count + 1 : 0;
+    const lock = this.hud && this.hud.buildLock;
     if (!chk.ok) d.reason = chk.reason;
+    else if (lock && lock.stackOnly && !chk.stacked) d.reason = 'tutorial_stack'; // Revizyon 89: eğitimde istifleme dersi: yalnızca mevcut binanın üstü geçerli
     else if (this.world.stats.gold < this.world.buildingCostNow(d.id)) d.reason = 'not_enough_gold';
     else d.valid = true;
   }

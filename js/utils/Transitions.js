@@ -23,8 +23,15 @@ const dur = (ms) => Math.max(60, Math.round(ms * runtime.profile.uiAnim));
 /** Ekranlar arası kısa yatay perde (Revizyon 58): giriş ekranıyla aynı çelik kapak dili, 250 ms; Hareketi azalt: anlık. */
 export const CURTAIN_MS = 250;
 
-export function fadeIn(scene, ms = CURTAIN_MS) {
+/** Sahne yeniden açıldığında kilitleri sıfırla: Phaser sahne örneğini yeniden kullanır, `input.enabled=false` kalıcı olabilir. */
+export function armScene(scene) {
+  if (!scene) return;
   scene._leaving = false;
+  if (scene.input) scene.input.enabled = true;
+}
+
+export function fadeIn(scene, ms = CURTAIN_MS) {
+  armScene(scene);
   if (runtime.reduceMotion) return;
   try {
     if (!scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return;
@@ -120,6 +127,7 @@ export function shutterTo(scene, key, data) {
 
 /** Kapalı kapaklı sahne açılışı: kapaklar ayrılır, kamera 1,06 -> 1 yerine oturur. */
 export function openShutters(scene) {
+  armScene(scene);
   if (!scene || !scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return false;
   const ms = dur(SHUTTER_OPEN_MS);
   const { top, bottom, H, half } = makeShutters(scene, true);

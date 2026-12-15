@@ -32,6 +32,7 @@ import { GameSettings } from './systems/GameSettings.js';
 import { loadFonts } from './ui/Theme.js';
 import { installBackButton } from './utils/BackButton.js';
 import { fadeTo } from './utils/Transitions.js';
+import { AgeGate } from './systems/AgeGate.js';
 
 // ---------------------------------------------------------------------
 // Ortak servisler (tüm sahneler registry üzerinden erişir)
@@ -41,7 +42,9 @@ const world = new ClientWorld(network);
 const audio = new AudioManager();
 audio.attachToWorld(world);
 Haptics.attachToWorld(world);
-const ads = new AdsService(world);
+const ageGate = new AgeGate();
+const ads = new AdsService(world, { ageGate });
+if (ageGate.isOk()) ads.init(); // R92: UMP + ATT + AdMob yalnızca yaş kapısı geçildikten sonra
 ads.on('adStart', () => audio.setAdSilence(true)); // Revizyon 82: reklam ekrandayken oyun sesi kesilir
 ads.on('adEnd', () => audio.setAdSilence(false));
 const iap = new IAPService(world);
@@ -99,6 +102,7 @@ const config = {
       game.registry.set('world', world);
       game.registry.set('audio', audio);
       game.registry.set('ads', ads);
+      game.registry.set('ageGate', ageGate);
       game.registry.set('iap', iap);
       game.registry.set('auth', auth);
       game.registry.set('settings', settings);

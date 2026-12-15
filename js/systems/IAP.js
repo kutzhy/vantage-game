@@ -8,7 +8,7 @@
 //     İlk satın alıma %50 bonus Jeton (bir kez, en fazla 750 Jeton). $4.99 paketi "ELİT + 100 JETON", $9.99 paketi "KOMUTA + 100 JETON"
 //   - Gelir ürünleri (Revizyon 35 / D3; js/data/offers.js): Başlangıç Paketi $2.99, Haftalık Teklif $4.99, Maaş Kartı $4.99
 //     (içerik ve fiyat SUNUCUDA; istemci yalnızca ürün kimliğini yollar)
-//   - "Destekçi Paketi" $2.99 (tüketilemeyen ürün): günlük otomatik ödül + XP x2
+//   - "Destekçi Paketi" $4.99 (R92) (tüketilemeyen ürün): günlük otomatik ödül + XP x2
 //     + Destekçi amblem/çerçeve/unvan
 //
 // Gerçek mağaza (Google Play / App Store) Faz 5'te Capacitor eklentisiyle

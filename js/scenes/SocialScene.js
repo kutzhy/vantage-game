@@ -19,6 +19,7 @@ import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { openTextInput, openChoiceGrid, openSearchInput, emblemItems } from '../ui/InputModal.js';
+import { shareText, shareToast, inviteShareText, clanShareText } from '../data/social.js';
 import { agoText, rankLabel, clanEmblem, CLAN_EMBLEMS } from '../ui/SocialUi.js';
 
 const HEADER_H = 50;
@@ -308,6 +309,8 @@ export class SocialScene extends Phaser.Scene {
     y += 8;
     this._btn(c.left, y, c.total, 34, 'KLAN SOHBETİ', () => fadeTo(this, 'ChatScene'), 'good');
     y += 44;
+    this._btn(c.left, y, c.total, 34, 'KLANI PAYLAŞ', () => this._shareOut(clanShareText(cl)));
+    y += 44;
     this._btn(c.left, y, c.total, 34, 'KLANDAN AYRIL', () => this._confirmLeave(d), 'danger');
     return y + 44;
   }
@@ -435,17 +438,19 @@ export class SocialScene extends Phaser.Scene {
     if (!d.redeemed) { this._btn(c.left, y, c.total, 34, 'DAVET KODU GİR', () => this._redeem()); y += 44; }
     else this._add(text(this, c.left + 4, y + 4, d.invitedDone ? 'Davet ödülü alındı.' : `Davet edildi: ${d.level}. seviyeye gelince ${d.reward} Jeton verilir.`, 12, THEME_CSS.textSoft, false, 6));
     if (d.redeemed) y += 28;
-    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Ödül aldığın: ${d.rewarded} / ${d.maxRewards}`, 12, THEME_CSS.textSoft, true, 6));
+    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
     return y + 30;
   }
 
   async _shareCode(code) {
-    const msg = `VANTAGE: World PvP'de bana katıl! Davet kodum: ${code}`;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.share) { await navigator.share({ text: msg }); return; }
-      if (typeof navigator !== 'undefined' && navigator.clipboard) { await navigator.clipboard.writeText(msg); this.toasts.show('Davet metni panoya kopyalandı.', 'info'); return; }
-    } catch (_) { /* iptal edildi */ }
-    this.toasts.show(`Davet kodun: ${code}`, 'info');
+    return this._shareOut(inviteShareText(code));
+  }
+
+  /** Revizyon 87: tek paylaşım yolu (eklenti -> navigator.share -> pano -> toast). */
+  async _shareOut(msg) {
+    const res = await shareText(msg);
+    const t = shareToast(res, msg);
+    if (t) this.toasts.show(t, 'info');
   }
 
   _redeem() {

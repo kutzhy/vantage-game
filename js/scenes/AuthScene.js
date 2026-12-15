@@ -39,6 +39,8 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, shutterTo } from '../utils/Transitions.js';
 import { applySafeViewport } from '../ui/Layout.js';
+import { AgeGate } from '../systems/AgeGate.js';
+import { openAgeGate } from '../ui/AgeGateUi.js';
 
 /** Giriş ekranı ana düğmesi (Revizyon 56): kısa ve net. */
 export const GUEST_LABEL = 'MİSAFİR OYNA';
@@ -57,6 +59,23 @@ export class AuthScene extends Phaser.Scene {
     super({ key: 'AuthScene' });
   }
 
+  /** Yaş kapısı: cevaplanana kadar pencere yeniden açılır (GERİ ile kapatılamaz); uygunsa sahne yeniden kurulur. */
+  _ageGuard() {
+    this.cameras.main.setBackgroundColor(COLORS.bg);
+    this.modal = new ModalHost(this, { audio: this.audio, depth: 80 });
+    const open = () => {
+      if (this.ageGate.isOk()) {
+        const ads = this.registry.get('ads');
+        if (ads && typeof ads.init === 'function') ads.init();
+        this.scene.restart();
+        return;
+      }
+      if (!this.modal.isOpen) openAgeGate(this.modal, this.ageGate, { onDone: () => open() });
+    };
+    open();
+    this.time.addEvent({ delay: 500, loop: true, callback: () => { if (!this.ageGate.isOk() && !this.modal.isOpen) open(); } });
+  }
+
   create() {
     this.world = this.registry.get('world');
     this.network = this.registry.get('network');
@@ -65,6 +84,10 @@ export class AuthScene extends Phaser.Scene {
     this._unsubs = [];
     this._busy = false;
     this._applySafe();
+
+    // Revizyon 92: YAŞ KAPISI her şeyden önce (otomatik girişten de önce). 13 yaş altı oyuna alınmaz.
+    this.ageGate = this.registry.get('ageGate') || new AgeGate();
+    if (!this.ageGate.isOk()) { this._ageGuard(); return; }
 
     // Bağlı hesap + kayıtlı kimlik: giriş ekranı gerekmez, doğrudan menüye (otomatik giriş; menü kapakları açarak girer)
     if (this.auth && !this.auth.needsAuthScreen()) {

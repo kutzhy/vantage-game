@@ -55,6 +55,24 @@ export function defensePostMultiplierAt(map, tile, defender) {
   return 1;
 }
 
+/** `tile` menzilindeki en yakın BİTMİŞ karakola uzaklık (karo); yoksa -1. */
+export function nearestPostDist(map, tile, defender) {
+  const posts = map.getOwnedBuildingTiles(defender, 'DEFENSE_POST');
+  if (posts.size === 0) return -1;
+  const tx = map.xOf(tile);
+  const ty = map.yOf(tile);
+  const r2 = COMBAT_CONFIG.defensePost.range ** 2;
+  let best = -1;
+  for (const p of posts) {
+    if (!map.isBuilt(p)) continue;
+    const dx = map.buildingCenterX(p) - tx;
+    const dy = map.buildingCenterY(p) - ty;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= r2 && (best < 0 || d2 < best)) best = d2;
+  }
+  return best < 0 ? -1 : Math.sqrt(best);
+}
+
 export const COMBAT_CONFIG = Object.freeze({
   attackPercents: Object.freeze([10, 25, 35, 50, 75]), // sahipsiz toprağa genişleme düğme kimlikleri = KARE PAKETLERİ (neutralPackages)
   fullAttackPercent: 75,     // rakip / kabile saldırısı ve deniz çıkarması: evdeki askerin %75'i (kalan %25 savunma + üretim)
@@ -118,6 +136,8 @@ export const COMBAT_CONFIG = Object.freeze({
   defensePost: Object.freeze({
     range: 6,                       // karo cinsinden yarıçap
     attackerLossMultiplier: 3,      // menzildeki düşman kaybı 3x
+    attackSpeedMultiplier: 0.5,     // karakol ayakta ve cephe menzildeyken saldırı hızı yarıya iner (yıkılınca normale döner)
+    priorityPull: 0.7,              // menzildeki karolar karakola yaklaşan sırayla alınır (karakol öncelikli hedef)
   }),
 
   // GERİ ÇEKİLME (Revizyon 29): askerin %75'i döner (%25 kayıp), dönüş 3 sn sürer ve aynı hedefe 8 sn yeniden saldırılamaz.
@@ -1192,6 +1212,9 @@ export class Combat {
     // ve oyuncunun toplam rakip saldırı hızı tavanına (18 karo/sn) tabidir.
     let speed = this._rawSpeed(attack);
     if (target !== OWNER.NONE) speed *= this._ownerScale[attacker];
+    if (target !== OWNER.NONE && attack.heap.size > 0 && defensePostMultiplierAt(this.map, attack.heap.peekVal(), target) > 1) {
+      speed *= cfg.defensePost.attackSpeedMultiplier; // karakolun direnci: menzilde saldırı yavaşlar
+    }
     attack.progress = Math.min(attack.progress + speed * dt, speed * 2 + 2);
 
     let conquered = 0;
@@ -1277,7 +1300,9 @@ export class Combat {
     // Fetih altını çarpanı: hedefin karosu saldıranın >= 2 katıysa x1,5; yarısından azsa x0,5 (fetihten ÖNCEki sayılarla)
     const goldMult = target === OWNER.NONE ? neutralGoldMultiplier(map.tileCount[attacker]) : conquestRatioMultiplier(map.tileCount[attacker], map.tileCount[target]);
     // Revizyon 44: karoda BİTMİŞ bina varsa yıkılmaz, tüm kaplama alanıyla fetheden oyuncuya GEÇER (liman, şehir, fabrika...)
-    const cap = map.captureTile(tile, attacker);
+    // Savunma Karakolu ele GEÇMEZ, yıkılır (setOwner binayı yıkar)
+    const isPost = target !== OWNER.NONE && map.building[tile] !== 0 && map.building[map.root[tile] - 1] === BUILDING_CODE.DEFENSE_POST;
+    const cap = isPost ? (map.setOwner(tile, attacker), null) : map.captureTile(tile, attacker);
     attack.captured = (attack.captured || 0) + 1;
     if (cap) {
       for (const t of cap.tiles) if (t !== tile) { this.tileChanges.push(t, attacker); if (attack.seeds) attack.seeds.delete(t); }
@@ -1341,6 +1366,10 @@ export class Combat {
     }
     key -= w.holeBonus * map.countNeighborsOwnedBy(tile, attack.attacker);
     if (map.isHighland(tile)) key += w.highlandPenalty;
+    if (attack.target !== OWNER.NONE) {
+      const pd = nearestPostDist(map, tile, attack.target);
+      if (pd >= 0) key += pd * COMBAT_CONFIG.defensePost.priorityPull * w.distWeight * 4; // karakola yakın karo önce
+    }
     // Deterministik sapma (rastgele sayı üretecini tüketmez)
     key += (((Math.imul(tile, 2654435761) >>> 8) & 1023) / 1023) * w.jitter;
     return key;

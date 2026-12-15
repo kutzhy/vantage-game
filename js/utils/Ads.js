@@ -20,6 +20,12 @@ import { COMMON } from '../i18n/tr.js';
 import { Emitter } from '../systems/Emitter.js';
 import { DEV_TOOLS } from './DevTools.js';
 import { createTestAdProvider } from './TestProviders.js';
+import { InterstitialPolicy } from '../systems/AdPolicy.js';
+import { INTERSTITIAL } from '../config.js';
+import { AgeGate } from '../systems/AgeGate.js';
+import { createAdMobProvider } from './AdMobProvider.js';
+
+const MATCH_COUNT_KEY = 'vantage_match_count_v1';
 
 /** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek reklam ağı bağlanana kadar "beklemede"). */
 function resolveMode() {
@@ -40,15 +46,39 @@ export function todayKey() {
   return dayKey(); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
 }
 
+/** SSV için tek kullanımlık, tahmin edilemez 24 hex karakterlik nonce (sunucu `custom_data` ile eşler). */
+export function makeNonce() {
+  try {
+    const c = typeof crypto !== 'undefined' ? crypto : null;
+    if (c && typeof c.getRandomValues === 'function') {
+      const a = new Uint8Array(12);
+      c.getRandomValues(a);
+      return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (_) { /* yoksay */ }
+  return Array.from({ length: 24 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
 export class AdsService extends Emitter {
   /** @param {import('../systems/ClientWorld.js').ClientWorld} world */
   constructor(world, options = {}) {
     super();
     this.world = world;
     this.mode = options.mode || resolveMode();
-    // Gerçek reklam ağı (AdMob vb.) hesaplar açılınca eklenecek: şimdilik BEKLEMEDE (null).
-    this.provider = this.mode === 'test' ? createTestAdProvider() : null;
+    // Test modunda sahte sağlayıcı; canlı modda AdMob (Capacitor eklentisi yoksa null = "beklemede"). Banner YOK.
+    this.provider = options.provider !== undefined ? options.provider
+      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider();
+    this.ageGate = options.ageGate || new AgeGate();
+    this.policy = options.policy || new InterstitialPolicy({ now: options.now });
+    this.storage = options.storage !== undefined ? options.storage : (() => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; } })();
+    this.consentOk = false;      // UMP / ATT akışı tamamlandı ve reklam istenebilir
+    this._initPromise = null;
+    this._inMatchOverride = null;
     this._busy = false;
+    this._unsubs = [];
+    if (world && typeof world.on === 'function') {
+      this._unsubs.push(world.on('matchEnd', () => this._onMatchEnd()));
+    }
     this._adActive = false;
     this.startTimeoutMs = options.startTimeoutMs || AD_START_TIMEOUT_MS;
     this.maxWatchMs = options.maxWatchMs || AD_WATCH_MAX_MS;
@@ -57,7 +87,89 @@ export class AdsService extends Emitter {
   /** Reklamlar kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
   get enabled() {
     if (!this.provider) return false;
+    if (typeof this.provider.init === 'function' && !this.consentOk) return false; // AdMob: UMP / ATT / yaş kapısı tamamlanmadan reklam yok
     return !(this.provider.isTest && this.world.profile.serverProduction === true);
+  }
+
+  /** Rıza (UMP) + ATT + SDK başlatma; yaş kapısı geçilmeden ÇALIŞMAZ. Birden fazla çağrı tek akıştır. */
+  init() {
+    if (this._initPromise) return this._initPromise;
+    if (!this.provider || typeof this.provider.init !== 'function') {
+      this.consentOk = !!this.provider; // test sağlayıcısında rıza akışı yok
+      return Promise.resolve({ ok: !!this.provider, canRequestAds: this.consentOk });
+    }
+    if (!this.ageGate.isOk()) return Promise.resolve({ ok: false, canRequestAds: false, reason: 'age' });
+    this._initPromise = Promise.resolve(this.provider.init({ nonPersonalized: this.ageGate.nonPersonalized() }))
+      .then((r) => { this.consentOk = !!(r && r.ok && r.canRequestAds); return r; })
+      .catch(() => { this.consentOk = false; return { ok: false, canRequestAds: false }; });
+    return this._initPromise;
+  }
+
+  /** Kill switch (VANTAGE_FLAGS_OFF=ads) sunucudan gelen listeden. */
+  get flagOff() {
+    const off = this.world && this.world.live && Array.isArray(this.world.live.off) ? this.world.live.off : [];
+    return off.includes('ads');
+  }
+
+  /** Bu cihazda biten toplam maç (yeni oyuncu muafiyeti için). */
+  get lifetimeMatches() {
+    try { return Math.max(this._matches || 0, Number(this.storage && this.storage.getItem(MATCH_COUNT_KEY)) || 0); } catch (_) { return this._matches || 0; }
+  }
+
+  _onMatchEnd() {
+    this._matches = this.lifetimeMatches + 1;
+    try { if (this.storage) this.storage.setItem(MATCH_COUNT_KEY, String(this._matches)); } catch (_) { /* yoksay */ }
+    this.policy.noteMatchEnd();
+    const delay = INTERSTITIAL.matchEndDelayMs;
+    const run = () => { this.showInterstitial({ placement: 'match_end' }); };
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = typeof setTimeout === 'function' ? setTimeout(run, delay) : null;
+  }
+
+  /** Ana menü açıldı (MenuScene). Yalnızca maç sonrası ilk varışta, kısa gecikmeyle reklam denenir. */
+  onMenuArrival() {
+    const armed = this.policy.consumeMenuArrival();
+    if (!armed) return false;
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    setTimeout(() => { this.showInterstitial({ placement: 'menu_return', armed: true }); }, INTERSTITIAL.menuReturnDelayMs);
+    return true;
+  }
+
+  _interstitialCtx() {
+    const w = this.world;
+    return {
+      adsRemoved: !!(w && w.profile && w.profile.adsRemoved),
+      ageOk: this.ageGate.isOk(),
+      consentOk: this.consentOk,
+      flagOff: this.flagOff,
+      lifetimeMatches: this.lifetimeMatches,
+      inMatch: this._inMatchOverride !== null ? this._inMatchOverride : !!(w && w.phase === 'playing'),
+      busy: this._busy || this._adActive,
+    };
+  }
+
+  /** Geçiş reklamı göstermeye çalışır. Politika uygun değilse sessizce {shown:false, reason}. */
+  async showInterstitial({ placement = 'match_end', armed = false } = {}) {
+    if (!this.provider || typeof this.provider.showInterstitial !== 'function' || !this.enabled) return { shown: false, reason: 'not_configured' };
+    if (placement === 'menu_return' && armed) this.policy.menuArmed = true; // onMenuArrival tüketti; bu çağrı o varışa aittir
+    const verdict = this.policy.check(placement, this._interstitialCtx());
+    if (!verdict.ok) return { shown: false, reason: verdict.reason };
+    this._busy = true;
+    try {
+      const res = await this._callProvider({ placement }, 'showInterstitial');
+      if (res && res.timedOut) return { shown: false, reason: 'ad_timeout' };
+      if (!res || !res.shown) return { shown: false, reason: (res && res.reason) || 'skipped' };
+      this.policy.noteShown();
+      this.emit('interstitial', { placement });
+      return { shown: true };
+    } catch (err) {
+      console.error('[Ads] Geçiş reklamı hatası:', err);
+      return { shown: false, reason: 'error' };
+    } finally {
+      this._busy = false;
+      if (placement === 'menu_return') this.policy.menuArmed = false;
+      this._endAd(placement);
+    }
   }
 
   /** Bugün kalan Jeton reklamı hakkı. */
@@ -113,16 +225,20 @@ export class AdsService extends Emitter {
 
     this._busy = true;
     try {
+      // SSV (R92): nonce reklama customData olarak bağlanır; Google geri çağrısı sunucuya bu nonce ile gelir
+      const nonce = this.world.profile.ssvRequired ? makeNonce() : '';
       const res = await this._callProvider({
         reward: xp ? 0 : ADS.shopExitReward,
         rewardText: xp ? 'Maç XP\'si x2' : `+${ADS.shopExitReward} Jeton`,
         placement,
+        userId: this.world.profile.adUserId || '',
+        customData: nonce,
       });
       if (res && res.timedOut) return { ok: false, reason: 'ad_timeout' };
       if (!res || !res.completed) return { ok: false, reason: 'skipped' };
 
       // Ödülü ve günlük sayacı SUNUCU işler (miktarı istemci belirleyemez)
-      const claim = await this.world.claim('ad_reward', { placement });
+      const claim = await this.world.claim('ad_reward', nonce ? { placement, nonce } : { placement });
       if (!claim.ok) return { ok: false, reason: claim.reason === 'daily_limit' && xp ? 'xp_limit' : claim.reason || 'error' };
       if (xp) {
         this.emit('rewarded', { xp: claim.xp, placement });
@@ -144,7 +260,7 @@ export class AdsService extends Emitter {
    * Sağlayıcıyı zaman aşımıyla çağırır (Revizyon 82). onStart gelene kadar startTimeoutMs, sonra maxWatchMs bekler;
    * süre dolarsa {timedOut:true} döner (varsa provider.cancel() çağrılır) ve geç gelen sonuç YOK SAYILIR (ödül verilmez).
    */
-  _callProvider(args) {
+  _callProvider(args, method = 'showRewarded') {
     const placement = args.placement;
     return new Promise((resolve, reject) => {
       let done = false;
@@ -169,7 +285,7 @@ export class AdsService extends Emitter {
         this.emit('adStart', { placement });
       };
       Promise.resolve()
-        .then(() => this.provider.showRewarded({ ...args, onStart }))
+        .then(() => this.provider[method]({ ...args, onStart }))
         .then((r) => finish(resolve, r), (e) => finish(reject, e));
     });
   }
@@ -185,7 +301,8 @@ export const ADS_REASON_TEXT = Object.freeze({
   daily_limit: `Bugünkü ${ADS.maxPerDay} reklam hakkı doldu. Yarın yenilenir.`,
   xp_limit: `Bugünkü ${ADS.xpBoostPerDay} XP x2 hakkı doldu. Yarın yenilenir.`,
   nothing_to_boost: 'Bu maçın XP\'si zaten ikiye katlandı.',
-  ads_removed: 'Destekçi Paketi: ödüller otomatik verilir.',
+  ads_removed: 'Destekçi Paketi: reklamsız, ödüller otomatik verilir.',
+  ssv_blocked: 'Reklam ödülü bugün doğrulanamadı. Yarın tekrar denenebilir.',
   skipped: 'Reklam tamamlanmadı; ödül verilmedi.',
   busy: 'Bir reklam zaten oynatılıyor.',
   offline: COMMON.offline,

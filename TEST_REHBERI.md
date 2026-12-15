@@ -1750,3 +1750,23 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 - **Sunucu t132:** liveFlags birim (varsayılan hepsi açık, bilinmeyen ad uyarısı, sürüm karşılaştırma, ileti temizliği), hello: sürümsüz / eski / bozuk sürüm `update_required` + hesap açılmaz, yeterli sürümde `live` özeti ve sürüm eşiği sızmaz; bakımda reklam / satın alma / mağaza / lobi reddi, günlük giriş serbest, `link` kapalı; bomba bayrağı yalnız yeni bombayı reddeder; yönetici ucu yok.
 - **İstemci t132:** eski sunucu (live yok) uyumu, live işleme, `update_required` kalıcı durum, sakin metinler, hello sürümü. t62 güncellendi (hello artık yalnız `clientVersion` taşır).
 - Elle: `VANTAGE_MIN_CLIENT_VERSION=9.0.0` ile sunucuyu açıp istemciyi bağla: kart görünmeli, oyun girmemeli.
+
+## Revizyon 87 testleri
+- **İstemci t133:** metin biçimleri (emoji / ünlem yok, maç ve klan metninde kod yok, sıra yoksa atlanır), paylaşım zinciri sırası (eklenti -> native -> pano -> none, iptal yedeğe düşmez), davet etiketi, statik import yok, package.json satırı.
+- Elle (cihaz turu): davet / maç / klan paylaşımı gerçek share sheet'te açılıyor mu.
+
+## Revizyon 88 testleri
+- **İstemci t134:** `bombFacts` (config değerlerinden türer, Kimyasal "toprak kalır"), `tradeRiskLine`, emoji / ünlem yok, HUD bağlantısı, halka ve kart bilgisinin zaten var olması, 10-C aracının dosya yazmaması ve setup.sh'a girmemesi.
+- Elle (cihaz turu): bomba hedeflerken banner satırı sığıyor mu; liman kartı satırı 10 px okunuyor mu.
+
+## Revizyon 89 testleri
+- **İstemci t98 / t54 (güncellendi), t135 (yeni):** 11 adım sırası sunucuyla aynı, brifing 11 görev / 5 satır, ilerleme çubuğu (nokta yok), üst üste adımında hayalet yalnızca mevcut Fabrikada geçerli, Liman kıyı, Gemi, SAM, Silo, bomba aşamaları (düğme, Napalm, hedef, ATEŞLE), ünlem / emoji yok.
+- **Sunucu t46 / t49 (güncellendi), t135 (yeni):** gerçek soket akışında 11 adım, aynı köke ikinci Fabrika = stack (başka kök sayılmaz), reddedilen gemi / siloda bomba sayılmaz, ödül tek sefer.
+- Elle (cihaz turu): eğitimi baştan sona oyna (süre 6-8 dk civarı mı), "Üst üste" adımında başka yere koymaya çalış (ret metni), kıyısız başlangıçta Liman yönlendirmesi, bomba aşamalarındaki çerçeveler ekranda doğru yerde mi, ilerleme çubuğu okunuyor mu.
+
+## Revizyon 90 testleri
+- c1/t136: armScene, geri tuşu giriş penceresi, sayaç yeniden hedefleme.
+
+## Revizyon 92 testleri
+- c1/t137: InterstitialPolicy (3 maç, 90 sn, grace, oturum max, mağaza çıkışı yok), AgeGate, AdMobProvider (sahte eklenti: UMP -> ATT -> SDK sırası, SSV alanları, TEST birimleri), AdsService entegrasyonu.
+- s1/t136: SSV imza doğrulama (ECDSA), anahtar önbelleği, nonce / transaction_id / ihlal sınırı, Express işleyicisi, Destekçi $4.99 / 25 Jeton.

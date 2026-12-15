@@ -113,3 +113,90 @@ export function mvpHasWinner(entry) {
 export function medalOf(rank) {
   return rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : null;
 }
+
+// ---------------------------------------------------------------------
+// PAYLAŞIM (Revizyon 87, Bölüm 18): metin üreticileri + tek istemci yardımcı. Emoji / ünlem yok; hitapsız, edilgen ton.
+// Davet kodu YALNIZCA davet paylaşımında geçer; maç sonu ve klan metninde kod / link yoktur.
+// ---------------------------------------------------------------------
+const cleanShare = (v, max) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Davet paylaşımı (tek yer: kod burada). */
+export function inviteShareText(code) {
+  return `VANTAGE: World PvP'ye davet. Davet kodu: ${cleanShare(code, 6)}`;
+}
+
+/** Maç sonu paylaşımı: "500 karo, 3 bomba, 2. sıra — VANTAGE: World PvP". Sıra yoksa o parça atlanır (uydurulmaz). */
+export function matchShareText(me, rank) {
+  if (!me || typeof me !== 'object') return '';
+  const parts = [`${fmtInt(me.tiles)} karo`, `${fmtInt(me.bombs)} bomba`];
+  if (Number.isInteger(rank) && rank > 0 && rank < 1000) parts.push(`${rank}. sıra`);
+  return `${parts.join(', ')} — VANTAGE: World PvP`;
+}
+
+/** Raporda benim sıram: önce tablo satırından, yoksa `me.rank`. Bilinmiyorsa null. */
+export function myReportRank(report) {
+  if (!report || typeof report !== 'object' || !report.me) return null;
+  const me = report.me;
+  const row = Array.isArray(report.rows) ? report.rows.find((r) => r && r.o === me.o) : null;
+  const r = row ? row.rank : me.rank;
+  return Number.isInteger(r) && r > 0 ? r : null;
+}
+
+/** Klan paylaşımı: ad + etiket; link / kod yok. */
+export function clanShareText(clan) {
+  if (!clan || typeof clan !== 'object') return '';
+  const tag = cleanShare(clan.tag, 4);
+  const name = cleanShare(clan.name, 16);
+  if (!tag) return '';
+  return `${tag} adlı klana ara${name ? ` (${name})` : ''} — VANTAGE: World PvP`;
+}
+
+/**
+ * Metni paylaşır. Zincir: Capacitor Share eklentisi (çalışma anında, import yok) -> navigator.share -> pano.
+ * @returns {Promise<{ok:boolean, via:'plugin'|'native'|'clipboard'|'cancelled'|'none'}>}
+ */
+export async function shareText(text, env = globalThis) {
+  const msg = cleanShare(text, 280);
+  if (!msg) return { ok: false, via: 'none' };
+  const isCancel = (e) => !!e && (e.name === 'AbortError' || /cancel/i.test(String(e.message || e)));
+  try {
+    const plugin = env && env.Capacitor && env.Capacitor.Plugins && env.Capacitor.Plugins.Share;
+    if (plugin && typeof plugin.share === 'function') {
+      try { await plugin.share({ text: msg, dialogTitle: 'VANTAGE: World PvP' }); return { ok: true, via: 'plugin' }; } catch (e) { if (isCancel(e)) return { ok: false, via: 'cancelled' }; }
+    }
+    const nav = env && env.navigator;
+    if (nav && typeof nav.share === 'function') {
+      try { await nav.share({ text: msg }); return { ok: true, via: 'native' }; } catch (e) { if (isCancel(e)) return { ok: false, via: 'cancelled' }; }
+    }
+    if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+      await nav.clipboard.writeText(msg);
+      return { ok: true, via: 'clipboard' };
+    }
+  } catch (_) { /* yedek: toast */ }
+  return { ok: false, via: 'none' };
+}
+
+/** Paylaşım sonucu için sakin bildirim metni (boş: bildirim gerekmez). */
+export function shareToast(res, text) {
+  if (!res || res.via === 'plugin' || res.via === 'native' || res.via === 'cancelled') return '';
+  if (res.via === 'clipboard') return 'Metin panoya kopyalandı.';
+  return cleanShare(text, 120) || 'Paylaşılamadı.';
+}
+
+// ---------------------------------------------------------------------
+// OYNANIŞ İPUÇLARI (Revizyon 88, Bölüm 19): mevcut kuralları GÖSTERİR, yeni kural eklemez. Değerler çağıranın verdiği tablodan türer.
+// ---------------------------------------------------------------------
+/** Bomba hedeflerken tek satırlık fark özeti: "yarıçap 4 • asker kaybı %15 • toprak sahipsiz kalır". */
+export function bombFacts(def) {
+  if (!def || typeof def !== 'object') return '';
+  const parts = [];
+  if (Number.isFinite(def.radius)) parts.push(`yarıçap ${def.radius}`);
+  if (Number.isFinite(def.troopKill)) parts.push(`asker kaybı %${Math.round(def.troopKill * 100)}`);
+  if (typeof def.neutralize === 'boolean') parts.push(def.neutralize ? 'toprak sahipsiz kalır' : 'toprak kalır');
+  return parts.join(' • ');
+}
+
+/** Liman kartında ticaret riski satırı (Trade.js kuralı: alıcı liman yok olursa alıcı payı, gönderenin eline geçerse yük yanar). */
+export function tradeRiskLine() {
+  return 'Ticaret: hedef liman yok olursa alıcı payı yanar';
+}

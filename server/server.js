@@ -81,11 +81,12 @@ import { Leaderboard } from './leaderboard.js';
 import {
   ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount,
 } from './social.js';
-import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
+import { TutorialTracker, stepForAttack } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
 import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
 import { resolveEnvFlags, describeEnv } from './envGuard.js';
 import { LiveFlags } from './liveFlags.js';
+import { SsvKeyCache, createSsvHandler } from './ssv.js';
 import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
 
 // ---------------------------------------------------------------------
@@ -247,6 +248,11 @@ const GAME = Object.freeze({
 
 const app = express();
 app.use(cors());
+// R92: AdMob SSV geri çağrısı (yalnızca VANTAGE_SSV=1 iken kayıtlı). Google bu adrese GET atar; ayrıntı: server/ssv.js
+if (store.ssvRequired) {
+  const ssvKeys = new SsvKeyCache({});
+  app.get('/ssv/admob', createSsvHandler({ keys: ssvKeys, store }));
+}
 app.get('/health', (_req, res) => {
   res.json({ ok: true, rooms: rooms.size });
 });
@@ -775,10 +781,9 @@ function tickRoom(room) {
     if (room.tutorial) {                             // eğitim: Fabrika / Şehir adımı bina bitince
       for (const e of events) {
         if (e.type !== 'build:done') continue;
-        const step = stepForBuild(e.building);
-        if (!step) continue;
         for (const pl of room.players.values()) {
-          if (!pl.isAI && pl.ownerId === e.owner) tutorialNote({ room, player: pl }, step);
+          if (pl.isAI || pl.ownerId !== e.owner) continue;
+          for (const step of room.tutorial.buildSteps(e.building, e.root)) tutorialNote({ room, player: pl }, step); // Revizyon 89: 11 adım (Fabrika kökü "stack" için izlenir)
         }
       }
     }
@@ -1905,7 +1910,7 @@ function actionContext(socket, action) {
 }
 
 /**
- * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. Dört adım da görülünce hesap bayrağı
+ * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. On bir adım (R89) da görülünce hesap bayrağı
  * hasCompletedTutorial kapanır ve (Revizyon 57) tek seferlik ödül verilir: TUTORIAL.rewardTokens Jeton + rewardXp XP.
  * Önce atlayan hesap bayrağı zaten almıştır: completeTutorial `already_done` döner, ödül VERİLMEZ.
  */
@@ -1992,7 +1997,7 @@ function handleWarship(socket, p) {
     return reply(socket, 'warship', { ok: false, reason: 'invalid_payload' });
   }
   const res = ctx.g.trade.commissionWarship(ctx.owner, hasStation ? -1 : p.portTile, hasStation ? p.stationTile : -1);
-  if (res.ok) ctx.g.ledger.note(ctx.owner, 'warship');
+  if (res.ok) { ctx.g.ledger.note(ctx.owner, 'warship'); tutorialNote(ctx, 'ship'); }
   reply(socket, 'warship', res, res.ok ? { gold: Math.floor(ctx.g.economy.getGold(ctx.owner)), cost: res.cost } : {});
 }
 
@@ -2016,7 +2021,7 @@ function handleBuild(socket, p) {
   g.ledger.note(owner, 'build');
   // Eğitim adımı: bina TAMAMEN bitince (build:done, aşağıda sunucu tick'inde) sayılır; iskele sayılmaz.
   // Anında biten inşa (VANTAGE_BUILD_SCALE=0, yalnızca test) için hemen sayılır.
-  if (res.instant) tutorialNote(ctx, stepForBuild(p.building));
+  if (res.instant && ctx.room.tutorial) for (const step of ctx.room.tutorial.buildSteps(p.building, res.root)) tutorialNote(ctx, step);
   reply(socket, 'build', { ok: true }, {
     gold: Math.floor(g.economy.getGold(owner)), root: res.root, cost: res.cost, stacked: !!res.stacked, count: res.count,
     constructionId: res.id ?? null, endAt: res.endAt, durationMs: res.durationMs,
@@ -2134,6 +2139,7 @@ function handleBomb(socket, p) {
   const res = g.combat.launchBomb(owner, p.bomb, p.tile);
   if (!res.ok) return reply(socket, 'bomb', res);
   g.ledger.note(owner, 'bomb');
+  tutorialNote(ctx, 'bomb'); // eğitim: bomba fırlatıldı (Revizyon 89)
 
   let tokensSpent = 0;
   if (p.payWith === 'gold') g.economy.spend(owner, def.goldCost);

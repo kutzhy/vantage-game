@@ -147,6 +147,12 @@ export function soundTier(name) {
 /** Sayılır ama ASLA atılmaz: mekanik düğme "klak"ı (5 düğüm, ~70 ms). */
 const VOICE_EXEMPT = Object.freeze(['click']);
 
+/** Otomasyon birikmesini önler: eski planlı olayları siler, sonra hedefe akıtır (uzun maçta ses bozulmasın). */
+function rampTo(param, v, t, tc) {
+  if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(t);
+  param.setTargetAtTime(v, t, tc);
+}
+
 export class AudioManager extends Emitter {
   constructor() {
     super();
@@ -954,13 +960,13 @@ export class AudioManager extends Emitter {
     const t = ctx.currentTime;
 
     const L = this._layers;
-    L.drums.gain.setTargetAtTime(0.8 + 0.2 * e, t, 0.3);
-    L.horn.gain.setTargetAtTime(0.55 + 0.45 * e, t, 0.4);
-    L.hornLow.gain.setTargetAtTime(clamp01((e - 0.2) / 0.35), t, 0.5);
-    L.perc.gain.setTargetAtTime(sudden ? 1 : clamp01((e - 0.3) / 0.4), t, 0.35);
-    L.tension.gain.setTargetAtTime(sudden ? 0.9 : 0, t, 0.5);
-    L.pad.gain.setTargetAtTime(0.07 + 0.05 * e, t, 0.6);
-    this._pad.filter.frequency.setTargetAtTime(480 + e * 700 + (sudden ? 250 : 0), t, 0.8);
+    rampTo(L.drums.gain, 0.8 + 0.2 * e, t, 0.3);
+    rampTo(L.horn.gain, 0.55 + 0.45 * e, t, 0.4);
+    rampTo(L.hornLow.gain, clamp01((e - 0.2) / 0.35), t, 0.5);
+    rampTo(L.perc.gain, sudden ? 1 : clamp01((e - 0.3) / 0.4), t, 0.35);
+    rampTo(L.tension.gain, sudden ? 0.9 : 0, t, 0.5);
+    rampTo(L.pad.gain, 0.07 + 0.05 * e, t, 0.6);
+    rampTo(this._pad.filter.frequency, 480 + e * 700 + (sudden ? 250 : 0), t, 0.8);
 
     // Müzik barı (+ duck)
     const pNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -968,7 +974,7 @@ export class AudioManager extends Emitter {
     const ducked = this._ducks.length > 0;
     let duckK = 1;
     for (const d of this._ducks) if (d.k < duckK) duckK = d.k; // bomba + uyarı üst üste: en derin katsayı, en geç bitiş
-    this.musicBus.gain.setTargetAtTime(this.music * duckK, t, ducked ? 0.04 : 0.5);
+    rampTo(this.musicBus.gain, this.music * duckK, t, ducked ? 0.04 : 0.5);
 
     // Tempo yumuşak geçiş
     const targetBpm = sudden ? SUDDEN_BPM : BASE_BPM + e * BPM_BOOST;

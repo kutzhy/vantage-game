@@ -203,6 +203,8 @@ export function openTextInput(scene, o) {
     errorText: () => err.text, counterText: () => counter.text,
   };
   inputModals.last = api;
+  if (scene.events && scene.events.once) scene.events.once('shutdown', () => api.close());
+  scene._inputModal = api;
   return api;
 }
 
@@ -295,7 +297,10 @@ export function openSearchInput(scene, o) {
   unwatch = watchViewport(st);
   if (dom) { try { dom.focus(); } catch (_) { /* odak yok */ } }
   run();
-  return { close, run, state: st, getValue: () => value, setValue: (v) => { value = String(v).slice(0, max); if (dom) dom.value = value; refresh(); }, results: () => results };
+  const api = { close, cancel, run, state: st, getValue: () => value, setValue: (v) => { value = String(v).slice(0, max); if (dom) dom.value = value; refresh(); }, results: () => results };
+  if (scene.events && scene.events.once) scene.events.once('shutdown', () => api.close());
+  scene._inputModal = api;
+  return api;
 }
 
 /** Amblem seçimi için hazır öğe listesi. */
