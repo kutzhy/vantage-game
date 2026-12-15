@@ -11,7 +11,7 @@
 // =====================================================================
 import { STORE_CONFIG } from '../config.js';
 import { DEV_TOOLS } from './DevTools.js';
-import { testDialog, setTestBanner, testRewardedAd } from './TestUI.js';
+import { testDialog, testRewardedAd, cancelTestAd } from './TestUI.js';
 
 const TEST_ID_KEY = 'vantage_test_identity_v1';
 const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
@@ -70,9 +70,8 @@ class TestAuthProvider {
 
 class TestAdProvider {
   constructor() { this.isTest = true; }
-  showBanner() { setTestBanner(true); }
-  hideBanner() { setTestBanner(false); }
-  showRewarded({ reward, rewardText }) { return testRewardedAd({ seconds: 3, reward, rewardText }); }
+  showRewarded({ reward, rewardText, onStart }) { return testRewardedAd({ seconds: 3, reward, rewardText, onStart }); }
+  cancel() { cancelTestAd(); }
 }
 
 /** Geliştirme dışında hep null: sahte sağlayıcı hiç oluşturulmaz. */

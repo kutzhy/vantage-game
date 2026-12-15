@@ -399,6 +399,11 @@ export class GameMap {
     this.stack = new Uint32Array(MAP_SIZE);    // yığındaki AYNI türden bina sayısı (>= 1); SADECE kök karoda yazılıdır (0 = yok)
     this.ruinUntil = new Uint32Array(MAP_SIZE); // harabe (alınamaz) bitiş zamanı, oyun ms (0 = yok)
     this._ruinSet = new Set();                 // harabe karoları (yineleme için)
+    // Revizyon 54: KALICI BOMBA İZİ. Bir karo bir kez harabe olduysa maç sonuna kadar yanık / yara izi taşır (0 = temiz, 1 = izli).
+    // Oyun mantığını ETKİLEMEZ (yalnızca görüntü): harabe süresi dolunca alınabilir / inşa edilebilir. İstemci aynı diziyi harabe
+    // deltalarından türetir; yeniden bağlanmada snapshot `scars` listesi gelir. `_scarNew` = çizim için yeni izli karolar.
+    this.scar = new Uint8Array(MAP_SIZE);
+    this._scarNew = [];
     this.pending = new Uint8Array(MAP_SIZE);   // yığındaki İNŞA HALİNDEKİ (iskele) bina sayısı; SADECE kök karoda (0 = hepsi bitmiş)
     this.pendingCount = new Uint32Array(OWNER_ARRAY_SIZE * BUILDING_SLOTS); // (sahip, tür) başına inşa halindeki bina sayısı
     this.onBuildingRemoved = null;             // (kök, sahip, kod, sayı) => void: yığın tamamen kalkınca (inşa kayıtlarını düşürmek için)
@@ -895,6 +900,7 @@ export class GameMap {
   /** Karoyu `until` (oyun ms) zamanına kadar harabe yapar. */
   addRuin(tile, until) {
     if (!(tile >= 0 && tile < MAP_SIZE) || this.terrain[tile] === TERRAIN.WATER) return false;
+    if (this.scar[tile] === 0) { this.scar[tile] = 1; this._scarNew.push(tile); } // kalıcı iz (süre kısa olsa da bırakılır)
     const u = Math.min(0xffffffff, Math.floor(until));
     if (u <= this.ruinUntil[tile]) return false;
     this.ruinUntil[tile] = u;
@@ -931,6 +937,33 @@ export class GameMap {
     this._ruinSet.clear();
     if (!list) return;
     for (let i = 0; i + 1 < list.length; i += 2) this.addRuin(list[i], list[i + 1]);
+  }
+
+  // ----- Kalıcı bomba izi (Revizyon 54): görsel; oyun mantığına girmez -----
+  /** Maç boyunca izli karoların listesi (snapshot / yeniden bağlanma). */
+  exportScars() {
+    const out = [];
+    for (let t = 0; t < MAP_SIZE; t++) if (this.scar[t] !== 0) out.push(t);
+    return out;
+  }
+
+  /** Listeyi izli karo olarak kurar (öncekiler silinir). Geçersiz / su karoları yok sayılır. */
+  importScars(list) {
+    this.scar.fill(0);
+    this._scarNew.length = 0;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (Number.isInteger(t) && t >= 0 && t < MAP_SIZE && this.terrain[t] !== TERRAIN.WATER) this.scar[t] = 1;
+    }
+  }
+
+  /** Son çağrıdan beri YENİ izlenen karolar (istemci: yalnızca bu parçalar yeniden boyanır). Listeyi boşaltır. */
+  takeScarChanges() {
+    if (this._scarNew.length === 0) return this._scarNew;
+    const out = this._scarNew;
+    this._scarNew = [];
+    return out;
   }
 
   // ----- Boğazlar -----
@@ -1089,10 +1122,10 @@ export class GameMap {
 
   // ----- Durum aktarımı (istemci senkronu) -----
   exportState() {
-    return { owner: this.owner.slice(), buildings: this.exportBuildings(), ruins: this.exportRuins(0) };
+    return { owner: this.owner.slice(), buildings: this.exportBuildings(), ruins: this.exportRuins(0), scars: this.exportScars() };
   }
 
-  /** state: { owner: Uint8Array, buildings: [kök, kod|((sayı-1)<<3), ...], ruins?: [karo, bitiş, ...] } */
+  /** state: { owner: Uint8Array, buildings: [kök, kod|((sayı-1)<<3), ...], ruins?: [karo, bitiş, ...], scars?: [karo, ...] } */
   importState(state) {
     this.owner.set(state.owner);
     this.building.fill(0);
@@ -1110,5 +1143,7 @@ export class GameMap {
     const list = state.buildings || [];
     for (let i = 0; i + 1 < list.length; i += 2) this.placeRaw(list[i], list[i + 1]);
     this.importRuins(state.ruins || []);
+    if (Array.isArray(state.scars)) this.importScars(state.scars); // Revizyon 54: alan yoksa (eski yedek) mevcut izler korunur
+    this._scarNew.length = 0; // tam içe aktarma sonrası çizim zaten tamamen yenilenir
   }
 }

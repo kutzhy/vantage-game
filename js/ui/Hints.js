@@ -1,23 +1,27 @@
 // =====================================================================
 // VANTAGE: World PvP - js/ui/Hints.js
-// BAĞLAMSAL İPUÇLARI (Revizyon 46): oyuncu bir şeyle İLK kez karşılaşınca (liman bitti, siren çaldı, bina ele geçti...) ekranın
-// üstünde kısa bir şerit gösterilir. Her ipucu cihaz başına YALNIZCA BİR KEZ çıkar (data/howto.js: HINTS, seenHints).
+// BAĞLAMSAL İPUÇLARI (Revizyon 46; Revizyon 57: 6B): oyuncu bir şeyle İLK kez karşılaşınca (liman bitti, siren çaldı, bina ele geçti...)
+// KÜÇÜK bir balon çıkar. Her ipucu cihaz başına YALNIZCA BİR KEZ çıkar (data/howto.js: HINTS, seenHints).
 //
 // KURALLAR
-//   - Eğitim kutusu açıkken (tutorial.active) ipucu çıkmaz; olay kaçırılmaz, eğitim bitince sıradaki ipucu gösterilir.
-//   - Aynı anda tek şerit; en çok 3 ipucu sırada bekler, fazlası atılır (oyuncuyu yazıyla boğma).
-//   - Şerit ~7 sn kalır ve kendiliğinden kapanır; maç bitince / elenince sessizce silinir.
-//   - Dokunma alanı YOKTUR (haritayı bloklamaz, dokunuşlar altından geçer); üst çubuğun altında okunur durur.
-// Yazı: başlık 14, gövde 13 tasarım puntosu (ekranda ~16 / 15 px); genişlik ekranın %70'i (320-520 px).
+//   - OYUN DURMAZ: balon yalnızca bir gösterimdir; hiçbir şeyi bekletmez, harita ve düğmeler çalışmaya devam eder.
+//   - Balon NESNENİN ÜSTÜNDE çıkar (HINTS[...].at: bina / hedef karosu); karo ekran dışındaysa ya da bilinmiyorsa üst çubuğun altında ortada.
+//   - 4 SANİYE kalır ve kendiliğinden kapanır; DOKUNUNCA hemen kapanır (balonun kendisi dokunulabilir, haritanın geri kalanı etkilenmez).
+//   - Eğitim sürerken (tutorial.active) ipucu çıkmaz; olay kaçırılmaz, eğitim bitince sıradaki ipucu gösterilir.
+//   - Aynı anda tek balon; en çok 3 ipucu sırada bekler, fazlası atılır (oyuncuyu yazıyla boğma).
+// Yazı: başlık 13, gövde 12 tasarım puntosu; genişlik en çok 260 px (gövde HINTS[...].short, kısa cümle).
 // =====================================================================
 import { HINTS, seenHints, markHintSeen } from '../data/howto.js';
+import { MAP_WIDTH } from '../systems/Map.js';
 import { PAL, PAL_CSS } from './Plates.js';
 import { THEME, THEME_CSS } from './Theme.js';
 
 const DEPTH = 47;
-const SHOW_MS = 7000;
+export const SHOW_MS = 4000;      // Revizyon 57 (6B): 4 sn
+export const BUBBLE_MAX_W = 260;
 const MAX_QUEUE = 3;
 const TOP_H = 54;
+const TILE = 8;
 
 export class ContextHints {
   /**
@@ -32,6 +36,7 @@ export class ContextHints {
     this.world = world;
     this.tutorial = tutorial;
     this.queue = [];          // bekleyen ipucu kimlikleri
+    this.tiles = new Map();   // ipucu kimliği -> nesnenin karosu (yoksa -1)
     this.current = null;      // gösterilen ipucu kimliği
     this.shownAt = 0;
     this._lw = 0;
@@ -43,11 +48,13 @@ export class ContextHints {
   _build() {
     const h = this.hud;
     const before = h.objs.size;
-    this.box = h._rect(320, 60, THEME.panel, 0.96, DEPTH, null);
+    this.box = h._rect(240, 52, THEME.panel, 0.96, DEPTH, null);
     this.box.setStrokeStyle(1, THEME.line, 1);
-    this.accent = h._rect(4, 60, PAL.gold, 1, DEPTH + 1, null);
-    this.title = h._text('', 14, PAL_CSS.gold, true, DEPTH + 1);
-    this.body = h._text('', 13, THEME_CSS.textSoft, false, DEPTH + 1);
+    this.box.setInteractive({ useHandCursor: true });
+    this.box.on('pointerdown', () => this.dismiss()); // Revizyon 57 (6B): dokununca kapanır
+    this.accent = h._rect(4, 52, PAL.gold, 1, DEPTH + 1, null);
+    this.title = h._text('', 13, PAL_CSS.gold, true, DEPTH + 1);
+    this.body = h._text('', 12, THEME_CSS.textSoft, false, DEPTH + 1);
     this.objs = [...h.objs].slice(before);
     this._setVisible(false);
   }
@@ -71,6 +78,9 @@ export class ContextHints {
       if (!hit) continue;
       if (this.queue.length >= MAX_QUEUE) return;
       this.queue.push(id);
+      let tile = -1;
+      try { tile = def.at ? def.at(e) : -1; } catch (_) { tile = -1; }
+      this.tiles.set(id, Number.isInteger(tile) && tile >= 0 ? tile : -1);
     }
   }
 
@@ -87,26 +97,45 @@ export class ContextHints {
     this.current = id;
     this.shownAt = time;
     this.title.setText(def.title);
-    this.body.setText(def.body);
+    this.body.setText(def.short || def.body);
     this._lw = -1;
     this._layout();
     this._setVisible(true);
   }
 
+  /** Nesnenin ekrandaki noktası (karo bilinmiyorsa / ekran dışındaysa null). */
+  _anchor() {
+    const tile = this.current !== null ? this.tiles.get(this.current) : -1;
+    if (tile === undefined || tile < 0 || !this.scene.worldToScreen) return null;
+    const h = this.hud;
+    const p = this.scene.worldToScreen(((tile % MAP_WIDTH) + 0.5) * TILE, ((tile / MAP_WIDTH) | 0) * TILE);
+    if (!p || !(p.x > 8 && p.x < h.w - 8 && p.y > TOP_H && p.y < h.h)) return null;
+    return p;
+  }
+
   _layout() {
     const h = this.hud;
     this._lw = h.w;
-    const bw = Math.max(320, Math.min(520, Math.round(h.w * 0.7)));
+    const bw = Math.max(200, Math.min(BUBBLE_MAX_W, Math.round(h.w * 0.5)));
     this.body.setWordWrapWidth(bw - 28);
-    const bh = 8 + this.title.height + 3 + this.body.height + 8;
-    const x = Math.round((h.w - bw) / 2);
-    const y = TOP_H + 8;
+    const bh = 6 + this.title.height + 2 + this.body.height + 6;
+    const a = this._anchor();
+    let x;
+    let y;
+    if (a) { // NESNENİN ÜSTÜNDE (yer yoksa altında)
+      x = Math.max(6, Math.min(h.w - bw - 6, Math.round(a.x - bw / 2)));
+      y = Math.round(a.y - bh - 14);
+      if (y < TOP_H + 4) y = Math.round(a.y + 24);
+    } else {
+      x = Math.round((h.w - bw) / 2);
+      y = TOP_H + 8;
+    }
     this.box.setPosition(x, y);
     h._resizeRect(this.box, bw, bh);
     this.accent.setPosition(x, y);
     h._resizeRect(this.accent, 4, bh);
-    this.title.setPosition(x + 14, y + 6);
-    this.body.setPosition(x + 14, y + 6 + this.title.height + 3);
+    this.title.setPosition(x + 12, y + 6);
+    this.body.setPosition(x + 12, y + 6 + this.title.height + 2);
   }
 
   update(time) {
@@ -117,7 +146,7 @@ export class ContextHints {
     }
     if (this.current !== null) {
       if (time - this.shownAt >= SHOW_MS) this.dismiss();
-      else if (this.hud.w !== this._lw) this._layout();
+      else this._layout(); // nesne hareket eden kamerayla birlikte balon da kayar
       return;
     }
     if (this.queue.length === 0) return;

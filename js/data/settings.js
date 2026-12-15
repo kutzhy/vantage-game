@@ -30,10 +30,14 @@ export const SETTING_OPTIONS = Object.freeze({
   hudSize: Object.freeze([['small', 'KÜÇÜK'], ['normal', 'NORMAL'], ['large', 'BÜYÜK']]),
   colorblind: Object.freeze([['off', 'KAPALI'], ['protan', 'KIRMIZI ZAYIF'], ['deutan', 'YEŞİL ZAYIF'], ['tritan', 'MAVİ ZAYIF']]),
   haptics: Object.freeze([['off', 'KAPALI'], ['low', 'HAFİF'], ['normal', 'NORMAL'], ['strong', 'GÜÇLÜ']]),
+  shake: Object.freeze([['off', 'KAPALI'], ['low', 'HAFİF'], ['normal', 'NORMAL']]), // Revizyon 62: ekran sarsıntısı şiddeti
   defaultAttack: Object.freeze([[10, '25 KARE'], [25, '60 KARE'], [35, '120 KARE'], [50, '200 KARE'], [75, '320 KARE']]), // Revizyon 41: kimlik = eski %, değer = kare paketi
   bigAttackAt: Object.freeze([[50, '%50 VE ÜZERİ'], [75, '%75']]),
   bigSpend: Object.freeze([[0, 'KAPALI'], [200, '200+ JETON'], [500, '500+ JETON'], [1000, '1.000+ JETON']]),
 });
+
+/** Ekran sarsıntısı şiddeti çarpanı (Ayarlar > Sarsıntı Şiddeti). Hareketi azalt / pil tasarrufu ayrıca sarsıntıyı kapatır. */
+const SHAKE_LEVEL = Object.freeze({ off: 0, low: 0.5, normal: 1 });
 
 export const SETTINGS_DEFAULTS = Object.freeze({
   // GRAFİK
@@ -49,6 +53,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   // SES (üç kanal: AudioManager saklar; burada yalnızca ekranın okuması için yer tutucu yoktur)
   // OYNANIŞ
   haptics: 'normal',
+  shake: 'normal',
   defaultAttack: 25,
   confirmBigAttack: false,
   bigAttackAt: 75,
@@ -58,9 +63,11 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   hudSize: 'normal',
   colorblind: 'off',
   reduceMotion: false,
+  // SOSYAL (Revizyon 70)
+  profanityFilter: true,
 });
 
-const BOOL_KEYS = Object.freeze(['heatProtection', 'dataSaver', 'keepAwake', 'confirmBigAttack', 'reduceMotion']);
+const BOOL_KEYS = Object.freeze(['heatProtection', 'dataSaver', 'keepAwake', 'confirmBigAttack', 'reduceMotion', 'profanityFilter']);
 const CHOICE_KEYS = Object.freeze(Object.keys(SETTING_OPTIONS));
 
 /** Bozuk girdiyi geçerli bir ayar nesnesine çevirir (bilinmeyen alan atılır). */
@@ -97,6 +104,7 @@ export function optionLabel(key, value) {
 export const QUALITY_PROFILES = Object.freeze({
   low: Object.freeze({
     id: 'low',
+    sfxVoices: 6,           // Revizyon 78: eşzamanlı efekt sesi sınırı (AudioManager.setVoiceCap); T0 / T1 sesleri +2 aşabilir, 'click' muaf
     mapMaxDetail: 1,        // MapRenderer.setDetail üst sınırı (0 yalnızca bölgeler, 1 ve 2 + kıyı köpüğü)
     mapBudgetMs: 3,         // harita parçalarını (chunk) kare başına boyama zaman bütçesi (ms)
     titleMap: false,        // giriş ekranında canlı dünya haritası (düşük profilde kamuflaj zemin; bellek / işlemci tasarrufu)
@@ -113,9 +121,11 @@ export const QUALITY_PROFILES = Object.freeze({
     softShadows: false,     // panel / plaka gölgeleri
     buildingFxCap: 0,       // bina canlılık katmanı (BuildingFx): aynı anda animasyonlu bina sayısı; 0 = KAPALI
     buildingFxMs: 1000,     // ... yenileme aralığı (ms)
+    frontlineCap: 0,        // Revizyon 54: canlı cephe (Frontline.js) aynı anda görünen birlik sayısı; 0 = KAPALI
   }),
   medium: Object.freeze({
     id: 'medium',
+    sfxVoices: 10,           // Revizyon 78: eşzamanlı efekt sesi sınırı (AudioManager.setVoiceCap); T0 / T1 sesleri +2 aşabilir, 'click' muaf
     mapMaxDetail: 2,
     mapBudgetMs: 5,
     titleMap: true,
@@ -132,9 +142,11 @@ export const QUALITY_PROFILES = Object.freeze({
     softShadows: true,
     buildingFxCap: 10,
     buildingFxMs: 220,
+    frontlineCap: 16,
   }),
   high: Object.freeze({
     id: 'high',
+    sfxVoices: 16,           // Revizyon 78: eşzamanlı efekt sesi sınırı (AudioManager.setVoiceCap); T0 / T1 sesleri +2 aşabilir, 'click' muaf
     mapMaxDetail: 2,
     mapBudgetMs: 8,
     titleMap: true,
@@ -151,18 +163,25 @@ export const QUALITY_PROFILES = Object.freeze({
     softShadows: true,
     buildingFxCap: 24,
     buildingFxMs: 140,
+    frontlineCap: 40,
   }),
 });
 
 /**
  * "Otomatik" kalite: cihaz sınıfını tahmin eder. Tarayıcı bilgisi yoksa ORTA.
- * @param {{memoryGb?:number, cores?:number, dpr?:number, width?:number, height?:number}} env
+ * Revizyon 81: iOS'ta (Safari navigator.deviceMemory vermez) bellek bilgisi yokken çekirdek sayısına bakılır:
+ * >= 6 Yüksek, >= 4 Orta, < 4 Düşük; çekirdek bilgisi de yoksa Orta. Android / diğer cihazların mantığı DEĞİŞMEDİ.
+ * @param {{memoryGb?:number, cores?:number, dpr?:number, width?:number, height?:number, ios?:boolean}} env
  */
 export function detectQuality(env = {}) {
   const mem = Number.isFinite(env.memoryGb) ? env.memoryGb : null;
   const cores = Number.isFinite(env.cores) ? env.cores : null;
   const px = (Number.isFinite(env.width) && Number.isFinite(env.height) ? env.width * env.height : 0) * Math.pow(env.dpr || 1, 2);
   if (mem === null && cores === null) return 'medium';
+  if (env.ios === true && mem === null) {
+    if (cores >= 6 && px < 9_000_000) return 'high';
+    return cores >= 4 ? 'medium' : 'low';
+  }
   if ((mem !== null && mem <= 2) || (cores !== null && cores <= 4)) return 'low';
   if ((mem !== null && mem >= 6) && (cores === null || cores >= 8) && px < 9_000_000) return 'high';
   return 'medium';
@@ -186,6 +205,8 @@ export const HUD_SCALE = Object.freeze({ small: 0.88, normal: 1, large: 1.15 });
 export const SAVER = Object.freeze({ fxScale: 0.2, trackPoints: 8, previewFx: 0.3 });
 /** Yüksek performansta bina canlılığı tavanı (yalnızca Yüksek kalitede). */
 export const PERF_BUILDING_FX = Object.freeze({ cap: 32, ms: 110 });
+/** Yüksek performansta (Yüksek kalitede) canlı cephe birlik tavanı (Revizyon 54). */
+export const PERF_FRONTLINE_CAP = 48;
 
 /**
  * GÜÇ MODU KİLİTLERİ (Revizyon 52): mod açıkken Ayarlar'da kalite / FPS satırları bu değere kilitli GÖSTERİLİR (null = serbest).
@@ -234,7 +255,7 @@ export function resolveEffective(settings, env = {}, gov = {}) {
   const perfFx = perf && level === 'high';
   const profile = {
     ...base,
-    shakeScale: calm ? 0 : base.shakeScale,
+    shakeScale: calm ? 0 : base.shakeScale * (SHAKE_LEVEL[s.shake] ?? 1),
     uiAnim: s.reduceMotion ? 0.25 : base.uiAnim,
     flameMs: calm ? 0 : base.flameMs,
     flameAnimated: !calm,
@@ -246,6 +267,7 @@ export function resolveEffective(settings, env = {}, gov = {}) {
     previewFx: saver ? Math.min(base.previewFx, SAVER.previewFx) : base.previewFx,
     buildingFxCap: calm ? 0 : perfFx ? PERF_BUILDING_FX.cap : base.buildingFxCap,
     buildingFxMs: calm ? 1000 : perfFx ? PERF_BUILDING_FX.ms : base.buildingFxMs,
+    frontlineCap: calm ? 0 : perfFx ? PERF_FRONTLINE_CAP : base.frontlineCap, // Revizyon 54: pil tasarrufu / hareketi azalt = KAPALI
   };
   return {
     level,

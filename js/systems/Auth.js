@@ -15,6 +15,7 @@
 // üretimde hesap bağlamayı KAPALI tutar (auth_disabled); ALLOW_UNVERIFIED_AUTH_BONUS=1 ile bilerek açılır.
 // =====================================================================
 import { STORE_CONFIG, NET_EVENTS } from '../config.js';
+import { COMMON } from '../i18n/tr.js';
 import { Emitter } from './Emitter.js';
 import { DEV_TOOLS } from '../utils/DevTools.js';
 import { createTestAuthProvider } from '../utils/TestProviders.js';
@@ -48,22 +49,24 @@ export const AUTH_REASON_TEXT = Object.freeze({
   cancelled: 'Giriş iptal edildi.',
   not_configured: 'Giriş bu sürümde etkin değil.',
   busy: 'İşlem sürüyor.',
-  error: 'İşlem başarısız oldu. Tekrar deneyin.',
+  error: 'İşlem başarısız oldu. Tekrar denenebilir.',
   auth_disabled: 'Hesap bağlama şu an kullanılamıyor.',
   in_match: 'Maçtayken hesap bağlanamaz.',
   account_busy: 'Bu hesap şu an başka bir cihazda maçta.',
-  already_linked: 'Bu hesap zaten bağlı. Başka hesaba geçmek için önce çıkış yap.',
-  ip_limited: 'Bu ağdan bugün çok fazla yeni hesap açıldı. Daha sonra tekrar deneyin.',
-  rate_limited: 'Çok hızlı denediniz, biraz bekleyin.',
-  offline: 'Sunucuya bağlı değilsiniz.',
-  timeout: 'Sunucu yanıt vermedi.',
+  already_linked: 'Bu hesap zaten bağlı. Başka hesaba geçmek için önce çıkış yapılmalı.',
+  ip_limited: 'Bu ağdan bugün çok fazla yeni hesap açıldı. Daha sonra tekrar denenebilir.',
+  rate_limited: COMMON.rate_limited,
+  feature_disabled: COMMON.feature_disabled,
+  maintenance: COMMON.maintenance,
+  offline: COMMON.offline,
+  timeout: COMMON.timeout,
   bad_credentials: 'Kimlik doğrulanamadı.',
   no_account: 'Hesap bulunamadı.',
-  persist_failed: 'Sunucu veriyi kaydedemedi. Tekrar deneyin.',
+  persist_failed: 'Sunucu veriyi kaydedemedi. Tekrar denenebilir.',
   invalid_payload: 'Geçersiz istek.',
-  bad_code: 'Kurtarma Kodu geçersiz. Kodu kontrol edip tekrar deneyin.',
+  bad_code: 'Kurtarma Kodu geçersiz. Kod kontrol edilip tekrar denenmeli.',
   bad_format: 'Kod 10 karakterdir (harf ve rakam). Örnek: ABCDE-FGHJK',
-  has_progress: 'Bu cihazdaki hesabın ilerlemesi var. Önce Ayarlar > Hesap > Çıkış Yap.',
+  has_progress: 'Bu cihazdaki hesapta ilerleme var. Önce Ayarlar > Hesap > Çıkış Yap.',
 });
 
 /** Kurtarma Kodu: 10 hane, karışmayan 32 karakter (0/O ve 1/I yok). Sunucudaki RECOVERY_ALPHABET ile aynı olmalı. */
@@ -77,6 +80,12 @@ export function normalizeRecoveryInput(input) {
   if (c.length !== RECOVERY_LENGTH) return null;
   for (const ch of c) if (!RECOVERY_ALPHABET.includes(ch)) return null;
   return `${c.slice(0, 5)}-${c.slice(5)}`;
+}
+
+/** Kurtarma Kodunu iki bloğa böler: 'ABCDE-FGHJK' -> ['ABCDE', 'FGHJK'] (eksikse kalan boş bloklar ''). */
+export function recoveryBlocks(code) {
+  const c = typeof code === 'string' ? code.replace(/[\s\-_.]/g, '').toUpperCase().slice(0, RECOVERY_LENGTH) : '';
+  return [c.slice(0, 5), c.slice(5, 10)];
 }
 
 export function authReasonText(reason) {
@@ -123,14 +132,41 @@ export class AuthService extends Emitter {
    * @returns {Promise<{ok:boolean, mode?:string, bonus?:number, moved?:object, reason?:string}>}
    */
   async signIn(kind = defaultProvider()) {
+    const begin = await this.beginLink(kind);
+    if (!begin.ok) return begin;
+    return this.completeLink(begin.identity);
+  }
+
+  /**
+   * Revizyon 56: İKİ ADIMLI BAĞLAMA, 1. adım. Sağlayıcı penceresi açılır ve oyuncu hesabını seçer; sunucuya HENÜZ bir şey yazılmaz.
+   * Arayüz `identity.address` (Google / Apple adresi ya da görünen ad) ile "Bu hesaba bağlanacak: ..." onayını gösterir.
+   * @returns {Promise<{ok:boolean, identity?:{kind:string, id:string, address:string, label:string}, reason?:string}>}
+   */
+  async beginLink(kind = defaultProvider()) {
     if (!this.enabled) return { ok: false, reason: 'not_configured' };
     if (this._busy) return { ok: false, reason: 'busy' };
     this._busy = true;
     try {
       const id = await this.provider.signIn(kind);
       if (!id || !id.ok) return { ok: false, reason: (id && id.reason) || 'error' };
+      const label = id.displayName || PROVIDER_LABEL[kind] || '';
+      return { ok: true, identity: { kind, id: id.id, address: id.email || id.displayName || label, label } };
+    } catch (err) {
+      console.error('[Auth] Giriş hatası:', err);
+      return { ok: false, reason: 'error' };
+    } finally {
+      this._busy = false;
+    }
+  }
 
-      const res = await this.network.request(NET_EVENTS.ACCOUNT_LINK, { provider: kind, subject: id.id, label: id.displayName });
+  /** 2. adım: oyuncu onayladı; hesap sunucuda bağlanır (signIn'in eski ikinci yarısı, davranış AYNI). */
+  async completeLink(identity) {
+    if (!identity || !identity.id) return { ok: false, reason: 'error' };
+    if (this._busy) return { ok: false, reason: 'busy' };
+    this._busy = true;
+    try {
+      const kind = identity.kind;
+      const res = await this.network.request(NET_EVENTS.ACCOUNT_LINK, { provider: kind, subject: identity.id, label: identity.label });
       if (!res || !res.ok) return { ok: false, reason: (res && res.reason) || 'error' };
 
       // Başka hesaba geçildi / yeni hesap açıldı: yeni cihaz anahtarını kaydet (eski hesap kimliği artık geçersiz)

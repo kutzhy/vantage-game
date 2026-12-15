@@ -10,7 +10,7 @@
 // =====================================================================
 import {
   RANKED, RANKED_MAX_LEAGUE, RANKED_LEAGUE_START, RANKED_TIER_START,
-  getRankedInfo, rankedLeagueRates, LOBBY,
+  getRankedInfo, rankedLeagueRates, LOBBY, RANKED_TIER_START as TIER_START,
 } from '../config.js';
 import { COSMETIC_CATALOG, COSMETIC_TYPES } from './cosmetics.js';
 import { ACHIEVEMENTS } from './quests.js';
@@ -126,4 +126,20 @@ export function rankedSummary(p) {
     nextLeagueName: nextLeague ? nextLeague.name : null,
     tierCount: RANKED_TIER_START.length - 1,
   };
+}
+
+/**
+ * Düşme uyarısı (Revizyon 67): mevcut kademenin ALT sınırına, tek bir kötü maçta (en ağır LP kaybı) inebilecek kadar yakınsa risk var.
+ * Net ve öngörülebilir: risk = (mevcut LP - kademe başı LP) < en ağır tek maç kaybı. Er III'te düşecek yer yoktur.
+ * @returns {{risk:boolean, maxLoss:number, toFloor:number, leagueDrop:boolean, toLabel:string}}
+ */
+export function demotionRisk(p) {
+  const s = rankedSummary(p);
+  const info = s.info;
+  const maxLoss = Math.abs(rankedLeagueRates(info.leagueIndex).bottom);
+  if (info.index === 0 || maxLoss <= 0) return { risk: false, maxLoss, toFloor: s.lp - TIER_START[info.index], leagueDrop: false, toLabel: '' };
+  const floor = TIER_START[info.index];
+  const toFloor = s.lp - floor;
+  const below = getRankedInfo(floor - 1);
+  return { risk: toFloor < maxLoss, maxLoss, toFloor, leagueDrop: below.leagueIndex < info.leagueIndex, toLabel: below.label };
 }

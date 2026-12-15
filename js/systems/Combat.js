@@ -19,7 +19,7 @@
 //     geri çekilme (%25 kayıp, 3 sn dönüş, 8 sn hedef kilidi, 2 sn yanlış-tık koruması), kademeli sahipsiz maliyeti (8/12/20),
 //     doğuş koruması (45 sn), bomba uçuş hızları + FÜZE GELİYOR uyarısı, ateşkes sınırları, inşa sistemi (Construction.js)
 // =====================================================================
-import { GAME_RULES, DIPLOMACY, BOMBS, conquestRatioMultiplier } from '../config.js';
+import { GAME_RULES, DIPLOMACY, BOMBS, conquestRatioMultiplier, neutralConquestGold, neutralGoldMultiplier } from '../config.js';
 import {
   GameMap,
   OWNER,
@@ -220,15 +220,17 @@ export function neutralPackagePlan(limitTiles, startTiles, budget = Infinity) {
   const limit = Math.max(0, Math.floor(limitTiles || 0));
   let got = 0;
   let spend = 0;
+  let gold = 0; // Revizyon 53: bu paketten gelecek fetih altını (kademeli erken genişleme ödülü)
   while (got < limit) {
     const c = neutralTileCostFor(tiles);
     if (left < c) break;
     left -= c;
     spend += c;
+    gold += neutralConquestGold(tiles);
     tiles++;
     got++;
   }
-  return { tiles: got, spend };
+  return { tiles: got, spend, gold };
 }
 
 /** İstemci önizlemesi ("~N karo") ve testler: paket (percent kimliği) + eldeki askerle kaç karo alınır. */
@@ -497,6 +499,9 @@ export class Combat {
     this.bombLockUntil = new Float64Array(OWNER_ARRAY_SIZE);  // ortak bomba kilidinin bitiş zamanı (ms)
 
     this.spawnProtectionMs = Math.max(0, Number(options.spawnProtectionMs) || 0); // 0 = doğuş koruması kapalı
+    // Revizyon 53: YALNIZCA eğitim odası hızlandırılır (saldırı / fetih / çıkarma / bomba). Normal ve dereceli maçta 1 (değişmez).
+    const ss = Number(options.speedScale);
+    this.speedScale = Number.isFinite(ss) && ss >= 1 ? Math.min(ss, 6) : 1;
     this.protectionEnded = new Uint8Array(OWNER_ARRAY_SIZE); // oyuncu korumayı erken bitirdi (saldırdı / bomba attı)
     this.returns = [];            // geri çekilen askerin dönüş kuyruğu: { owner, amount, at }
     this.retreatLock = new Map(); // "attacker:target" -> aynı hedefe yeniden saldırabileceği zaman (ms)
@@ -1009,7 +1014,7 @@ export class Combat {
     this.lastLaunch[attackerId] = this.time || 1;
 
     const dist = route.length; // deniz rotası uzunluğu (Revizyon 36: gemi karadan geçmez; kuş uçuşu değil)
-    const durationMs = Math.max(cfg.naval.minTravelMs, Math.round((dist / cfg.naval.tilesPerSecond) * 1000));
+    const durationMs = Math.round(Math.max(cfg.naval.minTravelMs, Math.round((dist / cfg.naval.tilesPerSecond) * 1000)) / this.speedScale);
 
     const inv = {
       id: this.nextId++,
@@ -1159,7 +1164,7 @@ export class Combat {
       attack.poolPeak = Math.max(attack.poolPeak || 0, attack.pool); // destek askeri gelirse hız yeniden hesaplanır
       speed = cfg.neutralTilesPerSecond + (cfg.neutralMaxTilesPerSecond - cfg.neutralTilesPerSecond) * sat(attack.poolPeak, cfg.neutralSpeedScaleTroops);
     }
-    return speed;
+    return speed * this.speedScale;
   }
 
   /** Oyuncu başına TÜM rakip saldırılarının toplam hızı 18 karo/sn'yi aşarsa hepsi orantılı yavaşlar. */
@@ -1168,7 +1173,7 @@ export class Combat {
     for (const a of this.attacks.values()) {
       if (a.target !== OWNER.NONE) sums[a.attacker] += this._rawSpeed(a);
     }
-    const cap = COMBAT_CONFIG.ownerMaxTilesPerSecond;
+    const cap = COMBAT_CONFIG.ownerMaxTilesPerSecond * this.speedScale;
     for (let o = 0; o < OWNER_ARRAY_SIZE; o++) this._ownerScale[o] = sums[o] > cap ? cap / sums[o] : 1;
   }
 
@@ -1270,7 +1275,7 @@ export class Combat {
     const { attacker, target } = attack;
 
     // Fetih altını çarpanı: hedefin karosu saldıranın >= 2 katıysa x1,5; yarısından azsa x0,5 (fetihten ÖNCEki sayılarla)
-    const goldMult = target === OWNER.NONE ? 1 : conquestRatioMultiplier(map.tileCount[attacker], map.tileCount[target]);
+    const goldMult = target === OWNER.NONE ? neutralGoldMultiplier(map.tileCount[attacker]) : conquestRatioMultiplier(map.tileCount[attacker], map.tileCount[target]);
     // Revizyon 44: karoda BİTMİŞ bina varsa yıkılmaz, tüm kaplama alanıyla fetheden oyuncuya GEÇER (liman, şehir, fabrika...)
     const cap = map.captureTile(tile, attacker);
     attack.captured = (attack.captured || 0) + 1;
@@ -1440,7 +1445,7 @@ export class Combat {
     // Füze silonun MERKEZİNDEN çıkar
     silo = map.idx(Math.floor(map.buildingCenterX(silo)), Math.floor(map.buildingCenterY(silo)));
     // Uçuş süresi bomba türüne göre: mesafe / hız, en az minFlightMs, en çok maxFlightMs (12 sn)
-    const durationMs = Math.min(cfg.maxFlightMs, Math.max(bomb.minFlightMs, Math.round((best / bomb.tilesPerSecond) * 1000)));
+    const durationMs = Math.round(Math.min(cfg.maxFlightMs, Math.max(bomb.minFlightMs, Math.round((best / bomb.tilesPerSecond) * 1000))) / this.speedScale);
     if (this._isPlayerTarget(targetOwner) || targetOwner === OWNER.NONE) this._endProtection(attackerId, 'bomb');
 
     const b = {
@@ -1454,7 +1459,7 @@ export class Combat {
     };
     this.bombs.set(b.id, b);
     this.lastBomb[attackerId] = this.time || 1;
-    this.bombLockUntil[attackerId] = this.time + bomb.cooldownMs;
+    this.bombLockUntil[attackerId] = this.time + bomb.cooldownMs / this.speedScale;
 
     this.events.push({
       type: 'bomb:launch',

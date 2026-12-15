@@ -18,7 +18,7 @@ export const BUILDING_ART_TILE = 8;
 export const TEX_PREFIX_ART = 'bart_';
 
 /** Hangi binanın dokusu sahip rengine bağlı (flama / bayrak). Diğerleri sahipten bağımsız tek doku. */
-export const ART_USES_ACCENT = Object.freeze({ CITY: true, DEFENSE_POST: true, FACTORY: false, PORT: false, SAM: false, MISSILE_SILO: false });
+export const ART_USES_ACCENT = Object.freeze({ CITY: true, DEFENSE_POST: true, FACTORY: true, PORT: true, SAM: false, MISSILE_SILO: false });
 
 /** Mat askeri palet. Her malzeme: üst (en açık), ön, yan (en koyu). */
 export const ART = Object.freeze({
@@ -701,9 +701,17 @@ function drawSilo(P) {
   P.lamp(90, 80, ART.warn, 1.7);
 }
 
+/** Revizyon 75: fabrika / liman SAHİP AKSANI: zemin tabanının alt kenarında ince şerit + sağ alt köşede küçük flama (mat; parlama yok). */
+function ownerBand(P, accent) {
+  P.rect(3, 94, 94, 3, accent, 0.9);
+  P.rect(3, 94, 94, 0.8, 0x000000, 0.25);
+  P.rect(88, 80, 1.2, 14, ART.steelDk.front, 1);
+  P.poly([89.2, 80, 97, 82.4, 89.2, 85], accent, 1);
+}
+
 const DRAWERS = Object.freeze({
-  FACTORY: drawFactory,
-  PORT: drawPort,
+  FACTORY: (P, accent) => { drawFactory(P); ownerBand(P, accent); },
+  PORT: (P, accent) => { drawPort(P); ownerBand(P, accent); },
   CITY: drawCity,
   DEFENSE_POST: drawPost,
   SAM: drawSam,

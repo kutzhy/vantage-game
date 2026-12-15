@@ -8,7 +8,7 @@
 //     İlk satın alıma %50 bonus Jeton (bir kez, en fazla 750 Jeton). $4.99 paketi "ELİT + 100 JETON", $9.99 paketi "KOMUTA + 100 JETON"
 //   - Gelir ürünleri (Revizyon 35 / D3; js/data/offers.js): Başlangıç Paketi $2.99, Haftalık Teklif $4.99, Maaş Kartı $4.99
 //     (içerik ve fiyat SUNUCUDA; istemci yalnızca ürün kimliğini yollar)
-//   - "Destekçi Paketi" $5.99 (tüketilemeyen ürün): banner yok + günlük reklamsız ödül
+//   - "Destekçi Paketi" $2.99 (tüketilemeyen ürün): günlük otomatik ödül + XP x2
 //     + Destekçi amblem/çerçeve/unvan
 //
 // Gerçek mağaza (Google Play / App Store) Faz 5'te Capacitor eklentisiyle
@@ -18,6 +18,7 @@
 // ÖNEMLİ: Canlıda makbuz doğrulaması ve Jeton yüklemesi SUNUCUDA yapılmalıdır.
 // =====================================================================
 import { IAP, STORE_CONFIG, calcIapTokens, iapValuePercent } from '../config.js';
+import { COMMON } from '../i18n/tr.js';
 import { SEASON_PREMIUM } from '../data/season.js';
 import { isOfferProduct, offerProduct } from '../data/offers.js';
 import { Emitter } from './Emitter.js';
@@ -39,18 +40,20 @@ function resolveMode() {
 
 export const IAP_REASON_TEXT = Object.freeze({
   cancelled: 'Satın alma iptal edildi.',
-  already_owned: 'Bu ürüne zaten sahipsiniz.',
-  already_bought: 'Bu haftaki teklifi zaten aldın.',
-  already_active: 'Maaş Kartın hâlâ aktif. Son 3 günde yenileyebilirsin.',
+  already_owned: 'Bu ürün zaten envanterde.',
+  already_bought: 'Bu haftaki teklif zaten alındı.',
+  already_active: 'Maaş Kartı hâlâ aktif. Son 3 günde yenilenebilir.',
   offer_unavailable: 'Bu teklif şu an geçerli değil.',
   unknown_product: 'Bilinmeyen ürün.',
   not_configured: 'Satın alma bu sürümde etkin değil.',
   duplicate: 'Bu işlem zaten işlendi.',
   busy: 'Başka bir işlem sürüyor.',
-  offline: 'Sunucuya bağlı değilsiniz.',
-  timeout: 'Sunucu yanıt vermedi. Tekrar deneyin.',
+  offline: COMMON.offline,
+  timeout: COMMON.timeout,
   purchases_disabled: 'Satın alma bu sunucuda kapalı.',
-  error: 'Satın alma başarısız oldu. Tekrar deneyin.',
+  feature_disabled: COMMON.feature_disabled,
+  maintenance: COMMON.maintenance,
+  error: 'Satın alma başarısız oldu. Tekrar denenebilir.',
 });
 
 /**

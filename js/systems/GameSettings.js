@@ -23,6 +23,18 @@ import {
 import { applyRuntime } from '../ui/UiRuntime.js';
 
 const STORAGE_KEY = 'vantage_settings_v1';
+const LEGACY_HAPTICS_KEY = 'vantage_haptics_v1'; // Revizyon 80: tek seferlik aktarım sonrası silinir
+
+/** iOS mu? Capacitor platformu ya da UA (iPhone / iPod / iPad; iPadOS masaüstü UA'sı için dokunmatik Mac). */
+export function detectIos(nav = {}, win = {}) {
+  try {
+    const C = win.Capacitor;
+    if (C && typeof C.getPlatform === 'function') return C.getPlatform() === 'ios';
+    const ua = String(nav.userAgent || '');
+    if (/iPhone|iPad|iPod/.test(ua)) return true;
+    return /Macintosh/.test(ua) && Number(nav.maxTouchPoints) > 1;
+  } catch (_) { return false; }
+}
 
 function readEnv() {
   const nav = typeof navigator !== 'undefined' ? navigator : {};
@@ -33,6 +45,7 @@ function readEnv() {
     dpr: win.devicePixelRatio || 1,
     width: win.innerWidth,
     height: win.innerHeight,
+    ios: detectIos(nav, win),
   };
 }
 
@@ -54,6 +67,7 @@ export class GameSettings extends Emitter {
     this._wake = null;
     this._playing = false;
     this._load();
+    this._migrateLegacyHaptics();
     this._recompute(false);
     this._pushHaptics();
   }
@@ -66,6 +80,8 @@ export class GameSettings extends Emitter {
 
   _pushAudio() {
     if (this.audio && typeof this.audio.setSaver === 'function') this.audio.setSaver(this.values.powerMode === 'saver');
+    // Revizyon 78: ses sayısı sınırı etkin kalite profilinden (güç modu kilidi + ısı koruyucu dahil)
+    if (this.audio && typeof this.audio.setVoiceCap === 'function' && this._eff && this._eff.profile) this.audio.setVoiceCap(this._eff.profile.sfxVoices);
   }
 
   /** Güç modu kilitleri: {quality: 'low'|'high'|null, fpsLimit: number|null}. */
@@ -80,6 +96,24 @@ export class GameSettings extends Emitter {
       const raw = this.storage ? this.storage.getItem(STORAGE_KEY) : null;
       if (raw) this.values = normalizeSettings(JSON.parse(raw));
     } catch (_) { this.values = { ...SETTINGS_DEFAULTS }; }
+  }
+
+  /**
+   * Revizyon 80: titreşimin eski bağımsız anahtarı ('vantage_haptics_v1') bir kez ayara aktarılır ve silinir.
+   * Eski kayıtta titreşim KAPALI ise ayar 'off' olur (kapalı titreşim kullanıcının haberi olmadan açılmaz); açıksa ayar aynen kalır.
+   */
+  _migrateLegacyHaptics() {
+    const st = this.storage;
+    if (!st || typeof st.getItem !== 'function') return;
+    try {
+      const raw = st.getItem(LEGACY_HAPTICS_KEY);
+      if (raw === null || raw === undefined) return;
+      let wasOff = false;
+      try { const o = JSON.parse(raw); wasOff = !!o && o.enabled === false; } catch (_) { /* bozuk kayıt: kapalı sayılmaz */ }
+      if (wasOff && this.values.haptics !== 'off') { this.values.haptics = 'off'; this._save(); }
+      if (typeof st.removeItem === 'function') st.removeItem(LEGACY_HAPTICS_KEY);
+      else if (typeof st.setItem === 'function') st.setItem(LEGACY_HAPTICS_KEY, ''); // silinemiyorsa boşalt: yeniden aktarım olmaz
+    } catch (_) { /* depolama kapalı: yoksay */ }
   }
 
   _save() {

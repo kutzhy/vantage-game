@@ -10,6 +10,7 @@
 import { COLORS, text, title as titleText, rect, button } from './Widgets.js';
 import { THEME, THEME_CSS } from './Theme.js';
 import { plate, PAL } from './Plates.js';
+import { makeIcon } from './Icons.js';
 
 const PAD = 16;
 const HEAD_H = 46;
@@ -129,18 +130,45 @@ export class ModalHost {
     return this.state;
   }
 
+  /**
+   * Revizyon 58: onay penceresinde AYRI bedel satırı: solda "BEDEL", sağda Jeton rozeti + miktar (ya da ÜCRETSİZ).
+   * Düğmelerin hemen üstüne yerleşir; confirm() sonrası çağrılır.
+   */
+  costRow(cost, label = 'BEDEL') {
+    const st = this.state;
+    if (!st) return null;
+    const sc = this.scene;
+    const d = this.depth;
+    const y = st.py + st.ph - FOOT_H - 26;
+    const rx = st.px + st.pw - PAD;
+    const objs = [];
+    const keep = (o) => { st.objs.push(o); objs.push(o); return o; };
+    keep(rect(sc, st.px + PAD, y - 4, st.pw - PAD * 2, 28, THEME.panel, 1, d + 2, THEME.steel));
+    keep(text(sc, st.px + PAD + 8, y + 2, label, 12, THEME_CSS.textDim, true, d + 3));
+    if (cost > 0) {
+      const t = keep(text(sc, rx - 8, y + 1, `${cost} JETON`, 14, THEME_CSS.iceSoft, true, d + 3)).setOrigin(1, 0);
+      const w = Number.isFinite(t.width) ? t.width : 60;
+      keep(makeIcon(sc, 'token', rx - 8 - w - 14, y + 10, 16, THEME.ice).setDepth(d + 3));
+    } else {
+      keep(text(sc, rx - 8, y + 1, 'ÜCRETSİZ', 14, THEME_CSS.greenSoft, true, d + 3)).setOrigin(1, 0);
+    }
+    st.costObjs = objs;
+    return objs;
+  }
+
   /** Tek düğmeli bilgi penceresi. */
   info(o) {
     const { pw, ph } = this._fitHeight(o.body, 460);
     const { add, px, py } = this._frame(pw, ph, o.title, PAL.info);
-    this._body(add, o.body, px, py, pw, ph - HEAD_H - FOOT_H);
-    const close = add(button(this.scene, o.okLabel || 'TAMAM', pw - PAD * 2, BTN_H, () => {
+    const bodyInfo = this._body(add, o.body, px, py, pw, ph - HEAD_H - FOOT_H);
+    const close = add(button(this.scene, o.okLabel || 'KAPAT', pw - PAD * 2, BTN_H, () => {
       this.close();
       if (o.onClose) o.onClose();
     }, { depth: this.depth + 3, size: 14, audio: this.audio }));
     close.setPos(px + PAD, py + ph - FOOT_H + 6);
     this.state.buttons = [close];
     this.state.kind = 'info';
+    this.state.bodyText = bodyInfo.body;
     return this.state;
   }
 

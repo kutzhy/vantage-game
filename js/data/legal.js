@@ -32,6 +32,10 @@ export const LEGAL_DOCS = Object.freeze({
     id: 'terms',
     title: 'KULLANIM ŞARTLARI',
     pages: Object.freeze([
+      'TEST SÜRÜMÜ UYARISI\n\n' +
+      'Oyun şu anda test aşamasındadır. Sunucu verileri bakım, yeniden başlatma ya da altyapı değişikliğinde silinebilir; hesabın, Jetonların ve ilerlemen kaybolabilir. ' +
+      'Kurtarma Kodu da aynı sunucuda tutulduğu için hesap silinirse kod da işe yaramaz. Test döneminde kaybolan öğeler için telafi garanti edilmez. ' +
+      'Resmi yayın öncesinde kalıcı altyapıya geçilmesi hedeflenir.',
       'VANTAGE: World PvP\'yi kullanarak aşağıdaki şartları kabul etmiş olursun.\n\n' +
       'Hesap: Misafir olarak oynayabilirsin; ancak hesabını bağlamazsan cihaz değiştirdiğinde ya da uygulamayı sildiğinde ilerlemen kaybolur. ' +
       'Hesabını başkasına devredemez, satamazsın.',

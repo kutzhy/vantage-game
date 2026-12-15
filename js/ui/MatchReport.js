@@ -11,6 +11,7 @@
 // =====================================================================
 import { REPORT_RULES, MVP_CATEGORIES, fmtInt, reportYouLine, mvpHasWinner } from '../data/social.js';
 import { THEME, THEME_CSS } from './Theme.js';
+import { fmtClock } from '../utils/format.js';
 import { PAL, PAL_CSS } from './Plates.js';
 
 const DEPTH = 75;
@@ -29,8 +30,7 @@ const ROW_FILL_ALT = THEME.panel;
 
 /** "12:34" */
 function fmtDuration(ms) {
-  const s = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return fmtClock(ms);
 }
 
 /** Sığmayan adı keser (en çok n karakter). */
@@ -151,7 +151,7 @@ export class MatchReportPanel {
       m.isMe = has && e.o === myOwner;
       m.name.setText(has ? clip(e.name, 14) : '-');
       m.name.setColor(has ? (m.isMe ? PAL_CSS.gold : THEME_CSS.goldSoft) : THEME_CSS.textMute);
-      m.val.setText(has ? `${fmtInt(e.value)} ${m.cat.unit}${e.ai ? '  (AI)' : ''}` : 'Kimse yok');
+      m.val.setText(has ? `${fmtInt(e.value)} ${m.cat.unit}${e.ai ? '  (BOT)' : ''}` : 'Kimse yok');
       m.bg.setStrokeStyle(2, m.isMe ? THEME.gold : THEME.line, 1);
       m.bg.setFillStyle(m.isMe ? SELF_FILL : THEME.card, 1);
     });
@@ -163,7 +163,7 @@ export class MatchReportPanel {
       const mine = row.o === myOwner;
       const vals = [
         `${row.rank}`,
-        `${clip(row.name, 16)}${row.ai ? '  (AI)' : ''}`,
+        `${clip(row.name, 16)}${row.ai ? '  (BOT)' : ''}`,
         fmtInt(row.tiles), fmtInt(row.bombs), fmtInt(row.kills), fmtInt(row.points),
       ];
       const color = mine ? PAL_CSS.gold : row.ai ? THEME_CSS.textDim : THEME_CSS.text;

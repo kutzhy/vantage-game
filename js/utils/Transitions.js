@@ -1,6 +1,6 @@
 // =====================================================================
 // VANTAGE: World PvP - js/utils/Transitions.js
-// Sahneler arası yumuşak solma (fade) geçişleri.
+// Sahneler arası kısa yatay perde geçişleri (Revizyon 58: 250 ms, Hareketi azalt: anlık).
 //
 //   fadeIn(scene)             : sahne create() başında çağrılır (dıştan içe açılır)
 //   fadeTo(scene, key, data)  : mevcut sahneyi söndürüp hedef sahneyi başlatır
@@ -15,50 +15,51 @@
 import { runtime } from '../ui/UiRuntime.js';
 
 export const FADE_MS = 220;
-const FADE_RGB = Object.freeze([11, 29, 51]); // arka plan rengiyle aynı (0x0b1d33)
-
-function cameras(scene) {
-  const list = [];
-  if (scene.cameras && scene.cameras.main) list.push(scene.cameras.main);
-  if (scene.uiCam) list.push(scene.uiCam);
-  return list;
-}
 
 /** Sahne açılırken siyaha/lacivert perdeyi kaldır. */
 /** Geçiş süresi: kalite / Hareketi azalt ayarına göre kısalır (en az 60 ms). */
 const dur = (ms) => Math.max(60, Math.round(ms * runtime.profile.uiAnim));
 
-export function fadeIn(scene, ms = FADE_MS) {
+/** Ekranlar arası kısa yatay perde (Revizyon 58): giriş ekranıyla aynı çelik kapak dili, 250 ms; Hareketi azalt: anlık. */
+export const CURTAIN_MS = 250;
+
+export function fadeIn(scene, ms = CURTAIN_MS) {
   scene._leaving = false;
-  ms = dur(ms);
+  if (runtime.reduceMotion) return;
   try {
-    for (const cam of cameras(scene)) cam.fadeIn(ms, FADE_RGB[0], FADE_RGB[1], FADE_RGB[2]);
-  } catch (_) { /* kamera yoksa geç */ }
+    if (!scene.add || !scene.tweens || typeof scene.tweens.add !== 'function') return;
+    const { top, bottom, H, half } = makeShutters(scene, true);
+    const finish = () => {
+      for (const r of scene._shutters || []) if (r && r.destroy) r.destroy();
+      scene._shutters = null;
+    };
+    scene.tweens.add({ targets: top, y: -half, duration: ms, ease: 'Cubic.easeOut' });
+    scene.tweens.add({ targets: bottom, y: H, duration: ms, ease: 'Cubic.easeOut', onComplete: finish });
+  } catch (_) { /* perde yoksa sahne zaten açık */ }
 }
 
 /**
- * Sahneyi söndür, ardından `key` sahnesini başlat.
+ * Sahneyi perdeyle kapat, ardından `key` sahnesini başlat (250 ms; Hareketi azalt açıksa anlık).
  * @returns {boolean} geçiş başlatıldıysa true (zaten geçiş varsa false)
  */
-export function fadeTo(scene, key, data, ms = FADE_MS) {
+export function fadeTo(scene, key, data, ms = CURTAIN_MS) {
   if (scene._leaving) return false;
-  ms = dur(ms);
   scene._leaving = true;
   if (scene.input) scene.input.enabled = false;
-
   let done = false;
   const go = () => {
     if (done) return;
     done = true;
     scene.scene.start(key, data);
   };
-
+  if (runtime.reduceMotion) { go(); return true; }
   try {
-    const cams = cameras(scene);
-    cams.forEach((cam) => cam.fadeOut(ms, FADE_RGB[0], FADE_RGB[1], FADE_RGB[2]));
-    if (cams[0] && typeof cams[0].once === 'function') cams[0].once('camerafadeoutcomplete', go);
-  } catch (_) { /* aşağıdaki yedek devreye girer */ }
-
+    const { top, bottom, half } = makeShutters(scene, false);
+    if (scene.tweens && typeof scene.tweens.add === 'function') {
+      scene.tweens.add({ targets: top, y: 0, duration: ms, ease: 'Cubic.easeIn' });
+      scene.tweens.add({ targets: bottom, y: half, duration: ms, ease: 'Cubic.easeIn', onComplete: go });
+    }
+  } catch (_) { /* yedek aşağıda */ }
   if (scene.time && typeof scene.time.delayedCall === 'function') scene.time.delayedCall(ms + 150, go);
   else go();
   return true;

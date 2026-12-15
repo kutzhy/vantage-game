@@ -37,6 +37,10 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon } from '../ui/Icons.js';
 import { plate, PAL } from '../ui/Plates.js';
 import { Haptics } from '../utils/Haptics.js';
+import { breathAlpha } from '../ui/StoreUi.js';
+import { seasonEndLines } from '../ui/SocialUi.js';
+import { Stamp } from '../ui/Stamp.js';
+import { runtime } from '../ui/UiRuntime.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 
 const HEADER_H = 50;
@@ -64,7 +68,7 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
 export function formatSeasonLeft(ms) {
   const day = 86400e3;
   const d = Math.floor(ms / day);
-  if (d > 0) return `${d} gün ${Math.floor((ms % day) / 3600e3)} saat`;
+  if (d > 0) return `${d} gün ${Math.floor((ms % day) / 3600e3)} sa`;
   return formatCountdown(ms);
 }
 
@@ -128,8 +132,12 @@ export class SeasonScene extends Phaser.Scene {
     this._cols = new Map();     // kademe -> { objs, hits }
     this._fixed = [];           // sol sütun nesneleri (ekran koordinatı)
     this._fixedHits = [];
+    this._todayHit = null;
     this._busy = false;
     this._modal = null;
+    this._breathers = [];
+    this._goal = null;
+    this._snapped = true;
     this._unsubs = [];
     this._scrolled = false;
     this._lastTick = -1e9;
@@ -174,6 +182,31 @@ export class SeasonScene extends Phaser.Scene {
     if (count <= 0) return;
     const tok = Number(p.tokens) > 0 ? ` (+${Math.floor(Number(p.tokens))} Jeton)` : '';
     this.toasts.show(`Geçen sezonun ${count} ödülü otomatik toplandı${tok}.`, 'info');
+    this._seasonEndCard(p);
+  }
+
+  /** Sezon sonu özeti (Revizyon 68): mat "SEZON TAMAMLANDI" damgası + otomatik toplama satırı; oturumda bir kez. */
+  _seasonEndCard(prev) {
+    const seen = (globalThis.__vantageSeasonEndSeen = globalThis.__vantageSeasonEndSeen || new Set());
+    if (seen.has(prev.n)) return;
+    seen.add(prev.n);
+    const lines = seasonEndLines(prev);
+    const W = this.w; const H = this.h;
+    const pw = Math.min(W - 16, 380); const ph = 150;
+    const px = Math.round((W - pw) / 2); const py = Math.round((H - ph) / 2);
+    const parts = [];
+    const dim = rect(this, 0, 0, W, H, 0x000000, 0.6, 80); dim.setInteractive(); parts.push(dim);
+    parts.push(rect(this, px, py, pw, ph, COLORS.panel, 1, 81, THEME.line));
+    lines.slice(1).forEach((ln, i) => parts.push(text(this, px + pw / 2, py + 70 + i * 22, ln, 13, THEME_CSS.textSoft, true, 82).setOrigin(0.5)));
+    const close = () => { parts.forEach((o) => o && o.destroy && o.destroy()); this._seasonCard = null; };
+    const btn = button(this, 'KAPAT', pw - 28, 36, close, { depth: 83, size: 13, audio: this.audio });
+    btn.setPos(px + 14, py + ph - 46);
+    parts.push(btn.bg, btn.txt);
+    try {
+      if (!this._stamp) this._stamp = new Stamp(this, { depth: 82 });
+      this._stamp.show({ x: W / 2, y: py + 34, title: lines[0], prestige: true, width: pw - 30 });
+    } catch (e) { /* damga süs */ }
+    this._seasonCard = { close, parts };
   }
 
   // -------------------------------------------------------------------
@@ -194,7 +227,7 @@ export class SeasonScene extends Phaser.Scene {
     this.xpText = text(this, 0, 0, '', 12, THEME_CSS.textSoft, false, 22).setOrigin(1, 0);
     this.barBg = rect(this, 0, 0, 100, 10, COLORS.bar, 1, 22);
     this.barFg = rect(this, 0, 0, 2, 10, THEME.gold, 1, 23);
-    this.claimAll = button(this, 'TÜMÜNÜ TOPLA', 128, 36, () => this._claim('all'), {
+    this.claimAll = button(this, 'HEPSİNİ TOPLA', 128, 36, () => this._claim('all'), {
       depth: 22, size: 12, fill: COLORS.btnGood, audio: this.audio,
     });
     this.ticketBtn = button(this, 'PASI AÇ', 168, 36, () => this._openTicket(), {
@@ -269,8 +302,9 @@ export class SeasonScene extends Phaser.Scene {
     this.barFg.setFillStyle(prog.maxed ? THEME.green : THEME.gold, 1);
 
     const n = seasonClaimableCount(s);
-    this.claimAll.setLabel(n > 0 ? `TÜMÜNÜ TOPLA (${n})` : 'TÜMÜNÜ TOPLA');
-    this.claimAll.setEnabled(n > 0 && !this._busy);
+    // Revizyon 67: HEPSİNİ TOPLA yalnızca açılmış (ücretsiz + sahip olunan hat) ödüller; en az 2 ödül varken etkin. Kilitli ücretli hat atlanmaz, gri kalır.
+    this.claimAll.setLabel(n > 0 ? `HEPSİNİ TOPLA (${n})` : 'HEPSİNİ TOPLA');
+    this.claimAll.setEnabled(n >= 2 && !this._busy);
 
     // Bilet: satılıyorsa düğme (Elit al / Komuta'ya geç); Komuta alındıysa "aktif" etiketi; bu sezonda ücretli hat yoksa hiçbiri
     const sellable = s.premiumEnabled === true;
@@ -365,6 +399,7 @@ export class SeasonScene extends Phaser.Scene {
     for (const o of this._fixed) if (o && o.destroy) o.destroy();
     this._fixed = [];
     this._fixedHits = [];
+    this._todayHit = null;
   }
 
   /** Sol sabit sütun: ÜCRETSİZ / kademe / SEZON BİLETİ etiketleri. */
@@ -387,7 +422,9 @@ export class SeasonScene extends Phaser.Scene {
     fitText(t1, cellW - 8, 0.6);
 
     // KADEME şeridi etiketi
-    fx(text(this, cx, top + L.stripY + STRIP_H / 2, 'KADEME', 9, THEME_CSS.textDim, true, 22).setOrigin(0.5));
+    const todayTxt = fx(text(this, cx, top + L.stripY + STRIP_H / 2, 'BUGÜNE GİT', 9, THEME_CSS.goldSoft, true, 22).setOrigin(0.5));
+    fitText(todayTxt, cellW - 4, 0.6);
+    this._todayHit = { x: PAD, y: top + L.stripY, w: cellW, h: STRIP_H, kind: 'today', fn: () => this._gotoToday() };
 
     // BİLET hattı etiketi: Komuta yoksa tek "SEZON BİLETİ"; varsa ELİT / KOMUTA geçişi (seçili olan vurgulu)
     if (L.hasPass) {
@@ -464,6 +501,15 @@ export class SeasonScene extends Phaser.Scene {
     this._add(col, rect(this, bx, sy + 1, 30, STRIP_H - 7, st.reached ? COLORS.btnGood : THEME.card, 1, 6,
       st.current ? THEME.ice : st.reached ? THEME.gold : THEME.line));
     this._add(col, text(this, bx + 15, sy + 1 + (STRIP_H - 7) / 2, String(st.tier), 11, st.reached ? THEME_CSS.text : THEME_CSS.textDim, true, 7).setOrigin(0.5));
+
+    // Revizyon 67: kademe başına ATLA: yalnızca SIRADAKİ kademede (toplu atlama BİLGİ yanındaki KADEMEYİ ATLA'da)
+    const sNow = this.world.getSeason();
+    if (st.tier === this._prog.tier + 1 && sNow.started !== false && SEASON_PREMIUM.enabled && st.tier <= SEASON_RULES.tierCount) {
+      const kx = bx + 33;
+      this._add(col, rect(this, kx, sy + 1, 48, STRIP_H - 7, THEME.btn, 1, 6, THEME.line));
+      this._add(col, text(this, kx + 24, sy + 1 + (STRIP_H - 7) / 2, `ATLA ${SEASON_PREMIUM.tierSkipPrice}`, 9, THEME_CSS.goldSoft, true, 7).setOrigin(0.5));
+      col.hits.push({ x: kx - x, y: sy, w: 48, h: STRIP_H, kind: 'skip', tier: st.tier, fn: () => this._openSkip(1) });
+    }
 
     this._card(col, st.reward, x, L.freeY, st, 'free');
     if (this._lane === 'command' && this._hasCommand) {
@@ -549,7 +595,12 @@ export class SeasonScene extends Phaser.Scene {
     const locked = pass && part.locked;
     const fill = claimable ? CLAIM_FILL : cmd ? CMD_FILL : pass ? PASS_FILL : THEME.card;
     const stroke = claimable ? THEME.gold : st.current && !locked ? THEME.ice : pass && !locked ? accent : THEME.line;
-    this._add(col, rect(this, x, y, w, h, fill, claimed ? 0.6 : 1, 5, stroke));
+    this._add(col, rect(this, x, y, w, h, fill, claimed || locked ? 0.6 : 1, 5, stroke));
+    if (claimable) {
+      // Revizyon 67: açılmış ödül: altın çerçeve + çok yavaş (≤0,3 Hz) ton nefesi; Hareketi azalt'ta sabit
+      const br = this._add(col, rect(this, x - 1, y - 1, w + 2, h + 2, 0x000000, 0, 8, THEME.gold));
+      this._breathers.push(br);
+    }
     const cx = x + w / 2;
     const art = this._rewardArt(col, reward, cx, y + Math.round(h * 0.36), w, locked);
     this._add(col, rect(this, x, y, w, 3, pass ? accent : art.color, st.reached ? 1 : 0.55, 6));
@@ -670,7 +721,7 @@ export class SeasonScene extends Phaser.Scene {
     const dim = add(rect(this, 0, 0, W, H, THEME.shadow, 0.8, 80));
     dim.setInteractive();
     const px = Math.round((W - pw) / 2);
-    const py = Math.round(Math.max(6, (H - ph) / 2));
+    const py = Math.round(Math.max(6, H - ph)); // Revizyon 67: alt sayfa (ekranın altına yaslı)
     const panel = add(rect(this, px, py, pw, ph, COLORS.panel, 1, 81));
     panel.setInteractive();
     plate(this, panel, { style: 'panel', accent });
@@ -701,7 +752,7 @@ export class SeasonScene extends Phaser.Scene {
     const elitPct = Number.isFinite(s.xpBonusPct) ? s.xpBonusPct : SEASON_PREMIUM.xpBonusPct;
     const cmdPct = Number.isFinite(s.commandXpBonusPct) ? s.commandXpBonusPct : SEASON_PREMIUM.commandXpBonusPct;
     const pw = Math.min(460, this.w - 24);
-    const ph = Math.min(this.h - 12, (enough ? 292 : 312) + (seg ? 44 : 0));
+    const ph = Math.min(this.h - 12, (enough ? 292 : 312) + (seg ? 44 : 0) + (rank === 0 && cmdOk && this.h >= 400 ? 40 : 0));
     const heading = lv === 'command' ? `KOMUTA PASI  •  SEZON ${s.n}` : `ELİT PASI  •  SEZON ${s.n}`;
     const { add, px, py } = this._modalFrame(pw, ph, heading, lv === 'command' ? PAL.danger : PAL.gold);
 
@@ -730,6 +781,7 @@ export class SeasonScene extends Phaser.Scene {
       `Kazandığın her Pas XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
       'Pas yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
     ];
+    if (rank === 0 && cmdOk && this.h >= 400) lines.unshift(`Karşılaştırma: Elit ${fmtCount(SEASON_PREMIUM.ticketPrice)} Jeton, Komuta ${fmtCount(SEASON_PREMIUM.commandPrice)} Jeton. Elit'ten Komuta'ya geçişte yalnızca fark ödenir (${fmtCount(SEASON_PREMIUM.commandPrice - SEASON_PREMIUM.ticketPrice)}).`);
     const body = add(text(this, px + 16, py + 46 + (seg ? 44 : 0), lines.map((l) => `•  ${l}`).join('\n'), 12, THEME_CSS.text, false, 82));
     body.setWordWrapWidth(pw - 32);
     body.setLineSpacing(4);
@@ -842,6 +894,14 @@ export class SeasonScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // KAYDIRMA + DOKUNUŞ
   // -------------------------------------------------------------------
+  /** Bugünkü (sıradaki) kademeye kaydır: Hareketi azalt'ta anında, değilse yumuşak. */
+  _gotoToday() {
+    const tier = Math.max(1, Math.min(SEASON_RULES.tierCount, this._prog.tier));
+    const goal = Phaser.Math.Clamp((tier - 1) * this._L.step - this._viewW() / 3, 0, this._maxScroll());
+    this.vel = 0;
+    if (runtime.reduceMotion) { this.scrollX = goal; this._goal = null; this._applyScroll(); } else this._goal = goal;
+  }
+
   _applyScroll() {
     this.scrollX = Phaser.Math.Clamp(this.scrollX, 0, this._maxScroll());
     this.content.setPosition(this._L.x0 - this.scrollX, this._top());
@@ -878,7 +938,7 @@ export class SeasonScene extends Phaser.Scene {
   }
 
   _tap(px, py) {
-    for (const h of this._fixedHits) {
+    for (const h of this._todayHit ? [this._todayHit, ...this._fixedHits] : this._fixedHits) {
       if (px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h) { h.fn(); return; }
     }
     if (px < this._L.x0) return; // sol sütun: kartlara dokunma sayılmaz
@@ -905,6 +965,26 @@ export class SeasonScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    // Revizyon 67: yumuşak hedefe kayma ("BUGÜNE GİT") ve 5 kademede hafif yapışma
+    if (this._goal !== null && !this._drag) {
+      const dxg = this._goal - this.scrollX;
+      if (Math.abs(dxg) < 1) { this.scrollX = this._goal; this._goal = null; } else this.scrollX += dxg * 0.18;
+      this._applyScroll();
+    } else if (this._drag) { this._goal = null; this._snapped = false; }
+    if (!this._drag && this._goal === null && Math.abs(this.vel) <= 0.4 && !this._snapped) {
+      this._snapped = true;
+      const blk = this._L.step * 5;
+      const target = Math.round(this.scrollX / blk) * blk;
+      if (Math.abs(target - this.scrollX) < this._L.step * 0.6 && target >= 0 && target <= this._maxScroll()) {
+        if (runtime.reduceMotion) { this.scrollX = target; this._applyScroll(); } else this._goal = target;
+      }
+    }
+    // Açılmış ödül çerçevesi: ≤0,3 Hz ton nefesi (parlama yok)
+    if (this._breathers.length) {
+      const a = breathAlpha(time, runtime.reduceMotion);
+      this._breathers = this._breathers.filter((b) => b && b.active !== false);
+      for (const b of this._breathers) b.setAlpha(a);
+    }
     // Atalet
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scrollX += this.vel * (delta / 16);

@@ -302,7 +302,7 @@ Tek gerçek kaynak: `js/config.js` (IAP, ADS, FREE_TOKENS, STORE_CONFIG). Sunucu
 | `tokens_1500` | $9.99 | 1.500 | +%24 | 2.250 |
 | `tokens_3300` | $19.99 | 3.300 | +%36 | 4.950 |
 | `tokens_9000` | $49.99 | 9.000 | +%49 | 13.500 |
-| `remove_ads` (Destekçi Paketi) | $5.99 | tüketilmez | — | — |
+| `remove_ads` (Destekçi Paketi) | $2.99 (R58) | tüketilmez | — | — |
 
 **Neden bu rakamlar**
 - Basamaklar sektör standardı ($0.99 / 4.99 / 9.99 / 19.99 / 49.99). Büyük paket her zaman daha ucuz (Jeton/dolar yalnızca artar; test eder).
@@ -311,7 +311,7 @@ Tek gerçek kaynak: `js/config.js` (IAP, ADS, FREE_TOKENS, STORE_CONFIG). Sunucu
 - Güç satmayız: kozmetik adil oyun kurallarına bağlı, rastgele kutu yok. Bomba Jetonla satılır ama aynı bombanın Altın yolu da vardır (1. Aşama).
 - Mağaza komisyonu (%15 küçük geliştirici programı / %30) sonrası $0.99 paketi hâlâ pozitif. Bölgesel fiyat: Play Console / App Store "fiyat şablonu" ile ülke bazında otomatik (TL için elle yuvarlama gerekmez).
 
-**Destekçi Paketi ($5.99, tek seferlik)**
+**Destekçi Paketi ($2.99 - R58'den beri, tek seferlik)**
 - Ana menü banner reklamı kalkar.
 - Her gün, reklam izlemeden +15 Jeton (günlük ödül toplanırken otomatik; 5 reklam x 3 Jeton eşdeğeri).
 - Günün ilk 3 maçında XP x2 (otomatik).
@@ -338,7 +338,7 @@ Aktif oyuncu için tipik gelir ≈ 10 Jeton/gün (ayda bir NADİR + bir yaygın)
 **Elle test listesi**
 - [ ] Mağaza > JETON: günlük ödül kartı (Gün n/7) üstte; TOPLA +3 Jeton verir, ikinci kez "zaten topladın". 7. gün +15. Ana menüde mağaza düğmesinde "🎁 GÜNLÜK ÖDÜL" görünür, toplanınca kalkar.
 - [ ] 5 paket kartı tam sayıyla (1.050, 13.500; "1.1K" gibi yuvarlama YOK); ilk alımdan sonra "+%16 daha fazla" ... "+%49 daha fazla".
-- [ ] Destekçi Paketi $5.99: satın alınca reklam kartı kaybolur, kart "AKTİF", amblem/çerçeve/unvan sekmelerinde Destekçi ürünleri SAHİPSİN olur.
+- [ ] Destekçi Paketi $2.99: satın alınca reklam kartı kaybolur, kart "AKTİF", amblem/çerçeve/unvan sekmelerinde Destekçi ürünleri SAHİPSİN olur.
 - [ ] Reklam İzle: +3 Jeton, günde 5. Altıncıda "limit". İstemci miktarı değiştiremez (sunucu sabit 3).
 - [ ] Maç bitince (>= 1 dk): "REKLAM İZLE: XP x2 (+N)" düğmesi; izlenince XP satırı iki katına çıkar ve düğme kaybolur; günde 3. Destekçide düğme yok, "(Destekçi x2)" yazar.
 - [ ] 8 dk üstü maçta "+2 Jeton (maç)"; ilk zafer / yeni seviye / yeni lig için "🎁 ... +N" satırı görünür, aynı hediye ikinci kez gelmez.
@@ -1616,3 +1616,137 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 - YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60. Cihaz ısınırsa ısı koruması yine kademe düşürebilir.
 - Telefonda kontrol: pil tasarrufunda müzik kapanıyor mu, bina dumanı duruyor mu, mod geçişinde ses seviyesi çubukları aynı mı.
 
+
+## Revizyon 53 (Eğitim, ad değiştirme, hızlı eğitim)
+- İstemci: `t88` (8 ek bölüm), `t89` (Dereceli sekmesi), `t91` (NameEditor, Profil, eğitim bitti bayrağı, giriş etiketi), `t53` (iskele artık siyah değil).
+- Sunucu (`VANTAGE_TUTORIAL=0 VANTAGE_PROTECT=0 VANTAGE_BUILD_SCALE=0` ile; `t85 t86 t90 t92` için `EXTRA` ekle): `t90` (tutorialDone onarımı), `t92` (hızlandırma yalnızca eğitim odasında: speedScale / timeScale, normal oda 1).
+- `t49` hızlandırma ile birlikte gerçek süreyle (BUILD_SCALE ayarsız) çalışır.
+- `t93` (istemci): SAM / Karakol koruma alanı (yerleştirme + seçim + kart yazısı). `t88` artık eğitimde inşa kilidi OLMADIĞINI doğrular; `t92` ayrıca eğitim altın tabanını doğrular.
+- `t94` (sunucu): kademeli genişleme altını (kademeler, altın/asker oranı, paket planı = sunucunun verdiği altın, düşman altını aynı, aşırı genişlemenin yoğunluk çöküşü). `t48` / `t49` bu kurala göre güncellendi.
+- `t86` açılış bölümü yeni altıgen mühür logosuna göre güncellendi (iki tonlu palet, altıgen + 3 parçalı K, ortalı, yazısız açılış).
+- `t95` (istemci): Canlı Cephe (planlayıcı, katman, kalite sınırı), bina devir efekti, kalıcı yanık izi (harita + boyacı + dünya + sahne).
+- `t95` (sunucu): kalıcı iz — bomba/harabe, budamadan sağ çıkma, oda yedeği JSON turu, eski yedek uyumu.
+- `t86` (istemci) R55: Mühür Basılır akışı, tek vuruş ses, 0,5 sn atlama + ses fade'i, akıllı süre (2,6 / 1,3 sn), Hareketi azalt = sarsıntısız statik fade-in.
+- `t96` (istemci) R55: `AudioManager.fadeOutSfx` ve logo parçaları (altıgen / K).
+
+- `t97` (istemci) R56: yükleme ipuçları/ilerleme, LoadingScene, AuthModals (5+5 blok, KOPYALA 2 sn), misafir uyarısı (bir kez, Menü + Mağaza), `beginLink`/`completeLink`.
+- R56'da güncellenen eski testler: `t62` (AuthScene/Ayarlar), `t85` (kurtarma modalı), `t86` (3 düğme, silüet yok), `t91` (MİSAFİR OYNA).
+
+- `t98` (istemci) R57: brifing 5 sn, kilitli düğmeler, çerçeve + balon (ok yok), bitiş kartı ve 60 sn nabız, ATLA onayı ve ödül kaybı, FETHEDİLDİ, Eğitimi Tekrarla, ipucu balonu (4 sn, nesnenin üstü, dokununca kapanır), küçük ekran yerleşimi. `t28` ve `t88` eski akış testleri kaldırıldı.
+- R57'de güncellenen eski testler: `t54`, `t83` (istemci); `t46`, `t47` (sunucu: ödül, Atla, pasif ve zayıf bot, tekrar eğitimi).
+
+- `t99` (istemci) R58: yerleşim (5 ekran boyutu), statik arka plan, kart ve kalem, bedel satırı, üst bar ve "+", bildirim kareleri (9+), seviye atlama (ilk açılış, erteleme, tekrar yok), geri tuşu (2 sn), banner yok.
+- R58'de güncellenen eski testler: `t5` (perde geçişi), `t9`, `t37`, `t41`, `t43`, `t62`, `t69`, `t73`, `t86`, `t91` (yeni düzen ve bedel satırı).
+
+- `t100` (istemci) R59: üst bar iki grup, Asker çubuğu ve renk, altın geliri, Jeton "+", Fetih halkası / çentik, skor tablosu ilk 5 / 10 ve yapışkan satır, 3 % düğmesi, kare BOMBA / İNŞA.
+- R59'da güncellenen eski testler: `t4` (% düğmesi), `t19` (sıralama kutusu), `t56` (yerleşim matrisi), `t98` (eğitim % düğmeleri).
+
+## Revizyon 60 testleri
+- t101.mjs (yeni): GERİ ÇEK çift dokunuş, TEPKİ boyutu, bina/bomba kartı "-N eksik", çubuklar, KAL/AYRIL, animasyon. t4, t45, t56 beklentileri güncellendi. İstemci: 67 süit, 5647 kontrol, 0 hata.
+
+## Revizyon 61 testleri
+- t102.mjs (yeni): TEPKİ dikey liste, FÜZE GELİYOR 2 Hz / geri sayım / titreşim, KORUMA KALKTI, BAĞLANDI + karartma. t4, t5, t45, t53, t56 beklentileri güncellendi. İstemci: 68 süit, 5681 kontrol, 0 hata.
+
+## Revizyon 62 testleri
+- t103.mjs (yeni): Sarsıntı Şiddeti ayarı, asker sayısı akışı, genişleme dalgası + toz, damga sesi, yüzen yazı, atış / iz / uyarı sayacı / patlama, bomba tipine göre sarsıntı. t4, t65, t98, t100 beklentileri güncellendi. İstemci: 69 süit, 5720 kontrol, 0 hata.
+
+## Revizyon 63 testleri
+- t104.mjs (yeni): krater, SAM halkası, bina devri sesi, çöküş, cephe hızı / nokta, kamyon / gemi eğim + iz, gemi batışı, zafer / yenilgi sesi ve görseli, ittifak sınırı, [HAİN] damgası. t70 ve t95 beklentileri güncellendi. İstemci: 70 süit, 5767 kontrol, 0 hata.
+
+## Revizyon 64 testleri
+- t105.mjs (yeni): EconomyFx saf kurallar (shortNum, coinCount, GainMerger), yazı / harcama / tık / sallanma / para uçuşu / banner / madalya / sandık, Effects (coinPuff, sealRing, buildDone, 700 ms yazı), GameScene bağlantıları (konvoy birleştirme, gümrük, inşa, kabile), ClientWorld olayları, HUD harcama ve yetersiz kaynak, yeni sesler, Stamp (250 ms vuruş, makbuz, Hareketi azalt), kaynak taramaları.
+- Güncellenenler: t16 (günlük sandık), t25 (mühür sesi, reklam toastı), t54 (800 ms birleştirme), t86 (runtime içe aktarımı), t103 (yüzen yazı 700 ms). İstemci: 71 süit, ~5870 kontrol, 0 hata.
+
+## Revizyon 65 testleri
+- Sekme şeridini sürükle: sekme değişmez; JETON sağda sabit kalır.
+- Karta dokun: alt sayfa açılır; gemi/çerçevede yana kaydır: YAN, 3/4, ÖN.
+- 60 Jetonluk ürün tek dokunuşla alınır; 120 ve üstü onay sorar.
+- Ayarlardan Hareketi azalt: ultra set çerçeveleri sabit.
+
+## Revizyon 66 testleri
+- Bir ürün satın al: kuşanılmaz, bildirimde "KUŞAN'a bas" yazar, ~1 sn sonra sayfa KUŞAN düğmesiyle açılır; eski kuşanılan ürün yerinde kalır.
+- JETON sekmesi: özel teklif kartları, takvim şeridi, paketlerin altında Reklam İzle + "Bugün kalan hak".
+- Başlangıç Paketi'ni al: kart SAHİPSİN olarak soluk kalır.
+- Vitrin: çubuk ve sayaç yavaş akar; son 3 saatte etiket görünür.
+
+## Revizyon 67 testleri
+- t108: merdiven sırası, LP çentiği, demotionRisk eşiği, uyarı şeridi, Pas/Görev kaynak kontrolleri. t41/t64 güncellendi (HEPSİNİ TOPLA, BUGÜNE GİT, dikey merdiven).
+
+## Revizyon 68 testleri
+- İstemci t109 (SocialUi), sunucu t108 (kapsam, pid, oyuncu kartı). t37/t43 yeni arayüze uyarlandı, t42 pid anahtarı.
+
+## Revizyon 69 testleri
+- Sunucu t110 (arkadaşlık, davet, klan, kapsamlar, kalıcılık), t108 / t47 uyarlandı. İstemci t111 (SOSYAL duman testi); t69 / t73 / t97 / t99 6 sekmeye uyarlandı.
+
+## Revizyon 70 testleri
+- Sunucu t112 (sohbet, hız sınırı, saklama sınırı, kalıcılık, filtre, ayar). İstemci t113 (ChatScene). t65 / t97 uyarlandı.
+
+## Revizyon 71 testleri
+- Sunucu t114 (engelle, sohbet gizleme, sustur, şikayet kuralları, kalıcılık). İstemci t115 (ENGELLENENLER sekmesi, onay akışları, şikayet penceresi).
+
+## Revizyon 72 testleri
+- İstemci t116: InputModal (doğrulama, sayaç, boş red, iptal/onay, DOM giriş + klavye kayması, Esc/Enter, amblem ızgarası, arama listesi, kaynakta `window.prompt` yok).
+- Gerçek cihazda elle dene: SOSYAL > KLAN KUR; sohbette MESAJ YAZ (klavye açılınca pencere görünür mü); oyuncu kartı > ŞİKAYET ET > NOT.
+
+## Revizyon 73 testleri
+- t43, t85, t91, t97 `window.prompt` taklitlerinden `InputModal.inputModals.last` kullanımına geçti; t116 tüm `js/` klasöründe `window.prompt` arar.
+- Elle: profilde kalem > DEVAM > ad penceresi; giriş ekranında KURTARMA KODU > YAZ.
+
+## Revizyon 74 testleri
+- t47 güncellendi (süzgeç etiketi, gövde dokunuşu = önizleme, kuşanınca sıçrama yok). t117 yeni: şerit, SIRA, kısa ekranda şerit yok, ton + ses, Hareketi azalt, paylaşılan önizleme (aynı işlevler), sayfadan KUŞAN, açı kaydırması.
+- Elle: envanterde bir bayrağa dokun (önizleme), KUŞAN'a bas (kart yerinde kalır, ton + ses), şerit karosuna dokun, SIRA: NADİRLİK.
+
+## Revizyon 75 testleri
+- t118 yeni: sıcak sınır (saf), müttefik rengi, ormanda bölge ayrımı, kendi bölge taraması, bina aksanı, duman. t72 / t80 / t86 güncellendi; sunucu t59'a "ormanda bölge ayrımı >= 8" eklendi (testler paketle gelmez).
+- Elle: iki oyuncu arası çatışmada pas çizgisi 20 sn görünür mü; ittifakta camgöbeği çizgi; kendi bölgede hafif tarama; fabrika/liman aksanı.
+
+
+## Revizyon 76 testleri
+- **t119**: krater tut-sonra-sol (5050 ms gecikme + 3200 ms solma), tavan dolunca en eskiyi atma, sayaç çift düşmez, düşük zoom'da 5 px minimum yarıçap, Hareketi azalt.
+- **t120**: pan momentumu (eşik, ×0,92 sönüm, kare hızından bağımsızlık, durup bırakma, yeni dokunuş, sınır, pinch, Hareketi azalt / pil tasarrufu) ve tekerlek zoom yumuşatma (hedef, oturma süresi, imleç noktası, MAX_ZOOM, Hareketi azalt).
+- **t121**: ÜSSÜM / HARİTA 56x56, etiket >= 11 px, simge üstte, 7 ekran boyutunda çakışma yok.
+- **t122**: MapPanel saf işlevleri (boyama, yerleşim, dokunma -> karo, kamera çerçevesi) ve HUD entegrasyonu (kapalıyken sıfır maliyet, boyama aralığı, dokun-git, KAPAT, karartma, GERİ tuşu, yeniden boyutlandırma).
+- Güncellenen: t19 (SIRALAMA / ÜSSÜM 56 px), t104 (krater süreleri).
+
+
+## Revizyon 77 testleri
+- **t123**: bomba türü -> ses eşlemesi, `distanceMix`, 5 bomba sentez imzalarının farklılığı, nükleer derinliği, hidrojen iki aşaması, coin tek tık (arpej yok), win / purchase yokluğu, olay -> ses eşlemesi (betray / pact / lost / stamp / fanfare), mesafe kısma (görüşte tam, uzakta kısık, benim / beni vuran tam, dinleyici yok / hata güvenli), `interrupted` / `suspended` onarımı, bayat ses zamanlamama, tek onarım, görünürlük ve Capacitor App olayları, EFEKT test sesi.
+- Güncellenen: t4, t5, t25, t62, t104 (coin / click, win -> fanfare, purchase kaldırıldı, bomba adları).
+
+
+## Revizyon 78 testleri
+- **t124**: profil sınırları 6/10/16 ve `GameSettings` bağlantısı (pil tasarrufu / yüksek performans), ses sınırı (T2 atılır, T0 / T1 +2, click muaf ve sayılır, bitince yer açılır, atılan ses bekleme tüketmez, bitiş zamanı sentezden), uyarı ducking (0,5 / 1,2 sn, bomba 0,35, birleşme, süre dolumu), studio `needRunning` (suspended / interrupted atlanır, running çalar, SplashScene kuralları), conquer (alçalan 180->120, 400 ms, stamp çakışma, mikro görev), collapse (sentez, birleştirme, mesafe, benim binam tam ses, ayrı patlamalar ayrı), dokunulmayanlar.
+- Güncellenen: t4 (conquer mikro görev).
+
+
+## Revizyon 79 testleri
+- **t125**: filtre (saf rakam muaf, harfli küfür hâlâ yakalanır), `format.js` birimleri + kopyaların aynı sonucu, red tablolarında sen/siz ve ünlem taraması, `COMMON` tek kaynak, `ALERTS.missile` kullanımı, arayüzde TAMAM / İPTAL / SAHİPSİN yok, terim (Füze Silosu, Savunma Karakolu, BOT).
+- Güncellenen (metin / biçim beklentileri): t4, t9, t16, t18, t25, t37, t41, t42, t43, t44, t45, t47, t53, t68, t70, t73, t83, t97, t98, t99, t105, t106, t107, t109.
+
+
+## Revizyon 80 testleri
+- `t126.mjs`: titreşim migration (kapalı / açık / bozuk / removeItem yok / depolama yok), tek kaynak ve son seviye, safe-area probe CSS, Hareketi azalt glide, müttefik / sıcak sınır / toast renk uyarlaması.
+- `t127.mjs`: t56 yerleşim denetiminin BÜYÜK HUD + ÇOK BÜYÜK metin sürümü (640x360, 667x375, 800x360).
+- Elle (cihazda): eski bir Android'de çentik / kenar boşluğu; titreşimi KAPALI bırakıp güncelleme sonrası KAPALI kaldığını doğrula; renk körlüğü modunu maç içinde değiştirip müttefik sınırı rengini gör.
+
+## Revizyon 81 testleri
+- `t128.mjs`: iOS çekirdek kuralı (6 / 4 / 2 / yok), Android değişmedi, iOS tespiti. Elle: iPhone'da OTOMATİK kalite hangi seviyeyi seçiyor, 10 dk oyunda ısı koruyucu devreye giriyor mu.
+
+## Revizyon 82 testleri
+- `t129.mjs`: reklam zaman aşımı (başlamayan, çok uzun, hata, atlanan, eski sağlayıcı), `adStart` / `adEnd`, oyun sesi kısma (kullanıcı ayarı korunur), ölü banner kodu yok, `DEPLOYMENT.md` uyumu.
+- Elle (cihazda, SDK sonrası): reklam sırasında oyun sesi kesiliyor mu, kapanınca geri geliyor mu; uçak modunda reklam isteyince 20 sn içinde hata çıkıyor mu ve düğme yeniden basılabiliyor mu.
+
+## Revizyon 84 testleri
+- `t130.mjs` (istemci): CrashGuard saf mantık (temizleme, 20 kayıt sınırı, eşik, biçim), kurulum (açılış öncesi hata -> ekran; hazır oyunda tek tük hata yalnız kayıt; 5 sn / 3 hata -> ekran; gürültü ve img hataları; tekrar yutma; DOM / depo yok), ekran stili (mat, 48 px, 11 px+, animasyon yok), main.js sırası, Ayarlar HATA KAYDI satırı, ağa gönderim yok, legal.js uyarısı, giriş ekranına dokunulmadı.
+- `t130.mjs` (sunucu): hesap silme izleri (lider devri, mesajlar, başvuru, şikayet, arkadaş / engel, susturma, ayrılmış üyenin mesajları, davet bağı, diskte `accounts.json` + `.bak`).
+- Elle (cihazda): hata ekranını görmek için geliştirici konsolunda bir hata fırlat; Ayarlar > Performans > Hata kaydı > KOPYALA ile panoya gelen metni kontrol et; hesabı silip aynı klandaki başka hesapta sohbetin ve üye sayısının doğru kaldığını doğrula.
+
+## Revizyon 85 testleri
+- `t131.mjs` (sunucu, 44 kontrol): kişilik tanımları (dondurulmuş, kaynak bonusu alanı yok, aralıklar), eşit dağılım + tohumla tekrarlanabilirlik, bot başına aktif aşama (3:30-5:00; 4:00'te hepsi aynı anda DEĞİL; güvenli mod / pasif eğitim), devralma nötr, yedek (yeni + ESKİ kişiliksiz yedek), bot hatası yalıtımı (tick düşmez, diğer botlar düşünür, hata seli yok), `rankIndex: 0`, 10 tohum x 59 bot denge sınırları (denge sayıları konsola yazılır).
+- `t131.mjs` (istemci): bot "BOT" rütbesi (insan / dereceli / kabile değişmedi), lobi `[BOT]`, bot adı değişmedi, eğitim bitiş metni, doküman düzeltmesi.
+- Elle (cihazda): lobi ve haritada BOT etiketi, 59 botlu gerçek maçta ilk 6 dakikada dalga hissi, kişilik farkının gözle görülmesi (Saldırgan erken, Savunmacı geç).
+
+## Revizyon 86 testleri
+- **Sunucu t132:** liveFlags birim (varsayılan hepsi açık, bilinmeyen ad uyarısı, sürüm karşılaştırma, ileti temizliği), hello: sürümsüz / eski / bozuk sürüm `update_required` + hesap açılmaz, yeterli sürümde `live` özeti ve sürüm eşiği sızmaz; bakımda reklam / satın alma / mağaza / lobi reddi, günlük giriş serbest, `link` kapalı; bomba bayrağı yalnız yeni bombayı reddeder; yönetici ucu yok.
+- **İstemci t132:** eski sunucu (live yok) uyumu, live işleme, `update_required` kalıcı durum, sakin metinler, hello sürümü. t62 güncellendi (hello artık yalnız `clientVersion` taşır).
+- Elle: `VANTAGE_MIN_CLIENT_VERSION=9.0.0` ile sunucuyu açıp istemciyi bağla: kart görünmeli, oyun girmemeli.

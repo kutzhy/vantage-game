@@ -32,6 +32,7 @@ export const SECTIONS = Object.freeze({
   season:      Object.freeze({ id: 'season',      label: 'SAVAŞ PASI', accent: THEME.ice,         soft: THEME_CSS.iceSoft,   deep: THEME.iceDeep }),
   ranked:      Object.freeze({ id: 'ranked',      label: 'DERECELİ', accent: THEME.violet,      soft: '#b5a7cf',           deep: THEME.violetDeep }),
   leaderboard: Object.freeze({ id: 'leaderboard', label: 'SIRALAMA', accent: THEME.medalSilver, soft: '#c7ccd4',           deep: 0x464c56 }),
+  social:      Object.freeze({ id: 'social',      label: 'SOSYAL',   accent: 0x4a8c88,          soft: '#8fc4bf',           deep: 0x1f4240 }),
   profile:     Object.freeze({ id: 'profile',     label: 'PROFİL',   accent: THEME.red,         soft: THEME_CSS.redSoft,   deep: THEME.redDeep }),
   settings:    Object.freeze({ id: 'settings',    label: 'AYARLAR',  accent: THEME.steel,       soft: THEME_CSS.textSoft,  deep: THEME.btn }),
 });

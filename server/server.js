@@ -78,10 +78,14 @@ import { awardMatchSeasonXp } from './season.js';
 import { ReportLedger, buildMatchReport, reportFor, mvpCategoriesOf } from './matchReport.js';
 import { applyCareer, recordName } from './career.js';
 import { Leaderboard } from './leaderboard.js';
+import {
+  ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount,
+} from './social.js';
 import { TutorialTracker, stepForAttack, stepForBuild } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
 import { GUARD, RateLimiter, IpAccountGuard, getClientIp } from './guard.js';
 import { resolveEnvFlags, describeEnv } from './envGuard.js';
+import { LiveFlags } from './liveFlags.js';
 import { SNAPSHOT, SnapshotStore, captureRoom, applyGame, isRestorable } from './roomSnapshot.js';
 
 // ---------------------------------------------------------------------
@@ -132,6 +136,17 @@ const LOBBY_COUNTDOWN = Math.max(1, Number(process.env.LOBBY_COUNTDOWN_SECONDS) 
 const ENV_FLAGS = resolveEnvFlags(process.env);
 for (const w of ENV_FLAGS.warnings) console.warn(w);
 console.log(describeEnv(ENV_FLAGS));
+// Revizyon 86: kill switch / bakım / en düşük istemci sürümü (yalnızca ortam değişkeni; bkz. server/liveFlags.js)
+const LIVE = new LiveFlags(process.env);
+for (const w of LIVE.warnings) console.warn(w);
+console.log(LIVE.describe());
+/** Kapalı özellik / bakım varsa ack'e ret döner ve true verir. */
+function denyAck(ack, flag, o) {
+  const b = LIVE.blocked(flag, o);
+  if (!b) return false;
+  if (typeof ack === 'function') ack(b.reason === 'maintenance' ? { ok: false, reason: 'maintenance', message: b.message } : { ok: false, reason: 'feature_disabled', flag });
+  return true;
+}
 const ALLOW_AUTH_BONUS = ENV_FLAGS.allowUnverifiedAuth;
 /** Hesap deposunu açar. Dosya bozuk ve yedek yoksa sessizce sıfırlamak yerine NET bir mesajla kapanır (veri kaybı olmasın). */
 function openAccountStore() {
@@ -144,6 +159,8 @@ function openAccountStore() {
   }
 }
 const store = openAccountStore();
+const clans = new ClanStore(store);
+const reports = new ReportStore(store); // Şikayet kayıtları (reports.json; yalnız pid ile, edilen kişiye görünmez) // Klanlar (clans.json; server/social.js)
 const leaderboard = new Leaderboard(store); // Global En İyi 100 (30 sn önbellek; server/leaderboard.js)
 const ALLOW_TEST_PURCHASES = ENV_FLAGS.allowTestPurchases;
 
@@ -194,6 +211,21 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.ACCOUNT_EQUIP_FLAG]: { scope: 'account', max: 60, windowMs: 60_000 },
   [NET_EVENTS.ACCOUNT_EQUIP_COSMETIC]: { scope: 'account', max: 60, windowMs: 60_000 },
   [NET_EVENTS.LEADERBOARD_GET]: { scope: 'account', max: 20, windowMs: 60_000 },
+  [NET_EVENTS.PLAYER_VIEW]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_FRIENDS]: { scope: 'account', max: 40, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_FRIEND_ACT]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_MINE]: { scope: 'account', max: 40, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_SEARCH]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_CREATE]: { scope: 'account', max: 6, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_JOIN]: { scope: 'account', max: 15, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_ACT]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CHAT_LIST]: { scope: 'account', max: 60, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CHAT_SEND]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_BLOCK]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_BLOCKED]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_REPORT]: { scope: 'account', max: 10, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_INVITE]: { scope: 'account', max: 20, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_INVITE_REDEEM]: { scope: 'account', max: 8, windowMs: 60_000 },
   [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.NET_PING]: { scope: 'socket', max: 30, windowMs: 60_000 }, // ön plana dönüş canlılık sorgusu (zombi soket)
@@ -265,12 +297,13 @@ const rooms = new Map();
  * @property {Game|null} game
  */
 
-function createRoom(mode = 'casual', { tutorial = false } = {}) {
+function createRoom(mode = 'casual', { tutorial = false, replay = false } = {}) {
   /** @type {Room} */
   const room = {
     id: `room_${randomUUID().slice(0, 8)}`,
     mode, // 'casual' | 'ranked'
     tutorial: tutorial ? new TutorialTracker() : null, // İlk maç eğitimi odası (Revizyon 28): özel, botlara karşı, güvenli
+    tutorialReplay: !!(tutorial && replay), // Revizyon 57: "Eğitimi Tekrarla": ödül ve XP YOK (tekrarla ödül avlanamaz)
     placements: new Map(), // ownerId -> sıra (ranked)
     state: 'lobby',
     players: new Map(),
@@ -398,7 +431,7 @@ function fillWithAI(room) {
       connected: true,
       slot,
       color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
-      rankIndex: Math.floor(Math.random() * 6),
+      rankIndex: 0, // Revizyon 85 (9-B): botlarda sahte rütbe yok (istemci botu "BOT" olarak gösterir)
     });
   }
 }
@@ -422,7 +455,9 @@ function buildGameSystems(seed, opts = {}) {
     seed: seed ^ 0x9e3779b9,
     mode: opts.mode === 'ranked' ? 'ranked' : 'casual',
     spawnProtectionMs: protect,
-    buildScale: process.env.VANTAGE_BUILD_SCALE !== undefined && Number.isFinite(scaleEnv) && scaleEnv >= 0 ? scaleEnv : 1,
+    // Revizyon 53: eğitim odasında inşa x0,25 ve savaş hızı x2,5 (TUTORIAL.buildScale / speedScale); normal ve dereceli maç 1 / 1.
+    buildScale: process.env.VANTAGE_BUILD_SCALE !== undefined && Number.isFinite(scaleEnv) && scaleEnv >= 0 ? scaleEnv : (opts.tutorial ? TUTORIAL.buildScale : 1),
+    speedScale: opts.tutorial ? TUTORIAL.speedScale : 1,
   });
   // Ekonomi: sunucu yetkili altın (insanlar + AI Komutanlar)
   const economy = new Economy({ map, troops, combat });
@@ -509,7 +544,9 @@ function createGame(room) {
   // İlk maç eğitimi: botlar saldırmaz (güvenli mod) + Fabrika ve Şehir için başlangıç altını artırılır
   if (room.tutorial) {
     ai.setSafeMode(true);
+    ai.setPassive(true); // Revizyon 57: botlar eğitim bitene kadar tamamen pasif
     for (const p of humans) sys.economy.add(p.ownerId, TUTORIAL.bonusGold);
+    for (const b of bots) sys.troops.setTroops(b.ownerId, Math.min(TUTORIAL.botTroopCap, sys.troops.getTroops(b.ownerId))); // zayıf hedef
   }
 
   return wrapGame(sys);
@@ -529,6 +566,7 @@ function sendSnapshot(target, room, ownerId = null) {
     owner: Buffer.from(g.map.owner),       // kopya: sonraki tick'lerden etkilenmez
     buildings: g.map.exportBuildings(),    // [kök karo, kod, ...] (çok karolu binalar)
     ruins: g.map.exportRuins(g.combat.time), // [karo, bitiş ms, ...] aktif bomba kraterleri
+    scars: g.map.exportScars(),              // Revizyon 54: maç boyunca kalıcı bomba izleri [karo, ...] (yalnızca görüntü)
     constructions: g.combat.construction.list().map((r) => ({ id: r.id, root: r.root, owner: r.owner, building: r.building, startAt: r.startAt, endAt: r.endAt })),
     troops: g.troops.getSnapshot(),
     tribes: g.ai.tribes,
@@ -699,6 +737,17 @@ function tickRoom(room) {
   g.troops.tick(dt);
   g.combat.tick(dt);
   g.economy.tick(dt);   // pasif + bina geliri, fetih geliri (combat.drainConquests)
+  if (room.tutorial) { // Revizyon 53: eğitimde altın tabanı (oyuncu istediği binayı kursa da görevler tıkanmaz)
+    for (const p of room.players.values()) {
+      if (p.isAI || !p.ownerId) continue;
+      const have = g.economy.getGold(p.ownerId);
+      if (have < TUTORIAL.goldFloor) g.economy.add(p.ownerId, TUTORIAL.goldFloor - have);
+    }
+    for (const p of room.players.values()) { // Revizyon 57: botlar zayıf kalır (askerleri tavanı geçmez): ilk fetih kolay
+      if (!p.isAI || !p.ownerId) continue;
+      if (g.troops.getTroops(p.ownerId) > TUTORIAL.botTroopCap) g.troops.setTroops(p.ownerId, TUTORIAL.botTroopCap);
+    }
+  }
   g.trade.tick();       // ticaret gemileri + savaş gemisi gümrüğü (olaylar combat.events kuyruğuna yazılır)
   g.convoy.tick();      // Fabrika - Şehir yolları + kamyonlar (Revizyon 43)
   g.ai.tick(dt);
@@ -840,6 +889,7 @@ function calcMatchXp(percent, won, elapsedMs = 0) {
 function grantMatchReward(room, p, acc, won, mvpCats = []) {
   const g = room.game;
   p.rewarded = true;
+  if (room.tutorialReplay) return { xp: 0, rankIndex: getRankFromXP(acc.xp).rankIndex, won: false, matchTokens: 0, xpBonus: 0 }; // Revizyon 57: tekrar eğitimi ödülsüz
   const aliveMs = p.eliminatedAtMs != null ? Math.min(p.eliminatedAtMs, g.elapsedMs) : g.elapsedMs;
   const xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
   store.addXp(acc, xp);
@@ -877,6 +927,7 @@ function recordMatchProgress(room, p, acc, won) {
     humans,
   };
   const res = applyMatchProgress(store, acc, sample, dayKey());
+  notifyInviteReward(acc);
   // Sezon XP'si (Revizyon 25): yalnızca SAYILAN maçlardan; normal XP'den bağımsız
   if (res.counted) res.season = awardMatchSeasonXp(store, acc, { won, percent: sample.percent }, dayKey());
   return res;
@@ -1217,6 +1268,14 @@ function joinLobby(socket, rawPayload) {
   }
 
   const mode = payload && payload.mode === 'ranked' ? 'ranked' : 'casual';
+  if (LIVE.isMaintenance()) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'maintenance', message: LIVE.message });
+    return;
+  }
+  if (mode === 'ranked' && !LIVE.isOn('ranked')) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'feature_disabled', message: 'Dereceli maç şu an kullanılamıyor.' });
+    return;
+  }
   if (mode === 'ranked' && !rankedAccess(acc)) { // kalıcı bayrak: bir kez açılan Ranked XP düşse de kapanmaz
     socket.emit(NET_EVENTS.LOBBY_ERROR, {
       code: 'ranked_locked',
@@ -1225,10 +1284,15 @@ function joinLobby(socket, rawPayload) {
     return;
   }
 
+  // Revizyon 53: istemci bu cihazda eğitimi bitirdiğini bildirirse bayrak kalıcı yapılır (hesap sıfırlandıysa / bayrak kaydedilemediyse
+  // oyuncu bir daha eğitime atılmasın). Eğitim ödül vermediği için bu bildirime güvenmek bir şey kazandırmaz.
+  if (payload.tutorialDone === true && acc.hasCompletedTutorial !== true) store.completeTutorial(acc);
   // İlk normal maç: eğitim tamamlanmadıysa tek insanlı, botlara karşı özel oda (Revizyon 28)
-  const tutorialRoom = TUTORIAL_ENABLED && mode === 'casual' && store.tutorialDue(acc);
+  const due = store.tutorialDue(acc);
+  const replay = !due && payload.tutorialReplay === true; // Revizyon 57: bitirmiş / atlamış oyuncu eğitimi isteyerek tekrar oynar (ödülsüz)
+  const tutorialRoom = TUTORIAL_ENABLED && mode === 'casual' && (due || replay);
   let room = tutorialRoom ? null : findOpenLobby(mode);
-  if (!room) room = createRoom(mode, { tutorial: tutorialRoom });
+  if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
 
   const slot = freeSlot(room);
   if (slot === -1) {
@@ -1461,6 +1525,11 @@ function resumeSession(socket, payload = {}) {
 const noop = () => {};
 
 function handleAccountHello(socket, p) {
+  const ver = LIVE.checkClient(p && p.clientVersion);
+  if (!ver.ok) { // eski / sürümsüz istemci: hesap açılmaz, kimlik doğrulanmaz
+    socket.emit(NET_EVENTS.ACCOUNT_STATE, ver);
+    return;
+  }
   let acc = null;
   let secret = null;
   const ip = socket.data.ip || null;
@@ -1498,6 +1567,7 @@ function handleAccountHello(socket, p) {
     accountId: acc.id,
     ...(secret ? { secret } : {}),
     wallet: store.wallet(acc),
+    live: LIVE.view(),
   });
 }
 
@@ -1516,6 +1586,7 @@ function handleAccountLink(socket, p, ack) {
   const done = typeof ack === 'function' ? ack : noop;
   const ip = socket.data.ip || null;
   if (!p || typeof p !== 'object') return done({ ok: false, reason: 'invalid_payload' });
+  if (denyAck(done, 'link', { maintenanceBlocks: false })) return;
   if (ipGuard.isAuthBlocked(ip)) return done({ ok: false, reason: 'rate_limited' });
   const cur = store.get(socket.data.accountId);
   if (cur && accountBusy(cur.id)) return done({ ok: false, reason: 'in_match' });
@@ -1617,6 +1688,11 @@ function handleAccountDelete(socket, p, ack) {
   evictAccount(id, socket);
   const res = store.deleteAccount(id);
   if (!res.ok) return done({ ok: false, reason: res.reason });
+  // Revizyon 84 (10-A): klan / sohbet / şikayet / arkadaş izleri de silinir; hesap dosyası iki kez yazılır (.bak da temiz kalsın).
+  purgeAccountTraces(store, clans, reports, id);
+  clans.flush(); reports.flush();
+  store._markDirty(); if (store.persist) store.flush();
+  store._markDirty(); if (store.persist) store.flush();
   for (const s of io.sockets.sockets.values()) {
     if (!s.data || s.data.accountId !== id) continue;
     s.data.accountId = null;
@@ -1643,10 +1719,105 @@ function handleLeaderboard(socket, p, ack) {
   const done = typeof ack === 'function' ? ack : noop;
   const category = p && typeof p === 'object' ? p.category : undefined;
   const acc = store.get(socket.data.accountId);
-  done(leaderboard.view(category, acc));
+  const scope = p && typeof p === 'object' && p.scope ? p.scope : 'world';
+  let ctx = null;
+  if (acc && scope === 'friends') ctx = { ids: ensureSocial(acc).friends };
+  else if (acc && scope === 'clan') { const ids = clans.memberIds(acc); ctx = { ids, inClan: ids.size > 0 }; }
+  done(leaderboard.view(category, acc, Date.now(), scope, ctx));
+}
+
+// ---------------------------------------------------------------------
+// SOSYAL (Revizyon 69): arkadaşlar, klan, davet. Mantık server/social.js'te; burası yalnızca soket köprüsü.
+// ---------------------------------------------------------------------
+/** Hesabın çevrimiçi (bağlı soketi var) olup olmadığı. */
+function isOnline(id) {
+  for (const s of io.sockets.sockets.values()) if (s.data && s.data.accountId === id) return true;
+  return false;
+}
+
+/** Davet ödülü (davet edilen 5. seviyeye gelince): iki tarafın cüzdanı çevrimiçiyse yenilenir. */
+function notifyInviteReward(acc) {
+  const r = checkInviteReward(store, acc);
+  if (!r) return;
+  pushAccount(Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === acc.id) || '', acc);
+  if (r.inviterId) {
+    const inv = store.get(r.inviterId);
+    const sock = inv && Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === inv.id);
+    if (sock) { pushAccount(sock, inv); sock.emit('social:invite_reward', { tokens: r.inviter }); }
+  }
+}
+
+function socialHandler(fn) {
+  return (socket, p, ack) => {
+    const done = typeof ack === 'function' ? ack : noop;
+    const acc = store.get(socket.data.accountId);
+    if (!acc) return done({ ok: false, reason: 'no_account' });
+    const q = p && typeof p === 'object' ? p : {};
+    const res = fn(acc, q, socket) || { ok: true };
+    done({ ...res, wallet: store.wallet(acc) });
+    if (res.ok) pushAccount(socket, acc);
+    return undefined;
+  };
+}
+const handleFriends = socialHandler((acc) => friendsView(store, acc, isOnline));
+const handleFriendAct = socialHandler((acc, q) => {
+  const res = friendAction(store, acc, String(q.action || ''), q.key);
+  const t = res.ok ? findAccount(store, q.key) : null;
+  if (t && res.result === 'sent') {
+    const sock = Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === t.id);
+    if (sock) sock.emit('social:friend_request', {});
+  }
+  return res;
+});
+const handleClanMine = socialHandler((acc) => clans.mine(acc, isOnline));
+const handleClanSearch = socialHandler((acc, q) => clans.search(acc, q));
+const handleClanCreate = socialHandler((acc, q) => clans.create(acc, q));
+const handleClanJoin = socialHandler((acc, q) => clans.join(acc, String(q.id || '')));
+const handleClanAct = socialHandler((acc, q) => clans.act(acc, String(q.action || ''), q.key));
+/** Hafif sosyal işleyici: cüzdan eklemez, hesap durumu yaymaz (sohbet yoklaması 3 sn'de bir gelir). */
+function lightHandler(fn) {
+  return (socket, p, ack) => {
+    const done = typeof ack === 'function' ? ack : noop;
+    const acc = store.get(socket.data.accountId);
+    if (!acc) return done({ ok: false, reason: 'no_account' });
+    return done(fn(acc, p && typeof p === 'object' ? p : {}) || { ok: true });
+  };
+}
+const handleChatList = lightHandler((acc, q) => clans.chatList(acc, Number(q.since) || 0));
+const handleChatSend = lightHandler((acc, q) => clans.chatSend(acc, q));
+const handleBlock = socialHandler((acc, q) => {
+  const a = String(q.action || '');
+  return a === 'mute' || a === 'unmute' ? clans.mute(acc, a, q.key) : blockAction(store, acc, a, q.key);
+});
+const handleBlocked = socialHandler((acc) => blockedView(store, acc));
+const handleReport = socialHandler((acc, q) => {
+  const res = reports.report(acc, q.key, String(q.reason || ''), q.note);
+  // "Şikayet Et ve Engelle": şikayet zaten verilmişse bile engelleme yine uygulanır
+  if (q.block === true && (res.ok || res.reason === 'already_reported')) {
+    const b = blockAction(store, acc, 'block', q.key);
+    return { ...res, blocked: b.ok || b.reason === 'already_blocked' };
+  }
+  return res;
+});
+const handleInvite = socialHandler((acc) => { notifyInviteReward(acc); return inviteView(store, acc); });
+const handleInviteRedeem = socialHandler((acc, q) => redeemInvite(store, acc, q.code));
+
+/** player:view { pid } -> başka oyuncunun herkese açık kartı (hesap kimliği yok). */
+function handlePlayerView(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const card = leaderboard.playerCard(p && typeof p === 'object' ? p.pid : undefined, store.get(socket.data.accountId));
+  if (card) {
+    const me = store.get(socket.data.accountId);
+    const t = me ? findAccount(store, card.pid) : null;
+    card.muted = !!(me && t && clans.isMuted(me, t));
+  }
+  done(card ? { ok: true, card } : { ok: false, reason: 'not_found' });
 }
 
 function handleAccountClaim(socket, p, ack) {
+  // Yalnızca YENİ gelir / reklam talepleri kapatılabilir; görev, sezon, günlük giriş, maaş toplama gibi hak edilmiş ödüller etkilenmez
+  if (p && p.kind === 'ad_reward' && denyAck(ack, 'ads')) return;
+  if (p && p.kind === 'iap' && denyAck(ack, p.productId && /^(starter|weekly|salary|offer)/i.test(String(p.productId)) ? 'offers' : 'shop')) return;
   withAccount(socket, ack, (acc) => store.claim(acc, p, { allowTestPurchases: ALLOW_TEST_PURCHASES }));
 }
 /** account:rename { name } -> ad doğrulanır, ilk değişiklik ücretsiz, sonrası Jeton; liderlik tablosundaki ad da güncellenir. */
@@ -1658,27 +1829,34 @@ function handleRename(socket, p, ack) {
   });
 }
 function handleBuyFlag(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   withAccount(socket, ack, (acc) => store.buyFlag(acc, p && p.flagId));
 }
 function handleBuyCosmetic(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   withAccount(socket, ack, (acc) => store.buyCosmetic(acc, p && p.id));
 }
 function handleBuyCosmeticSet(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   withAccount(socket, ack, (acc) => store.buyCosmeticSet(acc, p && p.setId));
 }
 function handleBuyEmote(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   withAccount(socket, ack, (acc) => store.buyEmote(acc, p && p.id));
 }
 function handleBuySeasonPass(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   // Yalnızca bilet SEVİYESİ okunur ('elit' | 'command'); fiyatı ve sezonu sunucu belirler
   const level = p && p.level === 'command' ? 'command' : 'elit';
   withAccount(socket, ack, (acc) => store.buySeasonPass(acc, level));
 }
 function handleBuyTierSkip(socket, p, ack) {
+  if (denyAck(ack, 'shop')) return;
   // Yalnızca kademe SAYISI okunur; fiyatı sunucu belirler
   withAccount(socket, ack, (acc) => store.buyTierSkip(acc, p && Number.isInteger(p.count) ? p.count : 0));
 }
 function handleBuyArchive(socket, p, ack) {
+  if (denyAck(ack, 'offers')) return;
   // Yalnızca ürün KİMLİĞİ okunur; arşivde olup olmadığını ve fiyatı sunucu belirler
   withAccount(socket, ack, (acc) => store.buyArchive(acc, p && typeof p.id === 'string' ? p.id.slice(0, 60) : ''));
 }
@@ -1728,7 +1906,8 @@ function actionContext(socket, action) {
 
 /**
  * Eğitim adımı: yalnızca sunucunun KABUL ettiği gerçek eylemlerden. Dört adım da görülünce hesap bayrağı
- * hasCompletedTutorial kapanır. Eğitim HİÇBİR ödül (Jeton vb.) vermez.
+ * hasCompletedTutorial kapanır ve (Revizyon 57) tek seferlik ödül verilir: TUTORIAL.rewardTokens Jeton + rewardXp XP.
+ * Önce atlayan hesap bayrağı zaten almıştır: completeTutorial `already_done` döner, ödül VERİLMEZ.
  */
 function tutorialNote(ctx, kind) {
   const { room, player } = ctx;
@@ -1741,20 +1920,28 @@ function tutorialNote(ctx, kind) {
   if (!acc) return;
   const res = store.completeTutorial(acc);
   if (res.ok) {
-    io.to(player.id).emit(NET_EVENTS.TUTORIAL_COMPLETE, { wallet: store.wallet(acc) });
+    store.addTokens(acc, TUTORIAL.rewardTokens);
+    store.addXp(acc, TUTORIAL.rewardXp);
+    io.to(player.id).emit(NET_EVENTS.TUTORIAL_COMPLETE, { wallet: store.wallet(acc), reward: { tokens: TUTORIAL.rewardTokens, xp: TUTORIAL.rewardXp } });
     pushAccount(player.id, acc);
   }
 }
 
 /**
- * tutorial:skip (ack): Revizyon 48'den beri eğitim ZORUNLUDUR; atlama YOKTUR. Olay yalnızca eski istemciler için kayıtlı kalır
- * ve her zaman reddedilir (bayrak değişmez, takip kapanmaz). Bayrak yalnızca 4 adım sunucuda doğrulanınca true olur.
+ * tutorial:skip (ack) - Revizyon 57: eğitim ATLANABİLİR. Hesap bayrağı kapanır (bir daha eğitim odası açılmaz) ama ödül VERİLMEZ
+ * (Jeton / XP yok). Yalnızca eğitimi henüz bitirmemiş hesap atlayabilir; ikinci çağrı `already_done` döner.
+ * Odada eğitim izleyicisi varsa `skipped` olur: sonradan adım görülse bile bitiş / ödül işlenmez.
  */
 function handleTutorialSkip(socket, ack) {
   const done = typeof ack === 'function' ? ack : noop;
   const acc = store.get(socket.data.accountId);
   if (!acc) return done({ ok: false, reason: 'no_account' });
-  done({ ok: false, reason: 'not_allowed', wallet: store.wallet(acc) });
+  const room = rooms.get(socket.data.roomId);
+  if (room && room.tutorial) room.tutorial.skipped = true;
+  const res = store.completeTutorial(acc);
+  if (!res.ok) return done({ ok: false, reason: res.reason, wallet: store.wallet(acc) });
+  pushAccount(socket.id, acc);
+  done({ ok: true, skipped: true, wallet: store.wallet(acc) });
 }
 
 function handleAttack(socket, p) {
@@ -1927,6 +2114,7 @@ function handleRetreat(socket, p) {
 function handleBomb(socket, p) {
   const ctx = actionContext(socket, 'bomb');
   if (!ctx) return;
+  if (!LIVE.isOn('bombs')) return reply(socket, 'bomb', { ok: false, reason: 'feature_disabled', flag: 'bombs' }); // yalnızca YENİ bomba; havadakiler sürer
   const { g, owner, player } = ctx;
   const acc = store.get(player.accountId);
   const def = p && typeof p.bomb === 'string' && Object.prototype.hasOwnProperty.call(BOMBS, p.bomb)
@@ -2038,6 +2226,21 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.ACCOUNT_LOGOUT, (p, ack) => handleAccountLogout(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.ACCOUNT_DELETE, (p, ack) => handleAccountDelete(socket, p, typeof p === 'function' ? p : ack));
   on(NET_EVENTS.LEADERBOARD_GET, (p, ack) => handleLeaderboard(socket, p, ack));
+  on(NET_EVENTS.PLAYER_VIEW, (p, ack) => handlePlayerView(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_FRIENDS, (p, ack) => handleFriends(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_FRIEND_ACT, (p, ack) => handleFriendAct(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_MINE, (p, ack) => handleClanMine(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_SEARCH, (p, ack) => handleClanSearch(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_CREATE, (p, ack) => handleClanCreate(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_JOIN, (p, ack) => handleClanJoin(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_ACT, (p, ack) => handleClanAct(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CHAT_LIST, (p, ack) => handleChatList(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CHAT_SEND, (p, ack) => handleChatSend(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_BLOCK, (p, ack) => handleBlock(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_BLOCKED, (p, ack) => handleBlocked(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_REPORT, (p, ack) => handleReport(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_INVITE, (p, ack) => handleInvite(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_INVITE_REDEEM, (p, ack) => handleInviteRedeem(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_RENAME, (p, ack) => handleRename(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_BUY_FLAG, (p, ack) => handleBuyFlag(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_EQUIP_FLAG, (p, ack) => handleEquipFlag(socket, p, ack));
@@ -2065,6 +2268,16 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.ACTION_BOMB, (p) => handleBomb(socket, p));
 
   socket.on('disconnect', (reason) => {
+    try {
+      const la = store.get(socket.data.accountId);
+      if (la) {
+        ensureSocial(la); la.lastSeenAt = Date.now(); store._markDirty();
+        // Susturmalar OTURUMLUKTUR: hesabın son bağlantısı kopunca silinir
+        let other = false;
+        for (const s of io.sockets.sockets.values()) if (s !== socket && s.data && s.data.accountId === la.id) other = true;
+        if (!other) clans.clearMutes(la.id);
+      }
+    } catch (_) { /* son görülme süs */ }
     try {
       leaveRoom(socket);
     } catch (err) {
@@ -2233,6 +2446,8 @@ function persistAll() {
     ['oda yedeği', () => persistSnapshots()],
     ['IP kayıtları', () => ipGuard.flush()],
     ['hesaplar', () => store.flush()],
+    ['klanlar', () => clans.flush()],
+    ['şikayetler', () => reports.flush()],
   ];
   for (const [what, fn] of steps) {
     try {

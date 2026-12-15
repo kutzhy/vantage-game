@@ -3,6 +3,8 @@
 // ENVANTER: sahip olduğun her şeyi tek yerde gör ve doğrudan KUŞAN.
 //
 //   KATEGORİLER (iki satır çip): BAYRAK + 12 kozmetik yuvası + İŞARET
+//   YÜKLÜ ŞERİDİ (Revizyon 74): kuşanılan ürünler tek satırda; dokununca kategorisine gider. SIRA düğmesi: KATALOG / NADİRLİK.
+//   ÖNİZLEME (Revizyon 74): kart gövdesine dokunmak MAĞAZANIN alt sayfa önizlemesini açar (kod paylaşılır, tekrar yok).
 //   SÜZGEÇ    : "SADECE SAHİP OLDUKLARIM" (varsayılan AÇIK). Kapalıyken sahip olmadıkların da
 //               listelenir; bunlar KİLİTLİ görünür ve nasıl edinileceği yazar (Jeton / kazan / lig).
 //   KART      : önizleme + ad + nadirlik + tek düğme
@@ -16,12 +18,16 @@
 //   Dokunuş eşleştirmesi elle yapılır (MAĞAZA ile aynı model): kısa dokunuş = eylem, sürükleme = kaydırma.
 // =====================================================================
 import Phaser from 'phaser';
-import { previewTick } from '../ui/UiRuntime.js';
+import { previewTick, runtime } from '../ui/UiRuntime.js';
+import { StoreScene } from './StoreScene.js';
+import { nextAngle, swipeDir } from '../ui/StoreUi.js';
+import { rarityRank } from '../ui/StoreSort.js';
+import { mixColor } from '../ui/ShipArt.js';
 import { TOUCH, applySafeViewport } from '../ui/Layout.js';
 import { RANKED } from '../config.js';
 import { FLAG_CATALOG, drawFlag, RARITY } from '../data/flags.js';
 import {
-  COSMETIC_TYPES, COSMETIC_RARITY, SELF_ONLY_SLOTS, getCosmeticsByType, cosmeticLock, earnText, isPrestigeItem,
+  COSMETIC_RARITY, SELF_ONLY_SLOTS, getCosmeticsByType, cosmeticLock, earnText, isPrestigeItem,
 } from '../data/cosmetics.js';
 import { EMOTES, emotePrice } from '../data/emotes.js';
 import {
@@ -40,6 +46,8 @@ import { fadeIn, fadeTo } from '../utils/Transitions.js';
 export const INV_HEADER_H = 50;
 export const INV_CHIP_H = 30;
 export const INV_CHIP_ROWS = 2;
+export const INV_STRIP_H = 34;
+export const TONE_MS = 200;
 export const INV_CARD_W = 104;
 export const INV_CARD_H = 142;
 export const INV_GAP = 8;
@@ -85,6 +93,10 @@ export class InventoryScene extends Phaser.Scene {
 
     this.cat = 'flag';
     this.onlyOwned = true; // "Sadece Sahip Olduklarım"
+    this.sortMode = 'catalog'; // 'catalog' | 'rarity'
+    this._eqSnap = null; // sıralama anındaki kuşanılanlar (kuşanınca kart yerinden SIÇRAMASIN)
+    this._tone = null;
+    this._modal = null; this._pv = null; this._pvDrag = null; this._previewAnim = null; this._justBought = null; this._deal = null;
     this.scroll = 0;
     this.vel = 0;
     this._drag = null;
@@ -134,6 +146,18 @@ export class InventoryScene extends Phaser.Scene {
     this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 30, () => this._toggleFilter(), {
       depth: 22, size: 11, audio: this.audio, icon: 'check', iconSize: 14,
     });
+    this.sortBtn = button(this, 'SIRA: KATALOG', 150, INV_STRIP_H - 6, () => this._toggleSort(), { depth: 22, size: 11, audio: this.audio });
+    this.stripLabel = text(this, 0, 0, 'YÜKLÜ', 10, THEME_CSS.textDim, true, 22);
+    this.stripNone = text(this, 0, 0, 'Kuşanılan ürün yok', 11, THEME_CSS.textDim, false, 22);
+    this.stripG = this.add.graphics().setDepth(22);
+    this.tiles = INV_CATEGORIES.map((c) => {
+      const hit = this.add.rectangle(0, 0, 10, 10, 0x000000, 0.001).setOrigin(0, 0).setDepth(23);
+      hit.setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this._setCategory(c.id); });
+      const txt = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${fs(9)}px`, fontStyle: '700', color: THEME_CSS.textSoft, resolution: RES }).setOrigin(0.5).setDepth(24);
+      const emo = this.add.text(0, 0, '', { fontFamily: EMOJI_FONT, fontSize: '14px', resolution: RES }).setOrigin(0.5).setDepth(24);
+      return { id: c.id, hit, txt, emo, show: false };
+    });
     this.chips = INV_CATEGORIES.map((c) =>
       button(this, c.label, 80, INV_CHIP_H - 4, () => this._setCategory(c.id), { depth: 22, size: 11, audio: this.audio })
     );
@@ -151,7 +175,12 @@ export class InventoryScene extends Phaser.Scene {
   }
 
   _top() {
-    return INV_HEADER_H + INV_CHIP_H * INV_CHIP_ROWS;
+    return INV_HEADER_H + INV_CHIP_H * INV_CHIP_ROWS + this._stripH();
+  }
+
+  /** Yüklü şeridi yalnız yeterince yüksek ekranda (kısa ekranda liste alanı öncelikli). */
+  _stripH() {
+    return this.h >= 360 ? INV_STRIP_H : 0;
   }
 
   _layoutHeader() {
@@ -163,6 +192,7 @@ export class InventoryScene extends Phaser.Scene {
     this.filterBtn.resize(fw, 30);
     this.filterBtn.setPos(this.w - 8 - fw, 10);
     this._refreshFilterBtn();
+    this._layoutStrip();
 
     const perRow = Math.ceil(INV_CATEGORIES.length / INV_CHIP_ROWS);
     const cw = this.w / perRow;
@@ -178,10 +208,90 @@ export class InventoryScene extends Phaser.Scene {
   _refreshFilterBtn() {
     this.filterBtn.setFill(this.onlyOwned ? COLORS.btnActive : COLORS.btn);
     this.filterBtn.setIcon(this.onlyOwned ? 'check' : null);
+    this.filterBtn.setLabel(`SAHİP OLDUKLARIM: ${this.onlyOwned ? 'AÇIK' : 'KAPALI'}`); // Revizyon 74: durum yazıyla da söylenir
+  }
+
+  /** Kategori için kuşanılan ürün (yoksa null). Gemi sekmesi: ilk kuşanılı gemi yuvası. */
+  _equippedItemOf(cat) {
+    const w = this.world;
+    if (cat === 'flag') return FLAG_CATALOG.find((f) => f.id === w.profile.equippedFlag) || null;
+    if (cat === 'emote') return null;
+    const slots = cat === 'ship' ? SHIP_SLOTS : [cat];
+    for (const slot of slots) {
+      const id = w.equippedCosmetic(slot);
+      if (id) { const it = getCosmeticsByType(slot).find((x) => x.id === id); if (it) return it; }
+    }
+    return null;
+  }
+
+  /** YÜKLÜ ŞERİDİ: kuşanılan her ürün için küçük karo; dokununca o kategoriye gider. */
+  _layoutStrip() {
+    const y = INV_HEADER_H + INV_CHIP_H * INV_CHIP_ROWS;
+    const on = this._stripH() > 0;
+    this.sortBtn.setVisible(on);
+    this.stripLabel.setVisible(on);
+    if (!on) {
+      this.stripG.clear();
+      this.stripNone.setVisible(false);
+      for (const t of this.tiles) { t.hit.setVisible(false); t.txt.setVisible(false); t.emo.setVisible(false); if (t.hit.input) t.hit.input.enabled = false; }
+      return;
+    }
+    const sw = Math.max(110, Math.min(150, this.w * 0.22));
+    this.sortBtn.resize(sw, INV_STRIP_H - 6);
+    this.sortBtn.setPos(this.w - 8 - sw, y + 3);
+    this.sortBtn.setLabel(this.sortMode === 'rarity' ? 'SIRA: NADİRLİK' : 'SIRA: KATALOG');
+    this.sortBtn.setFill(this.sortMode === 'rarity' ? COLORS.btnActive : COLORS.btn);
+    this.stripLabel.setPosition(8, y + INV_STRIP_H / 2 - 6);
+    const g = this.stripG;
+    g.clear();
+    const items = this.tiles.map((t) => ({ t, item: this._equippedItemOf(t.id) }));
+    const active = items.filter((x) => x.item);
+    this.stripNone.setPosition(56, y + INV_STRIP_H / 2 - 7).setVisible(active.length === 0);
+    const x0 = 56;
+    const room = this.w - 8 - sw - 8 - x0;
+    const tw = Math.max(22, Math.min(36, Math.floor(room / Math.max(1, active.length)) - 3));
+    const th = INV_STRIP_H - 8;
+    let x = x0;
+    for (const { t, item } of items) {
+      t.show = !!item;
+      t.hit.setVisible(!!item);
+      t.txt.setVisible(!!item);
+      t.emo.setVisible(false);
+      if (!item) { if (t.hit.input) t.hit.input.enabled = false; continue; }
+      if (t.hit.input) t.hit.input.enabled = true;
+      t.hit.setPosition(x, y + 4).setSize(tw, th);
+      if (t.hit.input && t.hit.input.hitArea) { t.hit.input.hitArea.width = tw; t.hit.input.hitArea.height = th; }
+      const rar = t.id === 'flag' ? RARITY[item.type] : COSMETIC_RARITY[item.rarity];
+      const col = rar ? rar.color : THEME.green;
+      g.fillStyle(t.id === this.cat ? COLORS.btnActive : THEME.card, 1);
+      g.fillRect(x, y + 4, tw, th);
+      g.lineStyle(t.id === this.cat ? 2 : 1, col, 1);
+      g.strokeRect(x + 0.5, y + 4.5, tw - 1, th - 1);
+      if (t.id === 'flag') {
+        drawFlag(g, x + 3, y + 8, tw - 6, th - 8, item.spec);
+        t.txt.setVisible(false);
+      } else if (t.id === 'emblem') {
+        t.emo.setText(item.icon).setPosition(x + tw / 2, y + 4 + th / 2).setVisible(true);
+        t.txt.setVisible(false);
+      } else {
+        const label = INV_CATEGORIES.find((c) => c.id === t.id).label;
+        t.txt.setText(label.slice(0, tw >= 30 ? 3 : 2)).setPosition(x + tw / 2, y + 4 + th / 2).setColor(THEME_CSS.text);
+      }
+      x += tw + 3;
+    }
+  }
+
+  _toggleSort() {
+    this.sortMode = this.sortMode === 'rarity' ? 'catalog' : 'rarity';
+    this._eqSnap = null;
+    this.scroll = 0;
+    this.vel = 0;
+    this._layoutAll();
   }
 
   _toggleFilter() {
     this.onlyOwned = !this.onlyOwned;
+    this._eqSnap = null;
     this.scroll = 0;
     this.vel = 0;
     this._layoutAll();
@@ -190,6 +300,7 @@ export class InventoryScene extends Phaser.Scene {
   _setCategory(id) {
     if (this.cat === id) return;
     this.cat = id;
+    this._eqSnap = null;
     this.scroll = 0;
     this.vel = 0;
     this._layoutAll();
@@ -232,9 +343,14 @@ export class InventoryScene extends Phaser.Scene {
       return { cat: ec, item, i, owned: this._isOwned(ec, item), equipped: this._isEquipped(ec, item) };
     });
     this._counts = { owned: all.filter((e) => e.owned).length, total: all.length };
-    const rank = (e) => (e.equipped ? 0 : e.owned ? 1 : 2);
+    // Revizyon 74: kuşanılanlar SIRALAMA ANINDAKİ duruma göre başa gider (kategori / süzgeç / sıra değişince yenilenir);
+    // KUŞAN'a basınca kart yerinde kalır, listenin başına SIÇRAMAZ.
+    if (!this._eqSnap) this._eqSnap = new Set(all.filter((e) => e.equipped).map((e) => `${e.cat}|${e.item.id}`));
+    const snap = this._eqSnap;
+    const rank = (e) => (snap.has(`${e.cat}|${e.item.id}`) ? 0 : e.owned ? 1 : 2);
+    const rar = this.sortMode === 'rarity' ? (e) => -rarityRank(e.item) : () => 0;
     const list = this.onlyOwned ? all.filter((e) => e.owned) : all;
-    return list.sort((a, b) => rank(a) - rank(b) || a.i - b.i);
+    return list.sort((a, b) => rank(a) - rank(b) || rar(a) - rar(b) || a.i - b.i);
   }
 
   _catLabel() {
@@ -245,7 +361,7 @@ export class InventoryScene extends Phaser.Scene {
   _refreshSub() {
     const { owned, total } = this._counts || { owned: 0, total: 0 };
     const name = this._catLabel();
-    this.sub.setText(`${name}: ${formatNumber(owned)} / ${formatNumber(total)} sahipsin`);
+    this.sub.setText(`${name}: ${formatNumber(owned)} / ${formatNumber(total)} envanterde`);
   }
 
   // -------------------------------------------------------------------
@@ -279,7 +395,7 @@ export class InventoryScene extends Phaser.Scene {
     if (!empty) return;
     const cx = this.w / 2;
     const cy = this._top() + this._viewH() / 2;
-    this.emptyText.setText(`${this._catLabel()} kategorisinde henüz ürünün yok.\nMağazadan edinebilir veya oynayarak kazanabilirsin.`);
+    this.emptyText.setText(`${this._catLabel()} kategorisinde ürün yok.\nMağazadan edinilebilir veya oynayarak kazanılabilir.`);
     this.emptyText.setWordWrapWidth(Math.max(220, this.w - 40));
     this.emptyText.setPosition(cx, cy - 22);
     this.emptyBtn.setPos(cx - this.emptyBtn.w / 2, cy + 26);
@@ -319,6 +435,7 @@ export class InventoryScene extends Phaser.Scene {
       .text(cw / 2, 8, '', { fontFamily: EMOJI_FONT, fontSize: '36px', resolution: RES })
       .setOrigin(0.5, 0);
     const icon = makeIcon(this, 'star', cw / 2, 30, 34, 0xffffff).setVisible(false);
+    const eye = makeIcon(this, 'eye', cw - 11, 53, 14, THEME.textSoft).setVisible(false); // Revizyon 74: karta dokunmak = ÖNİZLE
     const name = this.add
       .text(cw / 2, 58, '', {
         fontFamily: FONT, fontSize: `${fs(11)}px`, fontStyle: '500', color: THEME_CSS.text, align: 'center',
@@ -341,7 +458,7 @@ export class InventoryScene extends Phaser.Scene {
     // KUŞANILDI etiketi (sol üst köşe)
     const tagG = this.add.graphics();
     const tag = this.add
-      .text(0, 0, '', { fontFamily: FONT, fontSize: `${fs(9)}px`, fontStyle: '700', color: THEME_CSS.text, resolution: RES })
+      .text(0, 0, '', { fontFamily: FONT, fontSize: `${fs(10)}px`, fontStyle: '700', color: THEME_CSS.text, resolution: RES })
       .setOrigin(0.5)
       .setVisible(false);
     // Düğme (görünüm; dokunma elle eşleştirilir)
@@ -349,11 +466,11 @@ export class InventoryScene extends Phaser.Scene {
     const btnTxt = this.add
       .text(cw / 2, ch - 8 - BTN_H / 2, '', { fontFamily: FONT, fontSize: `${fs(13)}px`, fontStyle: '700', color: THEME_CSS.text, resolution: RES })
       .setOrigin(0.5);
-    const container = this.add.container(0, 0, [bg, plateG, gfx, emoji, icon, name, sub, rar, tagG, tag, btnG, btnTxt]);
+    const container = this.add.container(0, 0, [bg, plateG, gfx, emoji, icon, eye, name, sub, rar, tagG, tag, btnG, btnTxt]);
     this.gridView.add(container);
     return {
-      container, bg, plate: plateH, gfx, emoji, icon, name, sub, rar, tagG, tag, btnG, btnTxt, cw, ch,
-      index: -1, stamp: '', frameItem: null, state: '',
+      container, bg, plate: plateH, gfx, emoji, icon, eye, name, sub, rar, tagG, tag, btnG, btnTxt, cw, ch,
+      index: -1, stamp: '', frameItem: null, state: '', key: '',
     };
   }
 
@@ -378,8 +495,8 @@ export class InventoryScene extends Phaser.Scene {
     card.tagG.clear();
     if (!show) { card.tag.setText('').setVisible(false); return; }
     const label = 'KUŞANILDI';
-    const tw = Math.round(label.length * fs(9) * 0.6) + 12;
-    const th = 14;
+    const tw = Math.round(label.length * fs(10) * 0.6) + 12;
+    const th = 16;
     card.tagG.fillStyle(THEME.greenDeep, 1);
     card.tagG.fillRect(0, 0, tw, th);
     card.tagG.lineStyle(1, THEME.green, 0.9);
@@ -410,6 +527,7 @@ export class InventoryScene extends Phaser.Scene {
     const item = e.item;
     const stamp = `${e.cat}|${item.id}|${e.owned ? 1 : 0}|${e.equipped ? 1 : 0}`;
     card.frameItem = e.cat === 'frame' ? item : null; // animasyon için
+    card.key = `${e.cat}|${item.id}`;
     if (card.index === index && card.stamp === stamp) return;
     card.index = index;
     card.stamp = stamp;
@@ -424,6 +542,7 @@ export class InventoryScene extends Phaser.Scene {
     card.emoji.setVisible(false);
     card.icon.setVisible(false);
     this._decorateTag(card, e.equipped);
+    card.eye.setVisible(e.owned && e.cat !== 'emote'); // önizlenebilir
 
     // ---- Alt satır + düğme ----
     if (e.cat === 'emote') {
@@ -544,6 +663,10 @@ export class InventoryScene extends Phaser.Scene {
   // GİRDİ: sürükle-kaydır + dokunuş
   // -------------------------------------------------------------------
   _onDown(pointer, over) {
+    if (this._modal) { // önizleme açık: yalnız açı kaydırması (mağazayla aynı)
+      if (this._pv && this._pvHit(pointer)) this._pvDrag = { id: pointer.id, startX: pointer.x, lastX: pointer.x };
+      return;
+    }
     if (over && over.length > 0) return; // başlık / çip / süzgeç / boş ekran düğmesi
     if (pointer.y < this._top()) return;
     this._drag = { id: pointer.id, startY: pointer.y, lastY: pointer.y, t: this.time.now, moved: false };
@@ -551,6 +674,8 @@ export class InventoryScene extends Phaser.Scene {
   }
 
   _onMove(pointer) {
+    const pd = this._pvDrag;
+    if (pd && pointer.id === pd.id) { pd.lastX = pointer.x; return; }
     const d = this._drag;
     if (!d || pointer.id !== d.id) return;
     const dy = pointer.y - d.lastY;
@@ -564,6 +689,13 @@ export class InventoryScene extends Phaser.Scene {
   }
 
   _onUp(pointer) {
+    const pd = this._pvDrag;
+    if (pd && pointer.id === pd.id) {
+      this._pvDrag = null;
+      const dir = swipeDir(pd.lastX - pd.startX);
+      if (dir !== 0) this._setAngle(nextAngle(this._pv ? this._pv.angle : 0, dir));
+      return;
+    }
     const d = this._drag;
     if (!d || pointer.id !== d.id) return;
     this._drag = null;
@@ -612,9 +744,8 @@ export class InventoryScene extends Phaser.Scene {
       this.equip(e);
       return;
     }
-    // Kartın gövdesine dokunma: bilgi göster (yanlışlıkla kuşanmayı önler)
-    const info = e.cat === 'flag' ? 'Bayrak haritada isminin üstünde görünür.' : COSMETIC_TYPES[e.cat].help;
-    this.toasts.show(`${item.name}: ${info}`, 'info');
+    // Kartın gövdesine dokunma: MAĞAZANIN alt sayfa önizlemesi (yanlışlıkla kuşanmayı da önler)
+    this._openPreview(item);
   }
 
   _lockedText(e) {
@@ -627,14 +758,23 @@ export class InventoryScene extends Phaser.Scene {
     return `${item.name}: Mağazadan ${formatNumber(item.price)} Jeton ile alınır.`;
   }
 
+  // ---- Mağaza önizlemesinin ihtiyaç duyduğu küçük köprüler (önizleme kodu StoreScene'den paylaşılır) ----
+  _ownsItem(item) { return item.spec ? this.world.ownsFlag(item.id) : this.world.ownsCosmetic(item.id); }
+
+  _priceOf(item) { return item.price || 0; }
+
+  _toggleCosmetic(item) { return this.equip({ cat: item.type, item }); }
+
+  _toggleEquip(item) { return this.equip({ cat: 'flag', item }); }
+
   _failText(res, fallback) {
     switch (res && res.reason) {
-      case 'offline': return 'Sunucuya bağlı değilsiniz.';
-      case 'timeout': return 'Sunucu yanıt vermedi, tekrar deneyin.';
-      case 'not_owned': return 'Bu ürün hesabınızda yok (liste yenileniyor).';
+      case 'offline': return 'Sunucu bağlantısı yok.';
+      case 'timeout': return 'Sunucu yanıt vermedi. Tekrar denenebilir.';
+      case 'not_owned': return 'Bu ürün hesapta yok (liste yenileniyor).';
       case 'unknown_flag': return 'Bilinmeyen bayrak.';
       case 'unknown_cosmetic': return 'Bilinmeyen ürün.';
-      case 'no_account': return 'Hesap doğrulanıyor, birkaç saniye sonra tekrar deneyin.';
+      case 'no_account': return 'Hesap doğrulanıyor. Birkaç saniye sonra tekrar denenebilir.';
       case 'busy': return 'Önceki işlem sürüyor…';
       default: return fallback;
     }
@@ -651,10 +791,12 @@ export class InventoryScene extends Phaser.Scene {
     const item = e.item;
     try {
       const wasEquipped = this._isEquipped(e.cat, item);
+      if (!wasEquipped && !runtime.reduceMotion) this._tone = { key: `${e.cat}|${item.id}`, t0: null };
       const res = e.cat === 'flag'
         ? await w.equipFlag(wasEquipped ? null : item.id)
         : await w.equipCosmetic(e.cat, wasEquipped ? null : item.id);
       if (res && res.ok) {
+        if (!wasEquipped && this.audio) this.audio.play('stamp'); // mat damga sesi
         if (e.cat === 'flag') {
           this.toasts.show(wasEquipped ? 'Bayrak çıkarıldı.' : `${item.name} bayrağı kuşanıldı.`, 'good');
         } else {
@@ -666,6 +808,7 @@ export class InventoryScene extends Phaser.Scene {
         }
         return res;
       }
+      this._tone = null;
       this.toasts.show(this._failText(res, 'Kuşanılamadı.'), 'warn');
       if (res && (res.reason === 'not_owned' || res.reason === 'no_account')) w.network.refreshAccount();
       return res;
@@ -701,6 +844,15 @@ export class InventoryScene extends Phaser.Scene {
       this._applyScroll();
       if (this.scroll <= 0 || this.scroll >= this._maxScroll()) this.vel = 0;
     }
+    // Kuşanma geçişi: kart zemini ~200 ms'de yeşil tona döner (parlama yok; Hareketi azalt: anında)
+    if (this._tone && this._grid) {
+      const tn = this._tone;
+      if (tn.t0 === null) tn.t0 = time;
+      const k = Math.min(1, (time - tn.t0) / TONE_MS);
+      for (const c of this._grid.pool) if (c.key === tn.key && c.container.visible) c.bg.setFillStyle(mixColor(THEME.card, OK_FILL, k), 1);
+      if (k >= 1) this._tone = null;
+    }
+    if (this._modal && previewTick(this, time)) this._animatePreview(time);
     // Çerçeve kartları canlı önizleme
     if (this.cat === 'frame' && this._grid && previewTick(this, time)) {
       for (const c of this._grid.pool) {
@@ -710,3 +862,7 @@ export class InventoryScene extends Phaser.Scene {
     this.toasts.update(time, this.w / 2, this.h - 10);
   }
 }
+
+// Önizleme alt sayfası MAĞAZAYLA ORTAKTIR: aynı yöntemler (tek kaynak) envanter sahnesine de bağlanır.
+export const SHARED_PREVIEW_METHODS = Object.freeze(['_openPreview', '_drawPreviewScene', '_drawItemPreview', '_animatePreview', '_closeModal', '_setAngle', '_pvHit']);
+for (const k of SHARED_PREVIEW_METHODS) InventoryScene.prototype[k] = StoreScene.prototype[k];

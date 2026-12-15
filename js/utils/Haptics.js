@@ -6,15 +6,13 @@
 //     Paket ilk kullanımda tembel (lazy) yüklenir; web derlemesini şişirmez.
 //   - Tarayıcıda navigator.vibrate varsa (Android Chrome) onunla yedeklenir;
 //     yoksa (masaüstü / iOS Safari) sessizce hiçbir şey yapmaz.
-//   - Ayar localStorage'da saklanır (ses panelinden açılıp kapatılır).
+//   - Seviye ayar servisinde (GameSettings, 'vantage_settings_v1') saklanır; bu sınıf kendi depolama anahtarı TUTMAZ (Revizyon 80).
 //   - Çok sık çağrılar kısıtlanır (fetih yağmurunda titreşim spamı olmaz).
 //
 //   attachToWorld(world): oyun olaylarını titreşime bağlar
 //     bomba isabeti (şiddetli) · fetih (hafif) · ihanet · füze uyarısı ·
 //     elenme · maç sonu.
 // =====================================================================
-const STORAGE_KEY = 'vantage_haptics_v1';
-
 // Web yedeği için titreşim kalıpları (ms)
 const WEB_IMPACT = Object.freeze({ light: 8, medium: 20, heavy: 45 });
 const WEB_NOTIFY = Object.freeze({
@@ -30,23 +28,8 @@ class HapticsService {
     this._plugin = null;
     this._loading = null;
     this._last = 0;
-    this._load();
-  }
-
-  _load() {
-    try {
-      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-      if (raw) {
-        const s = JSON.parse(raw);
-        if (typeof s.enabled === 'boolean') this.enabled = s.enabled;
-      }
-    } catch (_) { /* yoksay */ }
-  }
-
-  _save() {
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify({ enabled: this.enabled }));
-    } catch (_) { /* yoksay */ }
+    this._warned = new Set(); // FÜZE GELİYOR titreşimi verilen füze kimlikleri
+    this.lastOnLevel = 'normal'; // kapatmadan önceki seviye (ses paneli düğmesi geri açarken kullanır)
   }
 
   isEnabled() { return this.enabled; }
@@ -59,6 +42,7 @@ class HapticsService {
     if (!['off', 'low', 'normal', 'strong'].includes(level)) return false;
     this.level = level;
     this.enabled = level !== 'off';
+    if (level !== 'off') this.lastOnLevel = level;
     return true;
   }
 
@@ -77,9 +61,9 @@ class HapticsService {
 
   setEnabled(v) {
     this.enabled = !!v;
-    if (this.enabled && this.level === 'off') this.level = 'normal';
+    if (this.enabled && this.level === 'off') this.level = this.lastOnLevel || 'normal';
     if (!this.enabled) this.level = 'off';
-    this._save();
+    else this.lastOnLevel = this.level;
     if (this.enabled) this.impact('light', 0);
   }
 
@@ -165,8 +149,14 @@ class HapticsService {
       world.on('combat', (e) => {
         const me = world.youOwner;
         switch (e.type) {
+          case 'bomb:warning':
           case 'bomb:launch':
-            if (e.target === me && e.attacker !== me) this.notify('warning', 400);
+            // FÜZE GELİYOR: orta şiddet, füze başına bir kez (uyarı + fırlatma olayı aynı id ile gelebilir)
+            if (e.target === me && e.attacker !== me && !this._warned.has(e.id)) {
+              this._warned.add(e.id);
+              if (this._warned.size > 32) this._warned.delete(this._warned.values().next().value);
+              this.impact('medium', 0);
+            }
             break;
           case 'bomb:explode': {
             const hitMe = Array.isArray(e.victims) && e.victims.includes(me);
@@ -185,6 +175,9 @@ class HapticsService {
           case 'eliminated':
             if (e.owner === me) this.notify('error', 0);
             break;
+          case 'building:captured': // Revizyon 63: bina devrinde (alan ya da veren) hafif titreşim
+            if (me !== 0 && (e.attacker === me || e.owner === me)) this.impact('light', 0);
+            break;
           case 'alliance:formed':
             if (e.a === me || e.b === me) this.notify('success', 0);
             break;
@@ -194,6 +187,7 @@ class HapticsService {
       })
     );
 
+    offs.push(world.on('buildDone', () => this.impact('light', 0))); // Revizyon 64: inşa tamam "tık"
     offs.push(world.on('lastMinute', () => this.notify('warning', 0)));
     offs.push(world.on('countdown', (e) => { if (e.sec <= 3) this.impact('medium', 0); }));
     offs.push(world.on('matchEnd', (e) => this.notify(e.youWon ? 'success' : 'error', 0)));

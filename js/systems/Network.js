@@ -38,6 +38,7 @@ import { io } from 'socket.io-client';
 import { NET_EVENTS } from '../config.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
 import { runtime } from '../ui/UiRuntime.js';
+import { APP_VERSION } from '../data/legal.js';
 
 export { NET_STATUS };
 
@@ -369,7 +370,7 @@ export class Network extends Emitter {
 
   _sendHello() {
     if (!this.account && this.deferGuestHello) return false; // giriş ekranı bekleniyor: hesap açma
-    const sent = this._send(NET_EVENTS.ACCOUNT_HELLO, this.account ? { ...this.account } : {});
+    const sent = this._send(NET_EVENTS.ACCOUNT_HELLO, { ...(this.account || {}), clientVersion: APP_VERSION });
     if (sent) this._lastHelloAt = Date.now();
     return sent;
   }

@@ -31,6 +31,10 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon } from '../ui/Icons.js';
 import { Haptics } from '../utils/Haptics.js';
 import { fadeIn } from '../utils/Transitions.js';
+import { EconomyFx } from '../ui/EconomyFx.js';
+import { ACH_CATEGORIES, achDisplay, filterAch, newlyUnlocked, showAchBanner } from '../ui/SocialUi.js';
+import { breathAlpha } from '../ui/StoreUi.js';
+import { runtime } from '../ui/UiRuntime.js';
 
 const HEADER_H = 50;
 const TAB_H = 38;
@@ -62,8 +66,10 @@ export class QuestScene extends Phaser.Scene {
     this.tab = data && data.tab === 'ach' ? 'ach' : 'quests';
     this.scroll = 0;
     this.vel = 0;
+    this.achCat = 'all';
     this._drag = null;
     this._hits = [];
+    this._breathers = [];
     this._busy = false;
     this._unsubs = [];
     this._contentH = 0;
@@ -73,6 +79,7 @@ export class QuestScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.bg);
     fadeIn(this);
     this.toasts = new ToastManager(this);
+    this.econ = new EconomyFx(this, { audio: this.audio, depth: 60 }); // Revizyon 64: ödül yazıları / başarım bandı
 
     this.content = this.add.container(0, this._top()).setDepth(5);
 
@@ -84,7 +91,8 @@ export class QuestScene extends Phaser.Scene {
     this.input.on('pointerup', this._onUp, this);
     this.input.on('pointerupoutside', this._onUp, this);
 
-    this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this._watchUnlocks(); // taban çizgisi
+    this._unsubs.push(this.world.on('profile', () => { this._rebuild(); this._watchUnlocks(); }));
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
   }
@@ -94,6 +102,7 @@ export class QuestScene extends Phaser.Scene {
     this._unsubs = [];
     this.scale.off('resize', this._onResize, this);
     if (this.toasts) this.toasts.destroy();
+    if (this.econ) this.econ.destroy();
   }
 
   // -------------------------------------------------------------------
@@ -168,6 +177,7 @@ export class QuestScene extends Phaser.Scene {
   _rebuild() {
     this.content.removeAll(true);
     this._hits = [];
+    this._breathers = [];
     const p = this.world.profile;
     const y = this.tab === 'quests' ? this._buildQuests(p) : this._buildAch(p);
     this._contentH = y + 16;
@@ -201,7 +211,7 @@ export class QuestScene extends Phaser.Scene {
     );
     const states = questStates(p.progress);
     if (states.length === 0) {
-      this._add(text(this, left, y + 10, 'Görevler sunucudan yükleniyor… Bağlantını kontrol et.', 14, THEME_CSS.textSoft, false, 5));
+      this._add(text(this, left, y + 10, 'Görevler sunucudan alınıyor… Bağlantı kontrol edilmeli.', 14, THEME_CSS.textSoft, false, 5));
       return y + 40;
     }
     for (const st of states) {
@@ -218,7 +228,18 @@ export class QuestScene extends Phaser.Scene {
       'Başarımlar kalıcıdır. Tamamlananları TOPLA ile al: Jeton hemen eklenir, özel kozmetik kimlik / harita sekmelerinde açılır.',
       y, left, total
     );
-    const states = achievementStates(p.progress, p);
+    const allStates = achievementStates(p.progress, p);
+    // Kategori sekmeleri (TÜMÜ / MAÇ / SAVAŞ / İNŞA / RÜTBE)
+    const chipW = Math.floor((total - GAP * (ACH_CATEGORIES.length - 1)) / ACH_CATEGORIES.length);
+    ACH_CATEGORIES.forEach((c, i) => {
+      const cx = left + i * (chipW + GAP);
+      const on = c.id === this.achCat;
+      this._add(rect(this, cx, y, chipW, 28, on ? COLORS.btnActive : THEME.btn, 1, 5, on ? THEME.gold : null));
+      this._add(text(this, cx + chipW / 2, y + 14, c.label, 11, on ? THEME_CSS.text : THEME_CSS.textDim, true, 6).setOrigin(0.5));
+      this._hits.push({ x: cx, y, w: chipW, h: 28, fn: () => { this.achCat = c.id; this.scroll = 0; this._rebuild(); } });
+    });
+    y += 28 + GAP;
+    const states = filterAch(allStates, this.achCat);
     // Önce toplanmayı bekleyenler, sonra devam edenler, en sonda alınmışlar (yerleşik sırayı korur)
     const rank = (s) => (s.done && !s.claimed ? 0 : s.claimed ? 2 : 1);
     const sorted = states.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((o) => o.s);
@@ -235,6 +256,10 @@ export class QuestScene extends Phaser.Scene {
     const fill = claimable ? CLAIM_FILL : THEME.card;
     const stroke = claimable ? THEME.gold : THEME.line;
     this._add(rect(this, x, y, w, h, fill, st.claimed ? 0.65 : 1, 5, stroke));
+    if (claimable) {
+      // Revizyon 67: tamamlanan görev: altın çerçeve + ≤0,3 Hz ton nefesi (Hareketi azalt'ta sabit)
+      this._breathers.push(this._add(rect(this, x - 1, y - 1, w + 2, h + 2, 0x000000, 0, 8, THEME.gold)));
+    }
     return claimable;
   }
 
@@ -259,7 +284,8 @@ export class QuestScene extends Phaser.Scene {
     const q = st.quest;
     const claimable = this._cardBase(x, y, w, QUEST_H, st);
     const tier = QUEST_TIERS[q.tier];
-    // Zorluk etiketi
+    // Zorluk renk şeridi (sol kenar) + etiketi
+    this._add(rect(this, x, y, 4, QUEST_H, TIER_FILL[q.tier], st.claimed ? 0.6 : 1, 7));
     this._add(rect(this, x + 10, y + 9, 56, 18, TIER_FILL[q.tier], 1, 6));
     this._add(text(this, x + 38, y + 18, tier.label, 10, THEME_CSS.text, true, 7).setOrigin(0.5));
     // Görev metni
@@ -279,8 +305,9 @@ export class QuestScene extends Phaser.Scene {
     const claimable = this._cardBase(x, y, w, ACH_H, st);
     const boxW = 88;
     const textW = w - boxW - 36;
-    this._add(text(this, x + 10, y + 8, a.name, 15, st.claimed ? THEME_CSS.textDim : THEME_CSS.text, true, 6));
-    const desc = this._add(text(this, x + 10, y + 28, a.desc, 11, THEME_CSS.textSoft, false, 6));
+    const disp = achDisplay(st);
+    this._add(text(this, x + 10, y + 8, disp.name, 15, st.claimed || disp.hidden ? THEME_CSS.textDim : THEME_CSS.text, true, 6));
+    const desc = this._add(text(this, x + 10, y + 28, disp.desc, 11, THEME_CSS.textSoft, false, 6));
     desc.setWordWrapWidth(textW);
     this._progressBar(x + 10, y + 64, textW, st.ratio, claimable || st.claimed ? THEME.green : THEME.gold);
     const shown = Math.min(st.value, a.target);
@@ -305,6 +332,7 @@ export class QuestScene extends Phaser.Scene {
       if (res && res.ok) {
         if (this.audio) this.audio.play('coin');
         Haptics.impact('medium', 80);
+        this._claimFx(kind, id, res);
         const parts = [];
         if (res.tokens > 0) parts.push(`+${res.tokens} Jeton`);
         if (res.xp > 0) parts.push(`+${res.xp} XP`);
@@ -320,6 +348,23 @@ export class QuestScene extends Phaser.Scene {
     } finally {
       this._busy = false;
       this._rebuild();
+    }
+  }
+
+  /**
+   * Revizyon 64: ödül toplama geri bildirimi (B): düğmeden ödül yazıları kendi renginde süzülür (Jeton buz mavisi, XP yeşil);
+   * başarımda ayrıca üstten inen "BAŞARIM TAMAMLANDI" bandı + madalya sıçraması.
+   */
+  _claimFx(kind, id, res) {
+    if (!this.econ) return;
+    const hit = (this._hits || []).find((h) => h.id === id);
+    const x = hit ? hit.x + hit.w / 2 : this.w / 2;
+    const y = hit ? hit.y : this.h / 2;
+    let dy = 0;
+    if (res.tokens > 0) { this.econ.gain(x, y - dy, `+${res.tokens} JETON`, 'token'); dy += 20; }
+    if (res.xp > 0) { this.econ.gain(x, y - dy, `+${res.xp} XP`, 'xp'); dy += 20; }
+    if (kind === 'achievement') {
+      this.econ.banner({ x: this.w / 2, y: 76, title: 'BAŞARIM TAMAMLANDI', sub: res.tokens > 0 ? `+${res.tokens} JETON` : '', ink: 0xdcb26a, holdMs: 1800 });
     }
   }
 
@@ -385,7 +430,19 @@ export class QuestScene extends Phaser.Scene {
     this._rebuild();
   }
 
+  /** Yeni açılan başarım için mat bant (ilk çağrı yalnızca taban çizgisini kurar). */
+  _watchUnlocks() {
+    const p = this.world.profile;
+    const fresh = newlyUnlocked(achievementStates(p.progress, p));
+    if (fresh.length) showAchBanner(this, fresh, this.audio);
+  }
+
   update(time, delta) {
+    if (this._breathers.length) {
+      const a = breathAlpha(time, runtime.reduceMotion);
+      this._breathers = this._breathers.filter((b) => b && b.active !== false);
+      for (const b of this._breathers) b.setAlpha(a);
+    }
     // Atalet
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scroll += this.vel * (delta / 16);

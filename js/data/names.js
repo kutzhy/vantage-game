@@ -12,6 +12,7 @@
 // (bkz. REVIZE_NOTLARI Revizyon 35, dürüst zayıflıklar).
 // =====================================================================
 import { LOBBY } from '../config.js';
+import { COMMON } from '../i18n/tr.js';
 
 export const NAME_RULES = Object.freeze({
   minLength: 3,
@@ -24,14 +25,14 @@ export const NAME_REASON_TEXT = Object.freeze({
   name_too_short: `İsim en az ${NAME_RULES.minLength} karakter olmalı.`,
   name_too_long: `İsim en fazla ${NAME_RULES.maxLength} karakter olabilir.`,
   name_chars: 'İsimde yalnızca harf, rakam, boşluk, nokta, alt çizgi ve tire kullanılabilir.',
-  name_blocked: 'Bu isim uygun değil. Başka bir isim dene.',
-  same_name: 'Yeni isim şu anki isminle aynı.',
-  not_enough_tokens: 'Yeterli Jetonun yok.',
-  no_account: 'Hesap bağlantısı yok. Bağlantıyı kontrol et.',
-  rate_limited: 'Çok hızlı denedin. Biraz bekle.',
-  offline: 'Sunucuya bağlı değilsin. Bağlanınca tekrar dene.',
-  timeout: 'Sunucu cevap vermedi. Tekrar dene.',
-  error: 'İsim değiştirilemedi. Tekrar dene.',
+  name_blocked: 'Bu isim uygun değil. Başka bir isim seçilmeli.',
+  same_name: 'Yeni isim şu anki isimle aynı.',
+  not_enough_tokens: COMMON.not_enough_tokens,
+  no_account: 'Hesap bağlantısı yok. Bağlantı kontrol edilmeli.',
+  rate_limited: COMMON.rate_limited,
+  offline: 'Sunucu bağlantısı yok. Bağlanınca tekrar denenebilir.',
+  timeout: COMMON.timeout,
+  error: 'İsim değiştirilemedi. Tekrar denenebilir.',
 });
 
 const ALLOWED = /^[\p{L}\p{N} ._-]+$/u;
@@ -68,6 +69,8 @@ const BLOCKED_EXACT = Object.freeze([
 
 /** Ad kara listeye takılıyor mu? */
 export function isBlockedName(raw) {
+  // Saf rakam / simge dizileri ("455", "717") rakam-harf kıvrımıyla küfür sanılmasın (Bölüm 11, madde 14-B).
+  if (!/\p{L}/u.test(String(raw || ''))) return false;
   const f = foldForFilter(raw);
   if (!f) return false;
   if (BLOCKED_EXACT.includes(f)) return true;

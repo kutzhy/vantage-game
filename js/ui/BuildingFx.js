@@ -71,7 +71,7 @@ export function smokePuffs(now, seed = 0) {
         x: c.x + ph * 12 + Math.sin(ph * 6 + k) * 1.2,
         y: c.y - ph * 24,
         r: 3.6 + ph * 7.2,
-        a: 0.26 * Math.sin(Math.PI * Math.min(1, ph * 1.05)) * (1 - ph * 0.3),
+        a: 0.34 * Math.sin(Math.PI * Math.min(1, ph * 1.05)) * (1 - ph * 0.3),
       });
     }
   });

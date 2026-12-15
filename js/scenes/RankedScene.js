@@ -10,7 +10,7 @@
 // =====================================================================
 import Phaser from 'phaser';
 import { RANKED } from '../config.js';
-import { allLeagueGuides, leagueState, rankedSummary } from '../data/rankedGuide.js';
+import { allLeagueGuides, leagueState, rankedSummary, demotionRisk } from '../data/rankedGuide.js';
 import { fmtInt } from '../data/social.js';
 import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
@@ -42,6 +42,8 @@ export class RankedScene extends Phaser.Scene {
     this._applySafe();
     this._unsubs = [];
     this._sel = -1;          // yolda seçili lig (-1: mevcut lig)
+    this._scroll = 0;        // Revizyon 67: dikey lig merdiveni kaydırması
+    this._drag = null;
     this._info = null;       // açık NASIL İŞLER penceresi
     this.guides = allLeagueGuides();
 
@@ -54,6 +56,11 @@ export class RankedScene extends Phaser.Scene {
     this._rebuild();
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this.input.on('pointerdown', this._onDown, this);
+    this.input.on('pointermove', this._onMove, this);
+    this.input.on('pointerup', this._onUp, this);
+    this.input.on('pointerupoutside', this._onUp, this);
+    this.input.on('wheel', (_p, _o, _dx, dy) => this._scrollBy(dy), this);
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
   }
@@ -62,6 +69,10 @@ export class RankedScene extends Phaser.Scene {
     for (const off of this._unsubs) off();
     this._unsubs = [];
     this.scale.off('resize', this._onResize, this);
+    this.input.off('pointerdown', this._onDown, this);
+    this.input.off('pointermove', this._onMove, this);
+    this.input.off('pointerup', this._onUp, this);
+    this.input.off('pointerupoutside', this._onUp, this);
     if (this.toasts) this.toasts.destroy();
   }
 
@@ -92,6 +103,7 @@ export class RankedScene extends Phaser.Scene {
     this.sumLabel = title_(this, 0, 0, '', 24, THEME_CSS.text, 22);
     this.pips = [0, 1, 2].map(() => rect(this, 0, 0, 18, 6, THEME.line, 1, 22));
     this.lpBar = bar(this, 100, 10, PAL.gold, 22);
+    this.lpNotch = rect(this, 0, 0, 3, 18, THEME.text, 0.9, 23); // hedef çentiği: sonraki kademenin başı
     this.sumLp = text(this, 0, 0, '', 13, THEME_CSS.textSoft, true, 22);
     this.sumNext = text(this, 0, 0, '', 12, THEME_CSS.textDim, false, 22);
     this.playBtn = button(this, 'MAÇ BUL', 150, 48, () => this._play(), {
@@ -134,6 +146,7 @@ export class RankedScene extends Phaser.Scene {
     const barY = y0 + 8 + 34 + 16;
     this.lpBar.bg.setPosition(textX, barY).setSize(textW, 10);
     this.lpBar.fg.setPosition(textX, barY);
+    this.lpNotch.setPosition(textX + textW - 2, barY - 4);
     this.sumLp.setPosition(textX, barY + 14);
     this.sumNext.setPosition(textX, barY + 32);
     this._heroBottom = y0 + hh;
@@ -148,7 +161,8 @@ export class RankedScene extends Phaser.Scene {
     this._sum = sum;
 
     setIcon(this.badge, unlocked ? medalIconId(lg.icon) : 'lock', unlocked ? medalMetal(lg.leagueIndex) : THEME.textDim);
-    this.badgeBox.setStrokeStyle(2, unlocked ? medalMetal(lg.leagueIndex) : THEME.line, 1);
+    this._risk = unlocked ? demotionRisk(w.profile) : { risk: false };
+    this.badgeBox.setStrokeStyle(2, this._risk.risk ? THEME.orange : unlocked ? medalMetal(lg.leagueIndex) : THEME.line, 1);
     this.sumLabel.setText(unlocked ? lg.label : 'KİLİTLİ');
     this.sumLabel.setColor(unlocked ? medalMetalCss(lg.leagueIndex) : THEME_CSS.textDim);
     fitText(this.sumLabel, this._textW || 200, 0.7);
@@ -164,6 +178,7 @@ export class RankedScene extends Phaser.Scene {
       const left = Math.max(1, RANKED.unlockLevel - w.getLevel());
       this.sumLp.setText(`Seviye ${RANKED.unlockLevel}'da açılır  •  şu an ${w.getLevel()}`);
       this.sumNext.setText(`${left} seviye kaldı`);
+      this.lpNotch.setVisible(false);
       this.infoBtn.setVisible(false);
       this.playBtn.setLabel('KİLİTLİ');
       this.playBtn.setFill(COLORS.btn);
@@ -172,7 +187,8 @@ export class RankedScene extends Phaser.Scene {
       return;
     }
     this.infoBtn.setVisible(true);
-    this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP`);
+    this.lpNotch.setVisible(!lg.isTop);
+    this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP  •  ${fmtInt(lg.lpForTier - lg.lpIntoTier)} LP kaldı`);
     this.sumNext.setText(sum.toNextLeague !== null ? `SONRAKİ: ${sum.nextLeagueName}  •  ${fmtInt(sum.toNextLeague)} LP` : 'EN ÜST LİG');
     fitText(this.sumNext, this._textW || 200, 0.7);
     this.playBtn.setLabel('MAÇ BUL');
@@ -202,6 +218,10 @@ export class RankedScene extends Phaser.Scene {
 
   _rebuild() {
     if (!this.content) return;
+    // Kalıcı yazılar (yol başlığı, ayrıntı satırı) her yeniden çizimde tekrar eklenir: removeAll(true) onları YOK ederdi ve
+    // bir lige dokununca ekran boşalırdı (Revizyon 53 düzeltmesi). Önce listeden ayır, sonra geri kalanı yok et.
+    this.content.remove(this.pathTitle);
+    this.content.remove(this.detail);
     this.content.removeAll(true);
     this._layoutFixed();
     this._refreshFixed();
@@ -210,49 +230,99 @@ export class RankedScene extends Phaser.Scene {
     const curIdx = this._sum ? this._sum.info.leagueIndex : 0;
     if (this._sel < 0) this._sel = this._unlocked ? curIdx : 0;
     const top = this._heroBottom + GAP;
-    this._add(this.pathTitle.setPosition(c.left + 2, top));
+    // Düşme uyarısı: mat turuncu çerçeve + net yazı (yanıp sönme yok). Risk: tek kötü maç kademeyi düşürebilir.
+    let warnH = 0;
+    this._warn = null;
+    if (this._unlocked && this._risk && this._risk.risk) {
+      warnH = 32;
+      const rk = this._risk;
+      this._add(rect(this, c.left, top, c.total, 28, THEME.card, 1, 5, THEME.orange));
+      const msg = rk.leagueDrop
+        ? `DİKKAT: bir yenilgi seni ${rk.toLabel} ligine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`
+        : `DİKKAT: bir yenilgi seni ${rk.toLabel} kademesine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`;
+      const wt = text(this, c.left + 10, top + 14, msg, 11, PAL_CSS.warn, true, 6).setOrigin(0, 0.5);
+      fitText(wt, c.total - 20, 0.6);
+      this._add(wt);
+      this._warn = { text: msg };
+    }
+    // DİKEY LİG MERDİVENİ: en üstte Mareşal, altta Er; mevcut lig vurgulu. Kaydırılır (alçak ekranda).
+    const lt = top + warnH;
+    this._add(this.pathTitle.setPosition(c.left + 2, lt));
     const n = this.guides.length;
-    const gap = 4;
-    const nodeW = Math.floor((c.total - gap * (n - 1)) / n);
-    const availH = this.h - top - 18 - 30 - 8; // başlık + ayrıntı satırı payı
-    const nodeH = Math.max(64, Math.min(96, availH));
-    const ny = top + 18;
+    const rgap = 3;
+    const detailH = 30;
+    const ladTop = lt + 18;
+    const viewH = Math.max(60, this.h - ladTop - detailH - 6);
+    const rowH = Math.max(34, Math.min(46, Math.floor((viewH - rgap * (n - 1)) / n)));
+    const fullH = n * rowH + (n - 1) * rgap;
+    this._maxScroll = Math.max(0, fullH - viewH);
+    this._scroll = Math.max(0, Math.min(this._maxScroll, this._scroll));
+    this._ladder = { top: ladTop, viewH, rowH };
     this._nodes = [];
-    this.guides.forEach((g, i) => {
+    for (let k = 0; k < n; k++) {
+      const gi = n - 1 - k;
+      const g = this.guides[gi];
+      const y = ladTop + k * (rowH + rgap) - this._scroll;
       const st = this._unlocked || g.index === 0 ? leagueState(g.index, prof.lp || 0, prof.peakLp || 0) : 'locked';
-      const x = c.left + i * (nodeW + gap);
-      this._node(g, st, x, ny, nodeW, nodeH, i === this._sel);
-    });
-    // yol çizgisi: düğümlerin alt kenarına ince şerit (geçilen kısım lig renginde)
-    const reachedTo = this._unlocked ? curIdx : -1;
-    this._add(rect(this, c.left, ny + nodeH + 3, c.total, 3, THEME.line, 1, 6));
-    if (reachedTo >= 0) this._add(rect(this, c.left, ny + nodeH + 3, Math.max(4, (reachedTo + 1) * (nodeW + gap) - gap), 3, medalMetal(reachedTo), 1, 7));
-    this.detail.setPosition(c.left + 2, ny + nodeH + 12);
+      const inView = y >= ladTop - 1 && y + rowH <= ladTop + viewH + 1; // yalnızca tam görünen satırlar çizilir/dokunulur
+      this._node(g, st, c.left, y, c.total, rowH, gi === this._sel, inView);
+    }
+    this.detail.setPosition(c.left + 2, this.h - detailH + 2);
     this._add(this.detail);
     this._showDetail(this._sel);
   }
 
-  _node(g, st, x, y, w, h, selected) {
+  /** Merdiven satırı: sol renk şeridi, madalya (içerik lig yükseldikçe büyür), ad, gereken LP, durum. */
+  _node(g, st, x, y, w, h, selected, inView = true) {
+    const first = this.content.length;
     const current = st === 'current';
     const dim = st === 'locked';
-    const fill = current ? THEME.cardHi : THEME.card; // Revizyon 50: altın dolgu yok; mevcut lig mat çelik tonuyla ayrılır
+    const fill = current ? THEME.cardHi : THEME.card;
     const edge = selected ? THEME.text : current ? medalMetal(g.index) : THEME.line;
-    const box = this._add(rect(this, x, y, w, h, fill, 1, 5, edge));
+    const box = this._add(rect(this, x, y, w, h, fill, dim ? 0.7 : 1, 5, edge));
     box.setInteractive({ useHandCursor: true });
     box.on('pointerdown', () => { this._sel = g.index; this._rebuild(); });
-    this._add(rect(this, x, y, w, 4, dim ? THEME.line : medalMetal(g.index), 1, 6)); // lig renk şeridi (üst)
-    const icon = makeIcon(this, dim ? 'lock' : medalIconId(g.icon), x + w / 2, y + 12 + Math.min(18, h * 0.3), Math.min(34, w - 14), dim ? THEME.textDim : medalMetal(g.index)).setDepth(6);
+    this._add(rect(this, x, y, 4, h, dim ? THEME.line : medalMetal(g.index), 1, 6)); // lig renk şeridi (sol)
+    const is = Math.min(34, h - 8);
+    const icon = makeIcon(this, dim ? 'lock' : medalIconId(g.icon), x + 12 + is / 2, y + h / 2, is, dim ? THEME.textDim : medalMetal(g.index)).setDepth(6);
     this._add(icon);
-    const nm = text(this, x + w / 2, y + h - 22, g.name.toUpperCase(), 10, dim ? THEME_CSS.textDim : medalMetalCss(g.index), true, 6).setOrigin(0.5);
-    fitText(nm, w - 6, 0.6);
+    const nx = x + 22 + is;
+    const nm = text(this, nx, y + h / 2, g.name.toUpperCase(), 14, dim ? THEME_CSS.textDim : medalMetalCss(g.index), true, 6).setOrigin(0, 0.5);
+    fitText(nm, Math.max(60, w * 0.4), 0.6);
     this._add(nm);
-    const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? '' : '';
+    const need = g.needLp === 0 ? 'BAŞLANGIÇ' : `${fmtInt(g.needLp)} LP`;
+    this._add(text(this, x + w - 112, y + h / 2, need, 11, THEME_CSS.textDim, false, 6).setOrigin(1, 0.5));
+    const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? 'ULAŞILDI' : '';
     if (tag) {
-      const t = text(this, x + w / 2, y + h - 9, tag, 9, current ? PAL_CSS.gold : PAL_CSS.ok, true, 6).setOrigin(0.5);
-      fitText(t, w - 6, 0.6);
+      const t = text(this, x + w - 10, y + h / 2, tag, 10, current ? PAL_CSS.gold : PAL_CSS.ok, true, 6).setOrigin(1, 0.5);
+      fitText(t, 92, 0.6);
       this._add(t);
     }
-    this._nodes.push({ box, g, st, x, y, w, h });
+    if (!inView) { box.disableInteractive(); for (let i = first; i < this.content.length; i++) this.content.list[i].setVisible(false); }
+    this._nodes[g.index] = { box, g, st, x, y, w, h, inView };
+  }
+
+  _scrollBy(dy) {
+    if (!this._maxScroll) return;
+    const next = Math.max(0, Math.min(this._maxScroll, this._scroll + dy));
+    if (next !== this._scroll) { this._scroll = next; this._rebuild(); }
+  }
+
+  _onDown(pointer) {
+    if (this._info || !this._ladder) return;
+    if (pointer.y < this._ladder.top || pointer.y > this._ladder.top + this._ladder.viewH) return;
+    this._drag = { id: pointer.id, lastY: pointer.y, moved: false, startY: pointer.y };
+  }
+
+  _onMove(pointer) {
+    const d = this._drag;
+    if (!d || pointer.id !== d.id) return;
+    if (!d.moved && Math.abs(pointer.y - d.startY) > 10) d.moved = true;
+    if (d.moved) { const dy = d.lastY - pointer.y; d.lastY = pointer.y; this._scrollBy(dy); }
+  }
+
+  _onUp(pointer) {
+    if (this._drag && pointer.id === this._drag.id) this._drag = null;
   }
 
   _showDetail(i) {

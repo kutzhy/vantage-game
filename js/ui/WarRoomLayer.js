@@ -46,12 +46,14 @@ export function blipLevel(sweep, blipAngle) {
 export class WarRoomLayer {
   /**
    * @param {Phaser.Scene} scene
-   * @param {{depth?:number, silhouette?:boolean}} [opts]
+   * @param {{depth?:number, silhouette?:boolean, gridColor?:number, gridAlpha?:number}} [opts]
    */
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.depth = opts.depth ?? 1.5;
     this.silhouette = opts.silhouette !== false;
+    this.gridColor = opts.gridColor ?? GRID;      // Revizyon 56: Giriş ekranı zeytin ızgara kullanır
+    this.gridAlpha = opts.gridAlpha ?? 0.08;
     this.W = 0;
     this.H = 0;
     this.far = scene.add.graphics().setDepth(this.depth);
@@ -87,7 +89,7 @@ export class WarRoomLayer {
     const far = this.far;
     far.clear();
     // taktik ızgara (çok soluk), kenar boşluğuyla birlikte
-    far.lineStyle(1, GRID, 0.08);
+    far.lineStyle(1, this.gridColor, this.gridAlpha);
     const step = Math.max(32, Math.round(Math.min(W, H) / 8));
     for (let x = -m; x <= W + m; x += step) far.lineBetween(x, -m, x, H + m);
     for (let y = -m; y <= H + m; y += step) far.lineBetween(-m, y, W + m, y);

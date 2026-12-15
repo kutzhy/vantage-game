@@ -296,7 +296,7 @@ export class AccountStore {
     return acc.tutorialAttempts;
   }
 
-  /** 4 adım sunucuda doğrulandı: yalnızca bayrak true olur. Eğitim ÖDÜL vermez (Jeton yok). */
+  /** Bayrak true olur (4 adım bitti ya da oyuncu atladı). Ödülü ÇAĞIRAN verir (server.js tutorialNote); atlama ödül vermez. */
   completeTutorial(acc) {
     if (acc.hasCompletedTutorial === true) return { ok: false, reason: 'already_done' };
     acc.hasCompletedTutorial = true;
@@ -1033,7 +1033,7 @@ export class AccountStore {
     const price = effectivePrice(flag.id, flag.price); // Günün Teklifi: sunucu uygular
     if (!this.spendTokens(acc, price)) return { ok: false, reason: 'not_enough_tokens' };
     acc.ownedFlags.push(flag.id);
-    acc.equippedFlag = flag.id; // istemci akışı: satın alınca kuşanılır
+    // Revizyon 66: otomatik kuşanma yok
     this._markDirty();
     return { ok: true, flagId: flag.id, paid: price };
   }
@@ -1089,7 +1089,7 @@ export class AccountStore {
     return this.earnedCosmetics(acc).includes(id);
   }
 
-  /** Amblem / çerçeve / sınır / iz / desen / bomba / unvan ... satın alımı (Jeton); satın alınan hemen kuşanılır. */
+  /** Amblem / çerçeve / sınır / iz / desen / bomba / unvan ... satın alımı (Jeton); satın alınan kuşanılmaz (Revizyon 66). */
   buyCosmetic(acc, id) {
     const item = getCosmetic(id);
     if (!item) return { ok: false, reason: 'unknown_cosmetic' };
@@ -1101,8 +1101,7 @@ export class AccountStore {
     const price = effectivePrice(item.id, item.price); // Günün Teklifi: sunucu uygular
     if (!this.spendTokens(acc, price)) return { ok: false, reason: 'not_enough_tokens' };
     acc.ownedCosmetics.push(item.id);
-    acc.equippedCosmetics = normalizeEquipped(acc.equippedCosmetics);
-    acc.equippedCosmetics[item.type] = item.id;
+    // Revizyon 66: satın alınan ürün OTOMATİK kuşanılmaz; oyuncu "KUŞAN"a kendisi basar (mevcut kuşanılan değişmez)
     this._markDirty();
     return { ok: true, cosmeticId: item.id, type: item.type, paid: price };
   }
@@ -1124,8 +1123,8 @@ export class AccountStore {
   }
 
   /**
-   * Set satın alımı: henüz sahip olunmayan parçaların %75'i (setPrice). Alınan parçaların
-   * hepsi kuşanılır. Eksik parça yoksa 'already_owned'.
+   * Set satın alımı: henüz sahip olunmayan parçaların %75'i (setPrice). Parçalar
+   * otomatik kuşanılmaz (Revizyon 66). Eksik parça yoksa 'already_owned'.
    */
   buyCosmeticSet(acc, setId) {
     const set = getCosmeticSet(setId);
@@ -1139,11 +1138,6 @@ export class AccountStore {
     const cost = setPrice(set, have);
     if (!this.spendTokens(acc, cost)) return { ok: false, reason: 'not_enough_tokens', cost };
     for (const c of missing) acc.ownedCosmetics.push(c.id);
-    acc.equippedCosmetics = normalizeEquipped(acc.equippedCosmetics);
-    for (const id of set.items) {
-      const c = getCosmetic(id);
-      if (c) acc.equippedCosmetics[c.type] = c.id;
-    }
     this._markDirty();
     return { ok: true, setId: set.id, cost, items: missing.length };
   }

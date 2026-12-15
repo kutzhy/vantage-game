@@ -19,7 +19,7 @@ export const SUB_SCENES = Object.freeze([
  * Etkin sahnelere göre GERİ tuşunun ne yapacağını belirler ve uygular.
  * @param {Array<object>} scenes etkin sahneler (Phaser `scene.manager.getScenes(true)` sırası)
  * @param {{exitApp:()=>void, toMenu:(scene:object)=>void}} actions
- * @returns {'game'|'modal'|'busy'|'menu'|'exit'|'none'} yapılan işlem
+ * @returns {'game'|'modal'|'busy'|'menu'|'toast'|'exit'|'none'} yapılan işlem
  */
 export function decideBack(scenes, actions) {
   const list = Array.isArray(scenes) ? scenes : [];
@@ -37,7 +37,13 @@ export function decideBack(scenes, actions) {
     if (sc.modal && sc.modal.isOpen) { sc.modal.close(); return 'modal'; }
     if (sc._busy) return 'busy'; // sunucu isteği sürüyor (silme, satın alma ...)
     if (SUB_SCENES.includes(key)) { actions.toMenu(sc); return 'menu'; }
-    if (key === 'MenuScene' || key === 'AuthScene') { actions.exitApp(); return 'exit'; }
+    if (key === 'MenuScene') {
+      // Revizyon 58: ana menüde ilk basış "Çıkmak için tekrar bas" bildirimi (2 sn); ikinci basış çıkar
+      if (typeof sc.confirmExit === 'function' && !sc.confirmExit()) return 'toast';
+      actions.exitApp();
+      return 'exit';
+    }
+    if (key === 'AuthScene') { actions.exitApp(); return 'exit'; }
   }
   return 'none';
 }

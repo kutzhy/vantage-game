@@ -22,7 +22,8 @@ import { GameSettings } from '../systems/GameSettings.js';
 import { APP_VERSION, openLegal } from '../data/legal.js';
 import { HOWTO_DOC } from '../data/howto.js';
 import { SETTING_OPTIONS, optionLabel } from '../data/settings.js';
-import { AUTH_WARNING } from './AuthScene.js';
+import { AuthModals, runLinkFlow, GUEST_WARN_SHORT, copyText } from '../ui/AuthModals.js';
+import { readCrashLog, formatCrashLog, clearCrashLog } from '../utils/CrashGuard.js';
 import { COLORS, text, title, rect, button, ToastManager } from '../ui/Widgets.js';
 import { addHeaderBand, HEADER_BAND_H } from '../ui/HeaderBar.js';
 import { PAL_CSS } from '../ui/Plates.js';
@@ -74,6 +75,7 @@ export class SettingsScene extends Phaser.Scene {
     fadeIn(this);
     this.toasts = new ToastManager(this);
     this.modal = new ModalHost(this, { audio: this.audio, depth: 80 });
+    this.modals = new AuthModals(this, this.modal, { audio: this.audio, toasts: this.toasts });
 
     this._build();
     this._layout();
@@ -171,7 +173,7 @@ export class SettingsScene extends Phaser.Scene {
       label: 'MÜZİK', get: () => (au ? au.getMusicVolume() : 0), set: (v) => { if (au) au.setMusicVolume(v); },
     });
     this.sfxRow = new SliderRow(this, {
-      label: 'EFEKT', get: () => (au ? au.getSfxVolume() : 0), set: (v) => { if (au) au.setSfxVolume(v); }, onRelease: () => { if (au) au.play('coin'); },
+      label: 'EFEKT', get: () => (au ? au.getSfxVolume() : 0), set: (v) => { if (au) au.setSfxVolume(v); }, onRelease: () => { if (au) au.play('click'); },
     });
     this.master = this.masterRow.slider;
     this.music = this.musicRow.slider;
@@ -202,7 +204,19 @@ export class SettingsScene extends Phaser.Scene {
     this.dataRow = this._toggle('dataSaver', 'VERİ TASARRUFU',
       'Sıralama 2 dakika önbellekte tutulur, hesap yenilemeleri seyrekleşir. Maç verisi azalmaz.');
     this.awakeRow = this._toggle('keepAwake', 'EKRANI AÇIK TUT', 'Maç sırasında ekran kararmaz / kilitlenmez (destekleyen cihazlarda).');
-    this.rows.perf.push(this.powerRow, this.fpsRow, this.heatRow, this.dataRow, this.awakeRow);
+    // Revizyon 84 (9-B): cihazdaki hata kaydı (son 20; ağa gitmez). Destek için kopyalanabilir.
+    this.crashInfoRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
+    this.crashRow = new ButtonRow(this, {
+      audio: a,
+      desc: 'HATA KAYDI: Beklenmeyen hatalar yalnızca bu cihazda saklanır (son 20 kayıt); hiçbir yere gönderilmez. Sorun bildirirken kopyalayıp paylaşabilirsin.',
+      buttons: [
+        { key: 'copyLog', label: 'KOPYALA', fill: COLORS.btn, onTap: () => this._copyCrashLog() },
+        { key: 'clearLog', label: 'TEMİZLE', fill: COLORS.btn, onTap: () => this._clearCrashLog() },
+      ],
+    });
+    this.copyLogBtn = this.crashRow.btns.copyLog;
+    this.clearLogBtn = this.crashRow.btns.clearLog;
+    this.rows.perf.push(this.powerRow, this.fpsRow, this.heatRow, this.dataRow, this.awakeRow, this.crashInfoRow, this.crashRow);
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
@@ -216,7 +230,10 @@ export class SettingsScene extends Phaser.Scene {
       audio: a, desc: 'REHBER', buttons: [{ key: 'howto', label: 'NASIL OYNANIR', fill: COLORS.btn, onTap: () => this._openHowto() }],
     });
     this.howtoBtn = this.guideRow.btns.howto;
-    this.rows.play.push(this.guideRow, this.hapticRow, this.attackRow, this.confirmRow, this.bigAtRow, this.spendRow); // rehber en üstte: kaydırmadan bulunur
+    this.shakeRow = this._seg('shake', 'SARSINTI ŞİDDETİ', 'Büyük bomba patlamalarında ekran sarsıntısı. Hareketi azalt açıkken otomatik kapalıdır.');
+    this.profanityRow = this._toggle('profanityFilter', 'KÜFÜR FİLTRESİ',
+      'Klan sohbetinde gelen mesajlardaki bariz küfürler yıldızlanır (***). Mesaj gönderimi engellenmez. Aileler için açık bırakmanı öneririz.');
+    this.rows.play.push(this.guideRow, this.hapticRow, this.shakeRow, this.attackRow, this.confirmRow, this.bigAtRow, this.spendRow, this.profanityRow); // rehber en üstte: kaydırmadan bulunur
 
     // --- ERİŞİLEBİLİRLİK
     this.textRow = this._seg('textSize', 'YAZI BOYUTU', 'Tüm menü ve oyun yazıları.');
@@ -227,7 +244,8 @@ export class SettingsScene extends Phaser.Scene {
 
     // --- HESAP
     this.accStatusRow = new InfoRow(this, { text: '', size: 13, bold: true, color: THEME_CSS.text });
-    this.accWarnRow = new InfoRow(this, { text: AUTH_WARNING, size: 11, color: PAL_CSS.warn });
+    // Revizyon 56 (4B): kalıcı UYARI rozeti (misafir hesap bağlanana kadar görünür; sakin kehribar, alarm kırmızısı yok)
+    this.accWarnRow = new InfoRow(this, { text: `[ UYARI ]  ${GUEST_WARN_SHORT}`, size: 12, bold: true, color: PAL_CSS.warn });
     this.accBonusRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.goldSoft });
     this.accStatus = this.accStatusRow.txt;
     this.accWarn = this.accWarnRow.txt;
@@ -246,7 +264,7 @@ export class SettingsScene extends Phaser.Scene {
     this.accRecRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
     this.recRow = new ButtonRow(this, {
       audio: a,
-      desc: 'KURTARMA KODU: Telefonunu değiştirirsen ya da oyunu silersen, açılış ekranında "KURTARMA KODU İLE GİR" ile hesabına dönersin. ' +
+      desc: 'KURTARMA KODU: Telefonunu değiştirirsen ya da oyunu silersen, açılış ekranında "KURTARMA KODU" ile hesabına dönersin. ' +
         'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yaz.',
       buttons: [{ key: 'rec', label: 'KOD ÜRET', fill: COLORS.btn, onTap: () => this._askRecovery() }],
     });
@@ -434,6 +452,10 @@ export class SettingsScene extends Phaser.Scene {
     this.linkRow.setHidden(linked);
     const hasRec = p.recoverySet === true;
     this.accRecRow.setText(hasRec ? 'Kurtarma Kodu: üretildi' : 'Kurtarma Kodu: yok');
+    const nLog = this._crashCount();
+    this.crashInfoRow.setText(nLog ? `Kayıtlı hata: ${nLog}` : 'Kayıtlı hata yok');
+    this.copyLogBtn.setEnabled(nLog > 0);
+    this.clearLogBtn.setEnabled(nLog > 0);
     this.recBtn.setLabel(hasRec ? 'YENİ KOD ÜRET' : 'KOD ÜRET');
     if (this.audio) {
       const muted = this.audio.isMuted();
@@ -453,6 +475,29 @@ export class SettingsScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _locked() {
     return this._busy || (this.modal && this.modal.isOpen);
+  }
+
+  _crashStorage() {
+    try { return globalThis.localStorage || null; } catch (_) { return null; }
+  }
+
+  _crashCount() {
+    return readCrashLog(this._crashStorage()).length;
+  }
+
+  async _copyCrashLog() {
+    if (this._locked()) return;
+    const list = readCrashLog(this._crashStorage());
+    if (!list.length) { this.toasts.show('Kayıtlı hata yok.', 'info'); return; }
+    const ok = await copyText(formatCrashLog(list, APP_VERSION));
+    this.toasts.show(ok ? 'Hata kaydı panoya kopyalandı.' : 'Kopyalanamadı: pano izni yok.', ok ? 'info' : 'warn');
+  }
+
+  _clearCrashLog() {
+    if (this._locked()) return;
+    clearCrashLog(this._crashStorage());
+    this.toasts.show('Hata kaydı temizlendi.', 'info');
+    this._refresh();
   }
 
   _back() {
@@ -485,21 +530,12 @@ export class SettingsScene extends Phaser.Scene {
     openLegal(kind, this.modal);
   }
 
+  /** HESABI BAĞLA (6B): iki adımlı onay + "BAĞLANDI" sonucu. */
   async _link() {
     if (this._locked() || !this.auth) return;
     this._busy = true;
     try {
-      const res = await this.auth.signIn();
-      if (res.ok) {
-        if (this.audio) this.audio.play('coin');
-        let msg = 'Hesap bağlandı. İlerlemen artık güvende.';
-        if (res.mode === 'merged') msg = 'Hesap bağlandı; misafir ilerlemen hesabına eklendi.';
-        else if (res.mode === 'switched') msg = 'Hesabına giriş yapıldı.';
-        if (res.bonus) msg += ` +${res.bonus} Jeton`;
-        this.toasts.show(msg, 'good');
-      } else {
-        this.toasts.show(authReasonText(res.reason), res.reason === 'cancelled' ? 'info' : 'warn');
-      }
+      await runLinkFlow({ auth: this.auth, modals: this.modals, toasts: this.toasts, audio: this.audio });
     } finally {
       this._busy = false;
       this._refresh();
@@ -529,12 +565,7 @@ export class SettingsScene extends Phaser.Scene {
       const res = await this.auth.createRecoveryCode();
       if (res.ok) {
         if (this.audio) this.audio.play('coin');
-        this.modal.info({
-          title: 'KURTARMA KODUN',
-          body: `${res.code}\n\nBu kodu şimdi güvenli bir yere yaz (ekran görüntüsü de alabilirsin); bir daha GÖSTERİLMEZ. ` +
-            'Kodu bilen herkes hesabına girebilir: kimseyle paylaşma.',
-          okLabel: 'YAZDIM',
-        });
+        this.modals.recoveryShow({ code: res.code });   // 5A: 5+5 bloklu kod + tam genişlikte KOPYALA
       } else {
         this.toasts.show(authReasonText(res.reason), 'warn');
       }

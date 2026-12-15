@@ -30,16 +30,16 @@ export const GUIDE_PAGES = Object.freeze([
     items: Object.freeze([
       'Küçük bir bölgeyle başlarsın. Asker ve altın zamanla kendiliğinden artar.',
       'ZAFER: haritanın %60\'ını ele geçir. Süre dolarsa en çok toprağı olan kazanır (Normal 15 dk, Dereceli 22 dk).',
-      'İlk 45 saniye doğuş korumasındasın: bu sürede kimse sana saldıramaz.',
+      'İlk 45 sn doğuş korumasındasın: bu sürede kimse sana saldıramaz.',
     ]),
   }),
   Object.freeze({
     id: 'attack', title: 'GENİŞLE VE SALDIR',
     items: Object.freeze([
-      'Boş araziye ÇİFT dokun: alttaki sayı, kaç KARE alacağını seçer.',
+      'Boş araziye ÇİFT dokun: alttaki %, askerinin ne kadarını götüreceğini seçer (büyük % = büyük parça).',
       'Rakibe BİR kez dokun, kartta SALDIR\'a bas: evdeki askerin %75\'i gider, %25\'i evde kalır.',
-      'Saldırı asker ya da toprak bitene kadar sürer. GERİ ÇEK askerlerin çoğunu geri getirir.',
-      'Fethettiğin bina yıkılmaz, sana geçer.',
+      'Saldırı bitene kadar sürer; GERİ ÇEK askeri döndürür. Fethettiğin bina sana geçer.',
+      'Erken genişleme çok altın verir (ilk 100 karo: karo başı 150). Çok yayılırsan asker seyrelir, açık kalırsın.',
     ]),
   }),
   Object.freeze({
@@ -62,9 +62,9 @@ export const GUIDE_PAGES = Object.freeze([
   Object.freeze({
     id: 'defense', title: 'SAVUNMA',
     items: Object.freeze([
-      'KARAKOL (30K): menzilindeki düşman kaybını 3 katına çıkarır. Cepheye kur.',
+      'SAVUNMA KARAKOLU (30K): menzilindeki düşman kaybını 3 katına çıkarır. Cepheye kur.',
       'SAM (75K): menzilindeki düşman füzelerini engelleyebilir; ağır bombayı yakalamak zordur.',
-      'Karakolu cepheye, SAM\'ı değerli binalarının (Şehir, Silo, Fabrika) yakınına kur.',
+      'Savunma Karakolu\'nu cepheye, SAM\'ı değerli binalarının (Şehir, Füze Silosu, Fabrika) yakınına kur.',
     ]),
   }),
   Object.freeze({
@@ -80,7 +80,7 @@ export const GUIDE_PAGES = Object.freeze([
     id: 'diplomacy', title: 'İTTİFAK VE TEPKİ',
     items: Object.freeze([
       'İTTİFAK: rakip kartından teklif et; geçici ateşkes sağlar (Normal 90 sn, Dereceli 120 sn).',
-      'Bozarsan 60 saniye [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
+      'Bozarsan 60 sn [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
       'İki oyuncu aynı anda birbirine saldırırsa cephede çarpışırlar, fazlası devam eder.',
       'TEPKİ: alt çubuktaki balon düğmesiyle herkese kısa bir tepki gönder (8 sn\'de bir).',
     ]),
@@ -109,46 +109,62 @@ export const HINTS = Object.freeze({
   port: Object.freeze({
     title: 'LİMAN HAZIR',
     body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alırsan gümrük kurar, çıkarmaları durdurursun.',
+    short: 'Ticaret gemileri altın taşır. Savaş gemisi gümrük kurar.',
+    at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'PORT',
   }),
   silo: Object.freeze({
     title: 'FÜZE SİLOSU HAZIR',
     body: 'BOMBA AT düğmesi açıldı: türü seç, hedefe dokun. Bomba çarptığı yığını komple yıkar; atışlardan sonra ortak bekleme süresi vardır.',
+    short: 'BOMBA AT açıldı: tür seç, hedefe dokun.',
+    at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'MISSILE_SILO',
   }),
   sam: Object.freeze({
     title: 'SAM HAZIR',
     body: 'Menzilindeki düşman füzelerini engelleme şansı verir. Ağır bombalar daha zor yakalanır; kritik bölgelere birden fazla SAM kur.',
+    short: 'Menzilindeki füzeyi engelleyebilir. Kritik yerlere kur.',
+    at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'SAM',
   }),
   post: Object.freeze({
     title: 'KARAKOL HAZIR',
     body: 'Menzilindeki düşman kaybını 3 katına çıkarır. Rakiple sınırın olduğu yere kur.',
+    short: 'Menzilinde düşman kaybı 3 katı olur. Sınıra kur.',
+    at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'DEFENSE_POST',
   }),
   attacked: Object.freeze({
     title: 'SANA SALDIRI VAR',
-    body: 'Karakol düşmanın kaybını 3 katına çıkarır. Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
+    body: 'Savunma Karakolu düşmanın kaybını 3 katına çıkarır. Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
+    short: 'Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
     when: (e, me) => e.type === 'attack:start' && e.target === me && e.attacker !== me && e.attacker !== 0,
   }),
   missile: Object.freeze({
     title: 'FÜZE GELİYOR',
     body: 'SAM menzilindeki füzeyi engelleyebilir. Bomba binaları yıkar ve toprağı bir süre kullanılamaz bırakır.',
+    short: 'SAM füzeyi engelleyebilir. Bomba binayı yıkar.',
+    at: (e) => e.tile,
     when: (e, me) => e.type === 'bomb:warning' && e.target === me,
   }),
   capture: Object.freeze({
     title: 'BİNA ELE GEÇİRİLDİ',
     body: 'Fethettiğin bina yıkılmaz, sana geçer ve gelirine eklenir. İnşaat halindeki iskeleler kaybolur.',
+    short: 'Fethettiğin bina sana geçer, gelirine eklenir.',
+    at: (e) => e.root,
     when: (e, me) => e.type === 'building:captured' && e.attacker === me,
   }),
   trade: Object.freeze({
     title: 'TİCARET GELİRİ',
     body: 'Limanlara giden ticaret gemileri altın getirir. Rota çizgileri haritada görünür; savaş gemisi yabancı gemileri limanına yönlendirir.',
+    short: 'Limanlara giden gemiler altın getirir.',
+    at: (e) => e.tile,
     when: (e, me) => e.type === 'trade:arrive' && ((e.owner === me && e.srcAmount > 0) || (e.to === me && e.dstAmount > 0)),
   }),
   protection: Object.freeze({
     title: 'DOĞUŞ KORUMASI BİTTİ',
-    body: 'Artık rakipler sana saldırabilir. Sınırını Karakolla güçlendir, ittifak teklif et ya da önce sen saldır.',
+    body: 'Artık rakipler sana saldırabilir. Sınırını Savunma Karakoluyla güçlendir, ittifak teklif et ya da önce sen saldır.',
+    short: 'Artık saldırı alabilirsin. Sınırını güçlendir.',
     when: (e, me) => e.type === 'protection:end' && (e.owner === me || e.player === me),
   }),
 });

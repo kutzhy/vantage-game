@@ -12,16 +12,16 @@
 //   - Misafir için veri kaybı uyarısı kısa ve açık yazılır (Hive: "misafir girişi veriyi garanti etmez").
 //   - Bağlantı durumu küçük ve köşede durur; düğmeyi engellemez.
 //
-// YENİ TASARIM (yatay; en küçük hedef 568x320):
-//   - Arkaplan: oyunun kendi dünya haritası (js/ui/TitleWorld.js): yavaşça kayan kamera, renkli bölgeler büyür.
-//     Düşük kalite profilinde (veya hata olursa) mat kamuflaj zemin.
-//   - Sol: kalkan + büyük stencil "VANTAGE", "W O R L D  P v P", altın çizgi, tek satırda GENİŞLE · İNŞA ET · FETHET.
-//   - Sağ: tek büyük "OYNA" (misafir olarak anında), altında yan yana HESABI BAĞLA / NASIL OYNANIR, kısa uyarı.
-//   - Sağ üst: bağlantı durumu (nokta + yazı + sorun varsa sebep). Alt: Gizlilik / Kullanım Şartları, sürüm.
-//   - "NASIL OYNANIR" ilk açılışta kendiliğinden AÇILMAZ; yalnızca YENİ rozetiyle öne çıkar (ilk maç zaten eğitim odasıdır).
-//   - Giriş sonrası menüye çelik kapak geçişi (shutterTo) korunur.
+// REVİZYON 56 (Seçenek 2A + 3A + 5A + 6B):
+//   - HİYERARŞİ: en büyük, dolgulu düğme "MİSAFİR OYNA"; altında iki küçük ÇERÇEVELİ düğme yan yana: "Hesabı Bağla" ve "Kurtarma Kodu".
+//     "Nasıl Oynanır" alt satırda yasal bağlantıların yanında küçük bir bağlantıdır (YENİ rozeti korunur). Misafir uyarısı bu ekranda
+//     YOKTUR (daha sakin ekran): uyarı eğitim bitince / ilk satın alımdan önce bir kez ve Ayarlar'daki rozetle gösterilir.
+//   - ARKA PLAN (3A): mat zeytin zemin + soluk ızgara + yavaşça dönen soluk radar tarama çizgisi (WarRoomLayer). Parallax YOK,
+//     canlı harita YOK: logo ve düğmeler öne çıkar. Hareketi azalt / pil tasarrufunda tarama durağan çizilir.
+//   - KURTARMA KODU (5A): "Kurtarma Kodu" 5+5 bloklu giriş penceresini açar (YAPIŞTIR / YAZ / GİR).
+//   - HESABI BAĞLA (6B): iki adımlı onay: önce "Bu hesaba bağlanacak: [adres]", sonra "BAĞLANDI" sonucu.
 //
-// Bağlı hesabı olan oyuncu bu ekranı görmez: doğrudan Ana Menü açılır (otomatik giriş).
+// // Bağlı hesabı olan oyuncu bu ekranı görmez: doğrudan Ana Menü açılır (otomatik giriş).
 // Sunucuya bağlanma burada başlar ama hesap oyuncu seçene kadar AÇILMAZ (Network.deferGuestHello).
 // `layoutInfo` testler için ölçüleri verir.
 // =====================================================================
@@ -31,10 +31,8 @@ import { authReasonText } from '../systems/Auth.js';
 import { openLegal, APP_VERSION } from '../data/legal.js';
 import { INTRO_CARDS, HOWTO_DOC, hasSeenHowto, markHowtoSeen } from '../data/howto.js';
 import { COLORS, text, title, rect, button, fitText, ToastManager } from '../ui/Widgets.js';
-import { PAL_CSS } from '../ui/Plates.js';
 import { drawLogo, makeIcon } from '../ui/Icons.js';
-import { drawCamo } from '../ui/AuthArt.js';
-import { TitleWorld } from '../ui/TitleWorld.js';
+import { AuthModals, runLinkFlow } from '../ui/AuthModals.js';
 import { WarRoomLayer } from '../ui/WarRoomLayer.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
@@ -42,9 +40,16 @@ import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, shutterTo } from '../utils/Transitions.js';
 import { applySafeViewport } from '../ui/Layout.js';
 
+/** Giriş ekranı ana düğmesi (Revizyon 56): kısa ve net. */
+export const GUEST_LABEL = 'MİSAFİR OYNA';
+export const LINK_LABEL = 'HESABI BAĞLA';
+export const RECOVERY_LABEL = 'KURTARMA KODU';
+/** Eski kısa uyarı (Revizyon 56'dan beri Giriş ekranında GÖSTERİLMEZ; uyarı eğitim sonrası / satın alma öncesi pencerede). */
 export const AUTH_WARNING = 'Uyarı: Hesabını bağlamazsan cihaz değiştirdiğinde verilerin silinir';
 
 const SCRIM = 0x0a0d09; // mat koyu zemin (okunabilirlik perdesi)
+const OLIVE_BASE = 0x1a1f15; // mat zeytin zemin (3A)
+const OLIVE_GRID = 0x7d8a63; // soluk zeytin ızgara / radar
 const anim = (ms) => Math.max(60, Math.round(ms * runtime.profile.uiAnim));
 
 export class AuthScene extends Phaser.Scene {
@@ -69,13 +74,13 @@ export class AuthScene extends Phaser.Scene {
       return;
     }
     this.skipped = false;
-    this.titleWorld = null;
     this.warRoom = null;
 
     this.cameras.main.setBackgroundColor(COLORS.bg);
     fadeIn(this);
     this.toasts = new ToastManager(this);
     this.modal = new ModalHost(this, { audio: this.audio, depth: 80 });
+    this.modals = new AuthModals(this, this.modal, { audio: this.audio, toasts: this.toasts });
 
     this._build();
     this._makeBackground();
@@ -83,6 +88,8 @@ export class AuthScene extends Phaser.Scene {
     this._playIntro();
 
     // Bağlantı hazır olsun (Hesabı Bağla hemen çalışsın); hesap AÇILMAZ
+    if (this.world.updateRequired) this.modals.updateRequired(this.world.updateRequired);
+    this._unsubs.push(this.world.on('updateRequired', (u) => this.modals.updateRequired(u)));
     this.network.connect();
     this._unsubs.push(this.network.on('status', () => this._refreshConnection()));
     this._refreshConnection();
@@ -100,8 +107,6 @@ export class AuthScene extends Phaser.Scene {
     if (this.scale) this.scale.off('resize', this._onResize, this);
     if (this.modal) this.modal.close();
     if (this.toasts) this.toasts.destroy();
-    if (this.titleWorld) this.titleWorld.destroy();
-    this.titleWorld = null;
     if (this.warRoom) this.warRoom.destroy();
     this.warRoom = null;
   }
@@ -110,8 +115,7 @@ export class AuthScene extends Phaser.Scene {
   // KURULUM
   // -------------------------------------------------------------------
   _build() {
-    this.bgRect = rect(this, 0, 0, this.w, this.h, COLORS.bg, 1, -10);
-    this.camoGfx = this.add.graphics().setDepth(1);
+    this.bgRect = rect(this, 0, 0, this.w, this.h, OLIVE_BASE, 1, -10);
     this.veil = rect(this, 0, 0, this.w, this.h, 0x000000, 1, 2);
     this.scrim = this.add.graphics().setDepth(3);
 
@@ -127,35 +131,28 @@ export class AuthScene extends Phaser.Scene {
     }));
     this.tagDots = [this.add.graphics().setDepth(11), this.add.graphics().setDepth(11)];
 
-    // Sağ: tek büyük düğme + ikincil sıra + kısa uyarı
+    // Sağ: tek BÜYÜK dolgulu düğme + altında iki küçük ÇERÇEVELİ düğme (2A)
     const a = this.audio;
-    this.guestBtn = button(this, 'OYNA', 300, 68, () => this._playGuest(), {
-      fill: COLORS.btnActive, size: 28, audio: a, display: true, icon: 'soldier', iconSize: 28,
+    this.guestBtn = button(this, GUEST_LABEL, 300, 68, () => this._playGuest(), {
+      fill: COLORS.btnActive, size: 22, audio: a, display: true, icon: 'soldier', iconSize: 26,
     });
     this.ring = this.add.graphics().setDepth(11);
-    this.linkBtn = button(this, 'HESABI BAĞLA', 146, 44, () => this._link(), {
-      fill: COLORS.btn, size: 13, audio: a,
-    });
-    this.howBtn = button(this, 'NASIL OYNANIR', 146, 44, () => this._openHowto(), {
-      fill: COLORS.btn, size: 13, audio: a,
-    });
-    // Revizyon 48: başka cihazdaki misafir hesaba Kurtarma Koduyla dönüş (Google / Apple gelene kadar geçici)
-    this.recBtn = button(this, 'KURTARMA KODU İLE GİR', 300, 40, () => this._recover(), {
-      fill: COLORS.btn, size: 13, audio: a,
-    });
+    this.linkBtn = button(this, LINK_LABEL, 146, 44, () => this._link(), { fill: COLORS.panel, size: 13, audio: a });
+    this.recBtn = button(this, RECOVERY_LABEL, 146, 44, () => this._recover(), { fill: COLORS.panel, size: 13, audio: a });
+    this.frameGfx = this.add.graphics().setDepth(13);   // küçük düğmelerin ince çerçevesi
     this.howBadgeGfx = this.add.graphics().setDepth(16);
     this.howBadgeTxt = text(this, 0, 0, 'YENİ', 10, '#1a1407', true, 17).setOrigin(0.5);
-    this.warnText = text(this, 0, 0, AUTH_WARNING, 12, PAL_CSS.warn, true, 10).setOrigin(0.5, 0);
-    this.warnText.setAlign('center');
 
     // Sağ üst: bağlantı durumu (nokta + yazı)
     this.connDot = this.add.graphics().setDepth(20);
     this.connText = text(this, 0, 0, '', 11, THEME_CSS.textDim, true, 20).setOrigin(1, 0.5);
 
     // Alt: yasal bağlantılar + sürüm
+    this.howLink = this._makeLink('Nasıl Oynanır', 'how');
     this.privacyLink = this._makeLink('Gizlilik Politikası', 'privacy');
     this.termsLink = this._makeLink('Kullanım Şartları', 'terms');
     this.dot = text(this, 0, 0, '•', 12, THEME_CSS.textMute, false, 10).setOrigin(0.5, 0.5);
+    this.dot2 = text(this, 0, 0, '•', 12, THEME_CSS.textMute, false, 10).setOrigin(0.5, 0.5);
     this.versionText = text(this, 0, 0, `v${APP_VERSION}`, 11, THEME_CSS.textMute, true, 10).setOrigin(0, 0.5);
   }
 
@@ -163,26 +160,16 @@ export class AuthScene extends Phaser.Scene {
     const t = text(this, 0, 0, label, 13, THEME_CSS.iceSoft, true, 11).setOrigin(0.5, 0.5);
     const hit = rect(this, 0, 0, 120, 44, 0xffffff, 0.001, 12);
     hit.setInteractive({ useHandCursor: true });
-    hit.on('pointerdown', () => this._openLegal(kind));
+    hit.on('pointerdown', () => (kind === 'how' ? this._openHowto() : this._openLegal(kind)));
     const line = this.add.graphics().setDepth(10);
     return { t, hit, line, kind };
   }
 
-  /** Canlı dünya haritası; düşük profilde veya hata olursa mat kamuflaj. */
+  /** 3A: mat zeytin zemin + soluk ızgara + yavaş radar taraması. Parallax ve canlı harita YOK. */
   _makeBackground() {
     this.mapMode = false;
-    if (runtime.profile.titleMap !== false) {
-      try {
-        this.titleWorld = new TitleWorld(this, { depth: 0 });
-        this.mapMode = true;
-      } catch (err) {
-        if (this.titleWorld) { try { this.titleWorld.destroy(); } catch (_) { /* yok say */ } }
-        this.titleWorld = null;
-      }
-    }
-    // Revizyon 49: savaş odası derinliği (radar + ızgara + parallax); canlı harita yoksa dünya silüeti de çizilir
     try {
-      this.warRoom = new WarRoomLayer(this, { depth: 1.5, silhouette: !this.mapMode });
+      this.warRoom = new WarRoomLayer(this, { depth: 1.5, silhouette: false, gridColor: OLIVE_GRID, gridAlpha: 0.14 });
     } catch (_) {
       this.warRoom = null; // süs: hata oyunu engellemez
     }
@@ -192,7 +179,7 @@ export class AuthScene extends Phaser.Scene {
   _playIntro() {
     const tw = this.tweens;
     if (!tw || !tw.add) { this.veil.setAlpha(0); return; }
-    tw.add({ targets: this.veil, alpha: 0, duration: anim(this.mapMode ? 900 : 350), ease: 'Sine.easeOut' });
+    tw.add({ targets: this.veil, alpha: 0, duration: anim(350), ease: 'Sine.easeOut' });
     const lefts = [this.wordmark, this.subtitle];
     lefts.forEach((o, i) => {
       o.setAlpha(0);
@@ -212,7 +199,7 @@ export class AuthScene extends Phaser.Scene {
     g.clear();
     const strips = 22;
     // sol (marka) ve sağ (düğmeler) için yatay sönümlü perde: harita arkada görünür, yazılar okunur
-    const base = this.mapMode ? 0.78 : 0.0;
+    const base = 0.36; // radar yazıların arkasında kalırsa okunurluk için hafif yan perdeler
     if (base > 0) {
       for (let i = 0; i < strips; i++) {
         const a = base * (1 - i / strips) ** 1.6;
@@ -231,7 +218,7 @@ export class AuthScene extends Phaser.Scene {
       g.fillRect(0, 0, W, H);
     }
     // üst ve alt şerit (durum ve alt bağlantılar için)
-    g.fillStyle(SCRIM, this.mapMode ? 0.55 : 0.4);
+    g.fillStyle(SCRIM, 0.4);
     g.fillRect(0, 0, W, 30);
     g.fillRect(0, H - 44, W, 44);
     g.fillStyle(THEME.rivet, 1);
@@ -244,9 +231,6 @@ export class AuthScene extends Phaser.Scene {
     const H = this.h;
     this.bgRect.setSize(W, H);
     this.veil.setSize(W, H);
-    this.camoGfx.clear();
-    if (!this.mapMode) drawCamo(this.camoGfx, W, H);
-    if (this.titleWorld) this.titleWorld.resize(W, H);
     if (this.warRoom) this.warRoom.resize(W, H);
 
     const compact = H < 400;
@@ -260,13 +244,11 @@ export class AuthScene extends Phaser.Scene {
     // ---- Sağ sütun ----
     const RW = Math.max(220, Math.min(320, Math.round(W * 0.33)));
     const rx = W - m - RW;
-    const hPlay = compact ? 54 : 68;
-    const hRow = compact ? 40 : 44;
-    const gap = compact ? 8 : 10;
-    const noteH = compact ? 30 : 34;
-    const recH = compact ? 34 : 38;
-    const total = hPlay + gap + hRow + gap + recH + gap + noteH;
-    let y = Math.round(cy - total / 2) + (compact ? 6 : 10);
+    const hPlay = compact ? 60 : 76;
+    const hRow = compact ? 38 : 42;
+    const gap = compact ? 10 : 14;
+    const total = hPlay + gap + hRow;
+    let y = Math.round(cy - total / 2) + (compact ? 4 : 8);
     const playY = y;
     this.guestBtn.resize(RW, hPlay);
     this.guestBtn.setPos(rx, playY);
@@ -274,25 +256,21 @@ export class AuthScene extends Phaser.Scene {
     const half = Math.floor((RW - 8) / 2);
     this.linkBtn.resize(half, hRow);
     this.linkBtn.setPos(rx, y);
-    this.howBtn.resize(half, hRow);
-    this.howBtn.setPos(rx + half + 8, y);
+    this.recBtn.resize(half, hRow);
+    this.recBtn.setPos(rx + half + 8, y);
     const rowY = y;
-    y += hRow + gap;
-    this.recBtn.resize(RW, recH);
-    this.recBtn.setPos(rx, y);
-    y += recH + gap;
-    this.warnText.setFontSize(compact ? 11 : 12);
-    this.warnText.setWordWrapWidth(RW);
-    this.warnText.setPosition(rx + RW / 2, y);
-    const noteY = y;
+    // küçük düğmelerin ince, mat çerçevesi (2A: "çerçeveli")
+    this.frameGfx.clear();
+    this.frameGfx.lineStyle(1, THEME.rivet, 1);
+    this.frameGfx.strokeRect(rx + 0.5, rowY + 0.5, half - 1, hRow - 1);
+    this.frameGfx.strokeRect(rx + half + 8.5, rowY + 0.5, half - 1, hRow - 1);
+    const noteY = rowY + hRow;
+    const noteH = 0;
 
-    // OYNA düğmesinin nabız halkası
+    // Ana düğmenin nabız halkası
     this.ring.clear();
     this.ring.lineStyle(2, THEME.gold, 1);
     this.ring.strokeRect(rx - 4, playY - 4, RW + 8, hPlay + 8);
-
-    // YENİ rozeti (rehber görülmediyse)
-    this._placeBadge(this.howBtn.x + half - 6, rowY - 1);
 
     // ---- Sol blok (dikeyde ortalı) ----
     const LW = Math.min(W - m * 2 - RW - 24, compact ? 330 : 520);
@@ -359,30 +337,42 @@ export class AuthScene extends Phaser.Scene {
     this.connText.setPosition(W - m, Math.round(top / 2) + 1);
     this._placeConnDot();
 
-    // ---- Alt: yasal bağlantılar (ortalı) + sürüm (solda) ----
+    // ---- Alt: Nasıl Oynanır + yasal bağlantılar (ortalı) + sürüm (solda) ----
     const fy = H - Math.round(footH / 2);
+    const wH = Math.max(this.howLink.t.width, 60);
     const wP = Math.max(this.privacyLink.t.width, 60);
     const wT = Math.max(this.termsLink.t.width, 60);
-    const spacing = 28;
-    const totalW = wP + wT + spacing;
-    const x1 = Math.round(W / 2 - totalW / 2 + wP / 2);
-    const x2 = Math.round(W / 2 + totalW / 2 - wT / 2);
-    this._placeLink(this.privacyLink, x1, fy, wP);
-    this._placeLink(this.termsLink, x2, fy, wT);
-    this.dot.setPosition(Math.round(W / 2), fy);
+    // dokunma alanları (en az 88 px) birbirine girmesin: konumlar vuruş kutularının genişliğinden hesaplanır
+    const hw = (w) => Math.max(88, Math.round(w) + 24);
+    const hH = hw(wH);
+    const hP = hw(wP);
+    const hT = hw(wT);
+    const gapL = 4;
+    const totalW = hH + hP + hT + gapL * 2;
+    const x0 = Math.round(W / 2 - totalW / 2);
+    const x1 = Math.round(x0 + hH / 2);
+    const x2 = Math.round(x0 + hH + gapL + hP / 2);
+    const x3 = Math.round(x0 + hH + gapL + hP + gapL + hT / 2);
+    this._placeLink(this.howLink, x1, fy, wH);
+    this._placeLink(this.privacyLink, x2, fy, wP);
+    this._placeLink(this.termsLink, x3, fy, wT);
+    this.dot.setPosition(Math.round(x0 + hH + gapL / 2), fy);
+    this.dot2.setPosition(Math.round(x0 + hH + gapL + hP + gapL / 2), fy);
     this.versionText.setPosition(m, fy);
+    this._placeBadge(x1 + Math.round(wH / 2) + 4, fy - 9);   // YENİ rozeti (rehber görülmediyse)
 
     // Test ve hata ayıklama için ölçüler
     this.layoutInfo = {
       compact,
-      map: this.mapMode,
+      map: false,
       left: { x: lx, y: by, w: LW, h: blockH },
       wordmark: { x: tx, y: by, w: tw, h: wordH },
       tagline: { x: lx, y: tagY - tagH / 2, w: LW, h: tagH, items: tagBoxes },
       right: { x: rx, y: playY, w: RW, h: noteY + noteH - playY },
       play: { x: rx, y: playY, w: RW, h: hPlay },
-      row: { y: rowY, h: hRow, half, linkX: rx, howX: rx + half + 8 },
+      row: { y: rowY, h: hRow, half, linkX: rx, recX: rx + half + 8 },
       note: { x: rx, y: noteY, w: RW, h: noteH },
+      links: { y: fy, how: x1, privacy: x2, terms: x3 },
       status: { y: Math.round(top / 2) + 1 },
       footY: fy,
       top,
@@ -462,16 +452,10 @@ export class AuthScene extends Phaser.Scene {
     shutterTo(this, 'MenuScene');
   }
 
-  /** KURTARMA KODU İLE GİR: kodu sorar (cihazın yerel giriş kutusu), sunucu doğrular, hesap bu cihaza bağlanır. */
+  /** KURTARMA KODU: 5+5 bloklu giriş penceresi (YAPIŞTIR / YAZ / GİR); sunucu doğrular, hesap bu cihaza bağlanır. */
   _recover() {
     if (this._busy || (this.modal && this.modal.isOpen) || !this.auth) return;
-    if (typeof window === 'undefined' || typeof window.prompt !== 'function') {
-      this.toasts.show('Bu cihazda kod girişi desteklenmiyor.', 'warn');
-      return;
-    }
-    const input = window.prompt('Kurtarma Kodunu gir (örn: ABCDE-FGHJK):', '');
-    if (input === null) return;
-    this._submitRecovery(input);
+    this.modals.recoveryEntry({ onSubmit: (code) => this._submitRecovery(code) });
   }
 
   async _submitRecovery(input) {
@@ -492,22 +476,13 @@ export class AuthScene extends Phaser.Scene {
     }
   }
 
+  /** HESABI BAĞLA (6B): iki adımlı onay: "Bu hesaba bağlanacak: [adres]" -> "BAĞLANDI". */
   async _link() {
     if (this._busy || (this.modal && this.modal.isOpen) || !this.auth) return;
     this._busy = true;
     try {
-      const res = await this.auth.signIn();
-      if (res.ok) {
-        if (this.audio) this.audio.play('coin');
-        let msg = 'Hesap bağlandı.';
-        if (res.mode === 'merged') msg = 'Hesap bağlandı; misafir ilerlemen hesabına eklendi.';
-        else if (res.mode === 'switched') msg = 'Hesabına giriş yapıldı.';
-        if (res.bonus) msg += ` +${res.bonus} Jeton`;
-        this.toasts.show(msg, 'good');
-        shutterTo(this, 'MenuScene');
-      } else {
-        this.toasts.show(authReasonText(res.reason), res.reason === 'cancelled' ? 'info' : 'warn');
-      }
+      const res = await runLinkFlow({ auth: this.auth, modals: this.modals, toasts: this.toasts, audio: this.audio });
+      if (res.ok) shutterTo(this, 'MenuScene');
     } finally {
       this._busy = false;
     }
@@ -528,7 +503,6 @@ export class AuthScene extends Phaser.Scene {
 
   update(time) {
     if (this.skipped || !this.toasts) return;
-    if (this.titleWorld) this.titleWorld.update(time);
     this.toasts.update(time, this.w / 2, this.h - 52);
   }
 }

@@ -49,6 +49,8 @@ export const THEME = Object.freeze({
   // Anlam renkleri. xxx = çizgi / halka rengi, xxxSoft = metin / ikon, xxxDeep = düğme dolgusu
   ice: 0x6a8fb0,       // seçim, bilgi
   iceSoft: 0x9db9d2,
+  allyLine: 0x43b19f,       // Revizyon 75: müttefik sınırı: mat deniz camgöbeği, parlama yok (oyuncu renklerinden dE >= 25)
+  hotLine: 0xb5622f,        // Revizyon 75: sıcak sınır (savaş): mat pas-kızıl
   iceDeep: 0x3b5c7a,   // soluk taktik mavisi
   gold: 0xc28b35,      // mat kehribar: altın, gelir
   goldSoft: 0xdcb26a,

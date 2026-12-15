@@ -61,7 +61,7 @@ export class VolumePanel {
     this._addBtn(this.closeBtn);
 
     this.music = this._makeSlider('MÜZİK', () => audio.getMusicVolume(), (v) => audio.setMusicVolume(v), null);
-    this.sfx = this._makeSlider('EFEKT', () => audio.getSfxVolume(), (v) => audio.setSfxVolume(v), () => audio.play('coin'));
+    this.sfx = this._makeSlider('EFEKT', () => audio.getSfxVolume(), (v) => audio.setSfxVolume(v), () => audio.play('click'));
 
     this.muteBtn = button(scene, 'SESİ KAPAT', BTN_W, BTN_H, () => audio.toggleMute(), {
       depth: this.depth + 2, size: 11, fill: COLORS.btn, register: deco,
@@ -69,7 +69,7 @@ export class VolumePanel {
     this.hapticBtn = button(scene, 'TİTREŞİM', BTN_W, BTN_H, () => {
       // Ayarlar servisi varsa tek kaynak odur (titreşim seviyesi kalıcı saklanır); yoksa doğrudan servis
       const st = scene.registry && scene.registry.get ? scene.registry.get('settings') : null;
-      if (st) st.set('haptics', Haptics.isEnabled() ? 'off' : 'normal');
+      if (st) st.set('haptics', Haptics.isEnabled() ? 'off' : (Haptics.lastOnLevel || 'normal')); // açarken SON seviye (GÜÇLÜ/HAFİF korunur)
       else Haptics.setEnabled(!Haptics.isEnabled());
       this.refresh();
     }, { depth: this.depth + 2, size: 11, fill: COLORS.btn, audio, register: deco });

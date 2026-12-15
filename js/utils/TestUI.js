@@ -10,14 +10,10 @@
 // (vite.config.js TestProviders.js'i boş yer tutucuyla değiştirir); yine de her işlev DEV_TOOLS kapalıysa
 // hiçbir pencere açmaz (ikinci savunma): onay penceresi "iptal" (-1), ödüllü reklam "tamamlanmadı" döner.
 // =====================================================================
-import { BANNER_HEIGHT as CFG_BANNER_HEIGHT } from '../config.js';
 import { DEV_TOOLS } from './DevTools.js';
 
 const HAS_DOM = typeof document !== 'undefined';
 const STYLE_ID = 'vantage-testui-style';
-const BANNER_ID = 'vantage-test-banner';
-
-export const BANNER_HEIGHT = CFG_BANNER_HEIGHT;
 
 function ensureStyle() {
   if (!HAS_DOM || document.getElementById(STYLE_ID)) return;
@@ -35,10 +31,6 @@ function ensureStyle() {
       border-radius: 0; border: 2px solid #4a4e55; background: #2b2e33; color: #d1d5db; cursor: pointer; }
     .vt-btn.primary { background: #3b5c7a; border-color: #6a8fb0; }
     .vt-btn:disabled { opacity: 0.5; }
-    #${BANNER_ID} { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 5;
-      width: min(100vw, 320px); height: ${BANNER_HEIGHT}px; background: #1d1f22; border: 1px solid #3a3e44;
-      color: #8c929c; font: 700 14px Rajdhani, system-ui, sans-serif; display: flex; align-items: center;
-      justify-content: center; letter-spacing: 0.5px; }
   `;
   document.head.appendChild(st);
 }
@@ -90,30 +82,18 @@ export function testDialog({ title, body, buttons }) {
   });
 }
 
-/** Test banner yer tutucusu (sadece ana menüde gösterilir). */
-export function setTestBanner(visible) {
-  if (!DEV_TOOLS || !HAS_DOM) return;
-  ensureStyle();
-  let el = document.getElementById(BANNER_ID);
-  if (visible) {
-    if (!el) {
-      el = document.createElement('div');
-      el.id = BANNER_ID;
-      el.textContent = 'TEST BANNER REKLAM (320x50)';
-      document.body.appendChild(el);
-    }
-  } else if (el) {
-    el.remove();
-  }
-}
-
 /**
  * Ödüllü reklam simülasyonu: geri sayım bitince "Ödülü Al" ile tamamlanır.
  * Süre dolmadan kapatılırsa ödül verilmez. -> { completed:boolean }
  */
-export function testRewardedAd({ seconds = 3, reward = 5, rewardText = `+${reward} Jeton` } = {}) {
+let cancelCurrent = null;
+
+/** Zaman aşımında açık test reklamını kapatır (DEV). */
+export function cancelTestAd() { if (cancelCurrent) { const c = cancelCurrent; cancelCurrent = null; c(); } }
+
+export function testRewardedAd({ seconds = 3, reward = 5, rewardText = `+${reward} Jeton`, onStart = null } = {}) {
   if (!DEV_TOOLS) return Promise.resolve({ completed: false }); // üretimde sahte reklam YOK: ödül verilmez
-  if (!HAS_DOM) return Promise.resolve({ completed: true });
+  if (!HAS_DOM) { if (onStart) onStart(); return Promise.resolve({ completed: true }); }
   return new Promise((resolve) => {
     let left = seconds;
     let timer = null;
@@ -150,6 +130,8 @@ export function testRewardedAd({ seconds = 3, reward = 5, rewardText = `+${rewar
         }
       }, 1000);
     });
+    cancelCurrent = () => { clearInterval(timer); root.remove(); resolve({ completed: false }); };
+    if (onStart) onStart();
     return root;
   });
 }

@@ -10,6 +10,7 @@ import { plate, accentFor, PAL } from './Plates.js';
 import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, weightFor, onFill } from './Theme.js';
 import { makeIcon, setIcon } from './Icons.js';
 import { runtime } from './UiRuntime.js';
+import { adaptHex } from '../data/colorblind.js';
 
 export const FONT = FONT_FAMILY; // Rajdhani (askeri / teknik) + sistem yedeği
 // Başlık yazı tipi: Black Ops One (stencil); yüklenemezse Rajdhani. Yalnızca başlıklar / büyük düğmeler.
@@ -232,6 +233,7 @@ export function button(scene, label, w, h, onTap, opts = {}) {
   };
 
   const btn = {
+    isStacked: () => stacked(), // Revizyon 65: dikey (simge üstte) düzen mi? (yerleşim denetimi için)
     bg, txt, w, h, x: 0, y: 0, enabled: true, pad: { x: 0, y: 0 },
     get icon() { return icon; },
     setPos(x, y) {
@@ -324,13 +326,14 @@ export class ToastManager {
     this.items = [];
   }
 
-  show(str, kind = 'info') {
+  /** ms: ekranda kalma süresi (varsayılan 3000; Revizyon 58: geri tuşu uyarısı 2000). */
+  show(str, kind = 'info', ms = 3000) {
     const obj = this.scene.add
       .text(0, 0, str, {
         fontFamily: FONT,
         fontSize: `${fs(14)}px`,
         fontStyle: '600',
-        color: TOAST_COLORS[kind] || TOAST_COLORS.info,
+        color: adaptHex(TOAST_COLORS[kind] || TOAST_COLORS.info, runtime.colorblind),
         backgroundColor: THEME_CSS.card,
         padding: { x: 12, y: 6 },
         resolution: RES,
@@ -339,7 +342,7 @@ export class ToastManager {
       })
       .setOrigin(0.5, 1)
       .setDepth(this.depth);
-    this.items.push({ obj, born: this.scene.time.now });
+    this.items.push({ obj, born: this.scene.time.now, life: ms });
     while (this.items.length > 3) this.items.shift().obj.destroy();
   }
 
@@ -349,12 +352,13 @@ export class ToastManager {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       const age = time - it.born;
-      if (age > 3000) {
+      const life = it.life || 3000;
+      if (age > life) {
         it.obj.destroy();
         this.items.splice(i, 1);
         continue;
       }
-      it.obj.setAlpha(age > 2400 ? 1 - (age - 2400) / 600 : 1);
+      it.obj.setAlpha(age > life - 600 ? 1 - (age - (life - 600)) / 600 : 1);
       it.obj.setPosition(centerX, y);
       y -= it.obj.height + 4;
     }

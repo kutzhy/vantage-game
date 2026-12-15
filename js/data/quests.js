@@ -22,6 +22,7 @@
 //   AYARLANMALIDIR: tüm sayılar yalnızca bu dosyadadır.
 // =====================================================================
 import { getRankFromXP, getRankedInfo } from '../config.js';
+import { groupThousands } from '../utils/format.js';
 
 export const QUEST_RULES = Object.freeze({
   minAliveSeconds: 300,   // oyuncunun hayatta geçirdiği süre (oyun saati): 5 dk
@@ -230,5 +231,5 @@ export function claimableCount(progress, account) {
 
 /** Sayıyı Türkçe binlik ayraçla yazar: 4000 -> "4.000". */
 export function fmtCount(n) {
-  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return groupThousands(n);
 }

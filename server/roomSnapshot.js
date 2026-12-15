@@ -67,6 +67,7 @@ export function captureGame(g) {
       owner: bytesToB64(ms.owner),
       buildings: ms.buildings,
       ruins: g.map.exportRuins(g.combat.time),
+      scars: ms.scars, // Revizyon 54: kalıcı bomba izleri
     },
     troops: g.troops.exportState(),
     economy: g.economy.exportState(),
@@ -90,7 +91,7 @@ export function applyGame(g, state) {
   const owner = b64ToBytes(state.map.owner);
   if (owner.length !== g.map.size) throw new Error(`snapshot: harita boyutu uyumsuz (${owner.length} != ${g.map.size})`);
 
-  g.map.importState({ owner, buildings: state.map.buildings || [], ruins: state.map.ruins || [] });
+  g.map.importState({ owner, buildings: state.map.buildings || [], ruins: state.map.ruins || [], scars: state.map.scars });
   g.troops.importState(state.troops || {});
   const combatInfo = g.combat.importState(state.combat || {});
   g.economy.importState(state.economy || {});

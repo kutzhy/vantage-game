@@ -16,7 +16,9 @@
 //   - Kısa dokunuş: karo seç (HUD'da eylemler açılır)
 //   - Fare: sürükle + tekerlek ile zoom (masaüstü test)
 // =====================================================================
+import { noteHot, hotEdges } from '../ui/WarBorder.js';
 import Phaser from 'phaser';
+import { ALERTS } from '../i18n/tr.js';
 import { TAP, tapSlopFor, classifyGesture } from '../ui/Layout.js';
 import {
   MAP_WIDTH,
@@ -37,17 +39,21 @@ import { seaRoute, routePoint } from '../systems/SeaPath.js';
 import { HUD } from '../ui/HUD.js';
 import { drawFlameFrame } from '../ui/Neon.js';
 import { flameTick, runtime } from '../ui/UiRuntime.js';
+import { adaptInt } from '../data/colorblind.js';
 import { PAL } from '../ui/Plates.js';
 import { plateWorldScale, plateFade, shortRankLabel, shortName, PLATE_RULES } from '../ui/PlateMetrics.js';
 import { drawNameFrame, drawEmblemBadge, PATTERN_KINDS, drawShipHull } from '../ui/CosmeticArt.js';
 import { EMOJI_FONT } from '../ui/Widgets.js';
 import { getFlag, drawFlag } from '../data/flags.js';
 import { Effects, BOMB_STYLE } from '../ui/Effects.js';
+import { GainMerger, ECON } from '../ui/EconomyFx.js';
 import { MapRenderer } from '../ui/MapRenderer.js';
-import { THEME, THEME_CSS, TERRAIN_COLORS, FONT_FAMILY } from '../ui/Theme.js';
+import { THEME, THEME_CSS, TERRAIN_COLORS, FONT_FAMILY, fs } from '../ui/Theme.js';
 import { drawIcon, makeIcon, setIcon, BUILDING_ICON } from '../ui/Icons.js';
 import { ensureBuildingArt, drawTruck } from '../ui/BuildingArt.js';
 import { BuildingFx } from '../ui/BuildingFx.js';
+import { FrontlineLayer } from '../ui/Frontline.js';
+import { CaptureFx } from '../ui/CaptureFx.js';
 import { ensureShipArt, shipScale, SHIP_TEX_W, SHIP_TEX_H } from '../ui/ShipArt.js';
 import { getEmote, emoteLook } from '../data/emotes.js';
 import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
@@ -56,9 +62,9 @@ import { Tutorial } from '../ui/Tutorial.js';
 import { ContextHints } from '../ui/Hints.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
-const SCAFFOLD_ALPHA_MIN = 0.34;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_ALPHA_MIN = 0.62;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
 const ART_TINT = 0xd2d2d2;                 // Revizyon 50: bina görsellerine hafif karartma (çarpan; parlak / neon görünüm yok)
-const SCAFFOLD_ALPHA_MAX = 0.85;
+const SCAFFOLD_ALPHA_MAX = 0.95;
 // Gemi gövdesi sanal kutuda (72x44) çizilir, ölçekle küçültülür (kozmetik süsleri bu kutuya göre tasarlıdır)
 const SHIP_BOX_W = 72;
 const SHIP_BOX_H = 44;
@@ -67,6 +73,11 @@ const WARSHIP_SCALE = 0.5;
 const WORLD_W = MAP_WIDTH * TILE;
 const WORLD_H = MAP_HEIGHT * TILE;
 const MAX_ZOOM = 6;
+const WHEEL_TAU_MS = 40;       // Revizyon 76: tekerlek zoom yumuşatma (~3τ = 120 ms)
+const INERTIA_MIN_V = 0.4;     // px/ms: bunun altında momentum yok
+const INERTIA_STOP_V = 0.03;   // px/ms: bunun altında momentum biter
+const INERTIA_DAMP = 0.92;     // 60 fps'te kare başına sönüm
+const INERTIA_STALE_MS = 80;   // son harekete bu kadar süre geçtiyse momentum yok
 const CAMERA_MARGIN = 80;               // harita kenarından taşabilecek pay (dünya px)
 // Dokunuş / kaydırma ayrımı Layout.js'te (TAP, tapSlopFor, classifyGesture): dokunmatik 12 px, fare 6 px, 400 ms
 const DOUBLE_TAP_MS = TAP.doubleMs;     // çift dokunuş penceresi (ikinci dokunuş = eylem)
@@ -121,15 +132,15 @@ export function lodFor(zoom, prev = -1) {
 const DRAG_REASONS = Object.freeze({
   out_of_bounds: 'Bina harita dışına taşıyor.',
   water: 'Bina suya taşıyor.',
-  not_owner: 'Binanın tüm alanı sizin toprağınız olmalı.',
+  not_owner: 'Binanın tüm alanı kendi toprağı olmalı.',
   occupied: 'Bu alanda başka bir bina var.',
   ruins: 'Bomba krateri: bu bölge bir süre inşa edilemez.',
   not_coastal: 'Liman kıyıya kurulmalı.',
-  not_enough_gold: 'Yeterli altın yok.',
+  not_enough_gold: 'Yeterli Altın yok.',
   station_not_water: 'Savaş gemisi denize konur: bir su karosuna dokun.',
   station_far: 'Savaş gemisi limana en çok 8 karo yakın olmalı.',
   no_free_port: 'Savaş gemisi için boş bitmiş liman yok.',
-  too_many_warships: 'Savaş gemisi sınırına ulaştınız.',
+  too_many_warships: 'Savaş gemisi sınırına ulaşıldı.',
   no_port: 'Önce bitmiş bir Liman gerekir.',
 });
 
@@ -172,6 +183,8 @@ export class GameScene extends Phaser.Scene {
     this._labelAcc = 0;
     this._focusedOnce = false;
     this.followLeader = true;  // elendikten sonra: kamera lideri izler
+    this._inertia = null;      // Revizyon 76: pan momentumu { vx, vy } (ekran px/ms)
+    this._wheelZ = null;       // Revizyon 76: tekerlek zoom hedefi { sx, sy, z }
     this._glide = null;        // yumuşak kamera geçişi { fx, fy, fz, tx, ty, tz, t, ms }
     this._followAcc = 0;
     this._followOwner = 0;
@@ -187,6 +200,8 @@ export class GameScene extends Phaser.Scene {
     this._lastGoldText = 0;
     this._lastGainTile = -1;
     this._pendingGold = 0;
+    this._gainMerge = new GainMerger(); // Revizyon 64: konvoy / ticaret / gümrük ödülleri 800 ms içinde tek yazıda toplanır
+    this._gainInfo = new Map();
 
     this.lod = 2;               // zoom'dan gelen detay seviyesi (histerezisli)
     this._shownLod = -1;        // ekrana uygulanan seviye (sürükle-bırak / bomba hedeflemede en az 1)
@@ -217,6 +232,7 @@ export class GameScene extends Phaser.Scene {
     this.hints = new ContextHints(this, this.hud, this.world, this.tutorial);
 
     this._bindInput();
+    this._bindAudioListener();
     this._bindWorld();
 
     this.scale.on('resize', this._onResize, this);
@@ -240,6 +256,11 @@ export class GameScene extends Phaser.Scene {
     // Bağlan ve lobiye gir (Ranked / Casual)
     this.network.connect();
     this.world.joinLobby(this.matchMode || 'casual');
+    // Revizyon 56: yükleme ekranı (ilerleme çubuğu + ipuçları) bu sahnenin ÜSTÜNE biner; bağlantı / lobi hazır olunca kendini kapatır
+    if (this.scene && typeof this.scene.launch === 'function') {
+      this.scene.launch('LoadingScene');
+      if (typeof this.scene.bringToTop === 'function') this.scene.bringToTop('LoadingScene');
+    }
   }
 
   /** Dünya nesnesi oluşturur ve UI kamerasından gizler. */
@@ -316,6 +337,13 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.paintAll(this.world.ownerRGB);
     this.mapRenderer.boostBudget(this.time ? this.time.now : 0, 1200); // açılışta ilk kareler daha hızlı boyanır
     this.ruinGfx = this._addWorld(this.add.graphics(), 1);   // bomba kraterleri (harabe)
+    this.allyGfx = this._addWorld(this.add.graphics(), 1.5); // Revizyon 63: müttefik sınırı (soluk çift çizgi)
+    this._allyAcc = 1000;
+    this.hotGfx = this._addWorld(this.add.graphics(), 1.55); // Revizyon 75: sıcak sınır (son 20 sn'de el değiştiren cephe)
+    this._hot = new Map();
+    this._hotAcc = 1000;
+    this._traitorMarks = new Map();
+    this._traitorSig = '';
     this.laneGfx = this._addWorld(this.add.graphics(), 1.45); // Revizyon 45: ticaret gemisi deniz yolları (soluk kesik şerit; yalnızca değişince çizilir)
     this._lanes = new Map();
     this.roadGfx = this._addWorld(this.add.graphics(), 1.6); // Revizyon 43: Fabrika - Şehir yolları (yalnızca değişince yeniden çizilir)
@@ -323,10 +351,14 @@ export class GameScene extends Phaser.Scene {
     this.buildGfx = this._addWorld(this.add.graphics(), 2);
     // Revizyon 49: bina canlılık katmanı (fabrika dumanı, liman suyu, şehir pencere ışıkları): pişirilmiş dokuların ÜSTÜNDE tek ucuz Graphics
     this.buildFx = new BuildingFx(this._addWorld(this.add.graphics(), 2.1));
+    // Revizyon 54: CANLI CEPHE (savaşan sınırda küçük mat birlikler; havuzlu Image, çizim yok) + BİNA DEVİR EFEKTİ (nadir, olay başına)
+    this.frontline = new FrontlineLayer(this, (obj, depth) => this._addWorld(obj, depth), (o) => this._ownerColor(o));
+    this.captureFx = new CaptureFx(this, (obj, depth) => this._addWorld(obj, depth));
     this.consGfx = this._addWorld(this.add.graphics(), 2.2); // inşa ilerleme çubukları (her karede değil, 150 ms'de bir)
     this._consAcc = 0;
     this._consDrawn = false;
     this.ghostGfx = this._addWorld(this.add.graphics(), 7);  // sürükle-bırak bina hayaleti
+    this.rangeGfx = this._addWorld(this.add.graphics(), 6.9); // Revizyon 53: seçili SAM / Karakol koruma alanı
     this.homeGfx = this._addWorld(this.add.graphics(), 4.4); // "Üssüme Dön" halkaları
     this.shipLayerDepth = 3;
   }
@@ -452,7 +484,13 @@ export class GameScene extends Phaser.Scene {
         // Revizyon 44: iskele de BİTMİŞ binanın 2.5D çizimini taşır (soluk, ilerledikçe belirginleşir); iskele çizgileri ve ilerleme çubuğu
         // üst katmanda (_drawConstruction). Etkisiz, savunmasız olduğu çizgilerden + soluklıktan okunur.
         const artKey = ensureBuildingArt(this, id, size, accent);
-        this._drawBuildingShape(g, id, px, py, size, 0.6, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, !!artKey);
+        if (artKey) {
+          // Revizyon 53: iskelede KOYU plaka çizilmez (düşük saydamlıkla birleşince bina siyah kalıyordu); yalnızca sahip renginde açık zemin
+          g.fillStyle(accent, 0.16);
+          g.fillRect(px + 0.5, py + 0.5, size * TILE - 1, size * TILE - 1);
+        } else {
+          this._drawBuildingShape(g, id, px, py, size, 0.6, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, false);
+        }
         if (artKey) {
           const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN);
           this._scaffoldArt.set(i, img);
@@ -472,6 +510,7 @@ export class GameScene extends Phaser.Scene {
       this._artPool[k].setVisible(false);
     }
     this._badgeList = stacks;
+    this._drawRange(); // bina yıkıldı / bitti: koruma alanı güncel kalsın
     if (this.buildFx) this.buildFx.setList(fxList);
     this._layoutBadges();
     this._buildingsDirty = false;
@@ -591,8 +630,27 @@ export class GameScene extends Phaser.Scene {
     const face = (p) => {
       const dir = p.dx >= 0 ? 1 : -1;
       if (Math.abs(p.dx) > 1e-6 && truck.truckDir !== dir) { truck.truckDir = dir; scale(dir); }
+      this._moveFx(truck, p, truck.truckDir, true);
     };
     this._sail(truck, road.tiles, Math.max(500, e.durationMs || 3000), face, () => truck.destroy());
+  }
+
+  /**
+   * Hareketli araç efekti (Revizyon 63): yolun / rotanın eğimine göre gövdeyi YUMUŞAKÇA eğer (her karede %20 yaklaşma, en çok ~20 derece)
+   * ve arkasında iz bırakır: kamyon için çok soluk toz (1 sn), gemi için genişleyen köpük halkası (1,2 sn). Hareketi azalt: eğim ve iz yok.
+   */
+  _moveFx(obj, p, dir, isTruck) {
+    if (typeof obj.setRotation !== 'function') return;
+    if (runtime.reduceMotion) { if (obj.rotation) obj.setRotation(0); return; }
+    const want = Math.max(-0.35, Math.min(0.35, (dir || 1) * Math.atan2(p.dy || 0, Math.abs(p.dx || 1e-6))));
+    const cur = obj.rotation || 0;
+    obj.setRotation(cur + (want - cur) * 0.2);
+    const now = this.time.now;
+    if (now - (obj._fxAt || 0) < (isTruck ? 150 : 260)) return;
+    obj._fxAt = now;
+    if (!this.fx) return;
+    if (isTruck) this.fx.truckDust(obj.x - (dir || 1) * TILE * 0.7, obj.y + TILE * 0.2);
+    else this.fx.wake(obj.x - (dir || 1) * TILE * 0.9, obj.y + TILE * 0.3);
   }
 
   /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut / saydamlık atanır, çizim yok). */
@@ -646,6 +704,109 @@ export class GameScene extends Phaser.Scene {
       t.setVisible(true);
     }
     for (let k = list.length; k < pool.length; k++) pool[k].setVisible(false);
+  }
+
+  /** Bir sahibin bölge merkezi (dünya pikseli); etiket geçişinde hesaplanan toplamlardan. Yoksa null. */
+  _ownerCenter(o) {
+    const c = this._cenCnt;
+    if (!c || !(c[o] > 0)) return null;
+    return { x: (this._cenSx[o] / c[o] + 0.5) * TILE, y: (this._cenSy[o] / c[o] + 0.5) * TILE };
+  }
+
+  /**
+   * Müttefik sınırı (Revizyon 63; R75: mat camgöbeği, 1,4 px, alfa 0,75): benim toprağımla müttefikimin toprağı arasındaki ortak kenarlar ÇİFT çizgi.
+   * Yalnızca görüş kutusunda, saniyede bir; segment sayısı kalite profiliyle sınırlı. Animasyon yok (Hareketi azalt'ta da aynı).
+   */
+  _drawAllyBorders() {
+    const g = this.allyGfx;
+    if (!g) return;
+    g.clear();
+    const w = this.world;
+    const me = w.youOwner;
+    if (me === 0 || w.phase !== 'playing' || !w.allies || w.allies.size === 0 || this._shownLod < 0) return;
+    const allies = new Set();
+    for (const [o] of w.allies) if (w.isAllied(o)) allies.add(o);
+    if (allies.size === 0) return;
+    const map = w.map;
+    const v = this._viewRect();
+    const maxSeg = Math.max(60, Math.round(900 * runtime.profile.fxScale));
+    const lw = 1 / Math.max(this.zoom, 0.05);
+    const off = 0.9;
+    g.lineStyle(Math.max(0.7, lw * 1.4), adaptInt(THEME.allyLine, runtime.colorblind), 0.75); // Revizyon 75: mat camgöbeği, daha kalın / opak
+    let seg = 0;
+    const x0 = Math.max(0, v.x0 - 1); const x1 = Math.min(map.width - 2, v.x1 + 1);
+    const y0 = Math.max(0, v.y0 - 1); const y1 = Math.min(map.height - 2, v.y1 + 1);
+    for (let y = y0; y <= y1 && seg < maxSeg; y++) {
+      for (let x = x0; x <= x1 && seg < maxSeg; x++) {
+        const i = y * map.width + x;
+        const a = map.owner[i];
+        if (a !== me && !allies.has(a)) continue;
+        const r = map.owner[i + 1];
+        if ((a === me && allies.has(r)) || (allies.has(a) && r === me)) {
+          const px = (x + 1) * TILE;
+          g.lineBetween(px - off, y * TILE, px - off, (y + 1) * TILE);
+          g.lineBetween(px + off, y * TILE, px + off, (y + 1) * TILE);
+          seg++;
+        }
+        const d = map.owner[i + map.width];
+        if ((a === me && allies.has(d)) || (allies.has(a) && d === me)) {
+          const py = (y + 1) * TILE;
+          g.lineBetween(x * TILE, py - off, (x + 1) * TILE, py - off);
+          g.lineBetween(x * TILE, py + off, (x + 1) * TILE, py + off);
+          seg++;
+        }
+      }
+    }
+  }
+
+  /** Sıcak sınır (Revizyon 75): el değiştiren karoların başka sahibe değen kenarları; mat pas çizgi, saniyede bir, animasyonsuz. */
+  _drawHotBorders() {
+    const g = this.hotGfx;
+    if (!g) return;
+    g.clear();
+    const w = this.world;
+    if (w.phase !== 'playing' || this._shownLod < 0 || this._hot.size === 0) { if (this._hot.size) hotEdges(this._hot, w.map.owner, w.map.width, w.map.height, this.time.now, null, 0); return; }
+    const maxSeg = Math.max(60, Math.round(600 * runtime.profile.fxScale));
+    const edges = hotEdges(this._hot, w.map.owner, w.map.width, w.map.height, this.time.now, this._viewRect(), maxSeg);
+    if (!edges.length) return;
+    const lw = 1 / Math.max(this.zoom, 0.05);
+    g.lineStyle(Math.max(0.7, lw * 1.3), adaptInt(THEME.hotLine, runtime.colorblind), 0.85);
+    for (const e of edges) g.lineBetween(e[0] * TILE, e[1] * TILE, e[2] * TILE, e[3] * TILE);
+  }
+
+  /** [HAİN] damgası (Revizyon 63): aktif hainlerin bölge merkezinde mat kırmızı damga; süre bitince kalkar. Sınır rengi de buna göre yenilenir. */
+  _syncTraitors() {
+    const w = this.world;
+    const active = [];
+    for (const [o] of w.traitors) if (w.isTraitor(o)) active.push(o);
+    const sig = active.sort((p, q) => p - q).join(',');
+    if (sig !== this._traitorSig) { this._traitorSig = sig; this._syncBorderStyles(); }
+    for (const [o, t] of this._traitorMarks) {
+      if (!active.includes(o)) { t.destroy(); this._traitorMarks.delete(o); }
+    }
+    for (const o of active) {
+      if (this._traitorMarks.has(o)) continue;
+      const t = this._addWorld(this.add.text(0, 0, '[HAİN]', {
+        fontFamily: FONT_FAMILY, fontSize: `${fs(13)}px`, fontStyle: '700', color: THEME_CSS.redSoft, stroke: THEME_CSS.shadow, strokeThickness: 3, resolution: 2,
+      }), 3.6);
+      t.setOrigin(0.5, 1);
+      t.born = this.time.now;
+      this._traitorMarks.set(o, t);
+    }
+  }
+
+  /** Damganın konumu / boyu (ekranda sabit boy); doğduğu an 300 ms "vurulur" (büyükten normale). Hareketi azalt: vuruş yok. */
+  _updateTraitorMarks(now) {
+    if (!this._traitorMarks || this._traitorMarks.size === 0) return;
+    const base = Math.min(3, 1 / Math.max(this.zoom, 0.05));
+    for (const [o, t] of this._traitorMarks) {
+      const c = this._ownerCenter(o);
+      if (!c) { t.setVisible(false); continue; }
+      const k = runtime.reduceMotion ? 0 : Math.max(0, 1 - (now - t.born) / 300);
+      t.setVisible(true);
+      t.setScale(base * (1 + 0.8 * k));
+      t.setPosition(c.x, c.y - 12 * base);
+    }
   }
 
   /** Bomba kraterleri: kararmış toprak + çatlak işareti (yalnızca değişince yeniden çizilir). */
@@ -850,10 +1011,7 @@ export class GameScene extends Phaser.Scene {
     // Menzil göstergesi (Savunma Karakolu / SAM)
     const range = d.id === 'DEFENSE_POST' ? COMBAT_CONFIG.defensePost.range
       : d.id === 'SAM' ? COMBAT_CONFIG.bombs.samRange : 0;
-    if (range > 0) {
-      g.lineStyle(1.5, col, 0.7);
-      g.strokeCircle(px + W / 2, py + W / 2, range * TILE);
-    }
+    if (range > 0) this._drawRangeDisc(g, px + W / 2, py + W / 2, range, d.valid ? (d.id === 'SAM' ? THEME.steel : THEME.gold) : col, true);
   }
 
   /** Savaş gemisi hayaleti: boş limanların yerleştirme menzili (soluk halka) + seçilen karoda gemi ve gümrük menzili. */
@@ -904,8 +1062,46 @@ export class GameScene extends Phaser.Scene {
     return DRAG_REASONS[reason] || 'Buraya inşa edilemez.';
   }
 
+  /**
+   * Koruma alanı (Revizyon 53): SAM ve Savunma Karakolu menzili. Dolu soluk disk + kalın kenar halkası (zoom'dan bağımsız okunur) +
+   * merkez noktası. `strong` = yerleştirme önizlemesi (daha belirgin).
+   */
+  _drawRangeDisc(g, cx, cy, rangeTiles, color, strong = false) {
+    const r = rangeTiles * TILE;
+    const lw = Math.max(2, 2.5 / Math.max(0.25, this.zoom || 1));
+    g.fillStyle(color, strong ? 0.2 : 0.14);
+    g.fillCircle(cx, cy, r);
+    g.lineStyle(lw, color, 0.95);
+    g.strokeCircle(cx, cy, r);
+    g.lineStyle(Math.max(1, lw * 0.5), color, 0.45);
+    g.strokeCircle(cx, cy, r * 0.5);
+    g.fillStyle(color, 0.9);
+    g.fillCircle(cx, cy, Math.max(1.5, lw));
+  }
+
+  /** Seçili kendi SAM / Savunma Karakolu binasının koruma alanı (haritaya dokununca). */
+  _drawRange() {
+    const g = this.rangeGfx;
+    if (!g) return;
+    g.clear();
+    const t = this.selectedTile;
+    if (t === null || t === undefined || !this.world || !this.world.map) return;
+    const map = this.world.map;
+    const code = map.building[t];
+    if (!code || !this.world.isMine(map.owner[t])) return;
+    const id = BUILDING_ID_BY_CODE[code];
+    const range = id === 'DEFENSE_POST' ? COMBAT_CONFIG.defensePost.range : id === 'SAM' ? COMBAT_CONFIG.bombs.samRange : 0;
+    if (!(range > 0)) return;
+    const root = map.root[t] ? map.root[t] - 1 : t;
+    const size = BUILDING_SIZE_BY_CODE[code] || 2;
+    const cx = ((root % MAP_WIDTH) + size / 2) * TILE;
+    const cy = (((root / MAP_WIDTH) | 0) + size / 2) * TILE;
+    this._drawRangeDisc(g, cx, cy, range, id === 'SAM' ? THEME.steel : THEME.gold, false);
+  }
+
   /** Seçili karo çerçevesi Effects içinde (nabız animasyonuyla) çizilir. */
   _drawSelection() {
+    this._drawRange();
     if (!this.fx) return;
     // Kendi binam seçiliyse çerçeve tüm kaplama alanını sarar (2x2 / 3x3 / 5x5)
     const t = this.selectedTile;
@@ -922,6 +1118,8 @@ export class GameScene extends Phaser.Scene {
       const c = this.world.ownerCosmetic(o, 'border');
       if (c) ov.set(o, c.color);
     }
+    // Revizyon 63: aktif [HAİN] damgalı oyuncunun sınırı mat kırmızı çerçeve olur (süre bitince eski stile döner)
+    for (const [o] of this.world.traitors) if (this.world.isTraitor(o)) ov.set(o, THEME.red);
     // Kendi toprağının sınırı: kozmetik yoksa HER ZAMAN sabit buz mavisi (slot rengin ne olursa olsun)
     const you = this.world.youOwner;
     if (you && !ov.has(you)) ov.set(you, THEME.ownBorder);
@@ -1260,6 +1458,7 @@ export class GameScene extends Phaser.Scene {
       sy[o] += (i / MAP_WIDTH) | 0;
     }
 
+    this._cenCnt = cnt; this._cenSx = sx; this._cenSy = sy;
     for (const [o, e] of this._emotes) {
       if (e.active && cnt[o] > 0) { e.cx = (sx[o] / cnt[o] + 0.5) * TILE; e.cy = (sy[o] / cnt[o] + 0.5) * TILE; }
     }
@@ -1419,6 +1618,8 @@ export class GameScene extends Phaser.Scene {
     const showBuildings = eff >= 1;
     if (this.buildGfx) this.buildGfx.setVisible(showBuildings);
     if (this.buildFx) this.buildFx.setVisible(showBuildings);
+    if (this.frontline) this.frontline.setVisible(showBuildings);
+    if (this.captureFx) this.captureFx.setVisible(showBuildings);
     if (this.roadGfx) this.roadGfx.setVisible(showBuildings);
     if (this.laneGfx) this.laneGfx.setVisible(showBuildings);
     for (const img of this._artPool) img.setVisible(showBuildings && img._used === true);
@@ -1628,6 +1829,8 @@ export class GameScene extends Phaser.Scene {
    * Kullanıcı haritaya dokununca iptal edilir.
    */
   _glideTo(tx, ty, zoom, ms = 900) {
+    // Revizyon 80: Hareketi azalt = kamera anında hedefe geçer (kayma/yakınlaşma animasyonu yok)
+    if (runtime.reduceMotion) { this._glide = null; this._focusOn(tx, ty, zoom); return; }
     const fx = this.camCx / TILE - 0.5;
     const fy = this.camCy / TILE - 0.5;
     this._glide = { fx, fy, fz: this.zoom, tx, ty, tz: zoom, t: 0, ms: Math.max(1, ms) };
@@ -1701,6 +1904,18 @@ export class GameScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // GİRDİ (dokunmatik + fare)
   // -------------------------------------------------------------------
+  /** Revizyon 77: ses motoruna kamera konumunu ver (uzak patlamalar kısılır). Karo cinsinden merkez + yarı köşegen. */
+  _bindAudioListener() {
+    const au = this.registry && this.registry.get ? this.registry.get('audio') : null;
+    this._audioRef = au || null;
+    if (!au || typeof au.setListener !== 'function') return;
+    au.setListener(() => {
+      const cam = this.cameras && this.cameras.main;
+      if (!cam || !(this.zoom > 0)) return null;
+      return { x: this.camCx / TILE, y: this.camCy / TILE, near: Math.hypot(cam.width, cam.height) / (2 * this.zoom * TILE) };
+    });
+  }
+
   _bindInput() {
     this.input.addPointer(2); // toplamda mouse + 3 dokunuş
     this.input.on('pointerdown', this._onPointerDown, this);
@@ -1708,8 +1923,56 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerup', this._onPointerUp, this);
     this.input.on('pointerupoutside', this._onPointerUp, this);
     this.input.on('wheel', (pointer, over, dx, dy) => {
-      this._zoomAt(pointer.x, pointer.y, this.zoom * (dy > 0 ? 0.88 : 1.14));
+      this._wheelZoom(pointer.x, pointer.y, dy > 0 ? 0.88 : 1.14);
     });
+  }
+
+  /** Revizyon 76: tekerlek zoom'u ~120 ms'de yumuşar; Hareketi azalt / pil tasarrufunda anında. */
+  _wheelZoom(sx, sy, factor) {
+    this._inertia = null;
+    if (runtime.reduceMotion || runtime.batterySaver) {
+      this._wheelZ = null;
+      this._zoomAt(sx, sy, this.zoom * factor);
+      return;
+    }
+    const base = this._wheelZ ? this._wheelZ.z : this.zoom;
+    this._wheelZ = { sx, sy, z: Phaser.Math.Clamp(base * factor, this.minZoom, MAX_ZOOM) };
+  }
+
+  _stepWheel(delta) {
+    const w = this._wheelZ;
+    if (!w) return;
+    const k = 1 - Math.exp(-delta / WHEEL_TAU_MS);
+    let z = this.zoom + (w.z - this.zoom) * k;
+    if (Math.abs(w.z - z) / w.z < 0.004) { z = w.z; this._wheelZ = null; }
+    this._zoomAt(w.sx, w.sy, z);
+  }
+
+  /** Revizyon 76: pan momentumu. Bırakma hızı eşiğin üstündeyse kamera kayarak durur; kare başına ×0,92 sönüm (60 fps'e göre ölçeklenir). */
+  _startInertia(p) {
+    if (runtime.reduceMotion || runtime.batterySaver) return;
+    if (this.time.now - (p.lt || 0) > INERTIA_STALE_MS) return; // parmak bırakmadan önce durduysa momentum yok
+    if (Math.hypot(p.vx || 0, p.vy || 0) < INERTIA_MIN_V) return;
+    this._inertia = { vx: p.vx, vy: p.vy };
+  }
+
+  _stepInertia(delta) {
+    const m = this._inertia;
+    if (!m) return;
+    const bx = this.camCx;
+    const by = this.camCy;
+    const wantX = bx - (m.vx * delta) / this.zoom;
+    const wantY = by - (m.vy * delta) / this.zoom;
+    this.camCx = wantX;
+    this.camCy = wantY;
+    this._applyCamera();
+    // Sınıra çarptıysa (kenetleme hareketi yuttu) momentum biter
+    const hitX = Math.abs(this.camCx - wantX) > 0.01;
+    const hitY = Math.abs(this.camCy - wantY) > 0.01;
+    const damp = Math.pow(INERTIA_DAMP, delta / 16.67);
+    m.vx = hitX ? 0 : m.vx * damp;
+    m.vy = hitY ? 0 : m.vy * damp;
+    if (Math.hypot(m.vx, m.vy) < INERTIA_STOP_V) this._inertia = null;
   }
 
   _onPointerDown(pointer, over) {
@@ -1722,9 +1985,14 @@ export class GameScene extends Phaser.Scene {
       sy: pointer.y,
       t: this.time.now,
       moved: false,
+      lt: this.time.now,
+      vx: 0,
+      vy: 0,
       touch: !!pointer.wasTouch,    // dokunmatik 12 px, fare 6 px kayma toleransı (Layout.tapSlopFor)
     });
     this._glide = null; // elle kamera: otomatik kaydırma iptal
+    this._inertia = null; // yeni dokunuş: momentum anında kesilir
+    this._wheelZ = null;
     if (this.world.eliminated && this.followLeader) {
       this.followLeader = false;
       if (this.hud) this.hud.setFollowLabel(false);
@@ -1758,6 +2026,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (p.moved) {
+      const now = this.time.now;
+      const dt = Math.max(1, now - (p.lt || now));
+      p.vx = 0.6 * (dx / dt) + 0.4 * (p.vx || 0);
+      p.vy = 0.6 * (dy / dt) + 0.4 * (p.vy || 0);
+      p.lt = now;
       this.camCx -= dx / this.zoom;
       this.camCy -= dy / this.zoom;
       this._applyCamera();
@@ -1781,6 +2054,7 @@ export class GameScene extends Phaser.Scene {
       }) === 'tap';
 
     if (this._pointers.size < 2) this._pinch = null;
+    if (p.moved && !this._tapCancelled && this._pointers.size === 0) this._startInertia(p);
     // Pinch bittikten sonra kalan parmak yanlışlıkla karo seçmesin
     for (const rest of this._pointers.values()) rest.moved = true;
 
@@ -1886,10 +2160,10 @@ export class GameScene extends Phaser.Scene {
     else this._select(tile);
 
     if (w.needsNaval(tile)) {
-      const txt = owner === OWNER.NONE ? `ÇIKARMA ${w.packageTiles(pct)} KARE` : 'ÇIKARMA';
+      const txt = owner === OWNER.NONE ? `ÇIKARMA %${w.expansionPercent(pct)}` : 'ÇIKARMA';
       this._tapLabel(tile, `${txt} • çift dokun`, THEME_CSS.iceSoft);
     } else if (owner === OWNER.NONE) {
-      this._tapLabel(tile, `GENİŞLE ~${w.expansionEstimate(pct)} KARE • çift dokun`, THEME_CSS.greenSoft);
+      this._tapLabel(tile, `GENİŞLE %${w.expansionPercent(pct)}  +${formatNumber(w.expansionGold(pct))} altın • çift dokun`, THEME_CSS.greenSoft);
     } else {
       this._tapLabel(tile, 'SALDIR • çift dokun', THEME_CSS.redSoft);
     }
@@ -1910,11 +2184,11 @@ export class GameScene extends Phaser.Scene {
 
     // Ada / ayrı kıta: kara saldırısı kendi sınırında genişler, gemiye ihtiyaç var
     if (w.needsNaval(tile)) {
-      if (w.requestNaval(tile, pct)) this._tapLabel(tile, owner === OWNER.NONE ? `ÇIKARMA ${w.packageTiles(pct)} KARE` : 'ÇIKARMA', THEME_CSS.iceSoft);
+      if (w.requestNaval(tile, pct)) this._tapLabel(tile, owner === OWNER.NONE ? `ÇIKARMA %${w.expansionPercent(pct)}` : 'ÇIKARMA', THEME_CSS.iceSoft);
       return;
     }
     if (w.requestAttack(owner, pct, tile)) {
-      if (owner === OWNER.NONE) this._tapLabel(tile, `GENİŞLE ~${w.expansionEstimate(pct)} KARE`, THEME_CSS.greenSoft);
+      if (owner === OWNER.NONE) this._tapLabel(tile, `GENİŞLE %${w.expansionPercent(pct)}  +${formatNumber(w.expansionGold(pct))} altın`, THEME_CSS.greenSoft);
       else this._tapLabel(tile, 'SALDIR', THEME_CSS.redSoft);
     }
   }
@@ -2046,26 +2320,33 @@ export class GameScene extends Phaser.Scene {
       this._labelAcc = 1000;
       this._viewDirty = true; // yeniden bağlanma: sunucu kamera kutusunu hemen öğrensin
       this._viewAcc = 1000;
+      if (this.frontline) this.frontline.clear(); // yeniden bağlanma / maç başı: eski birlikler bırakılır
+      if (this.captureFx) this.captureFx.clear();
       this._focusOnPlayer();
     });
     on('tiles', (list) => this._repaintTiles(list));
+    on('front', (list) => this._onFront(list));
     on('emote', (e) => this._showEmote(e.from, e.id));
     // Sunucu lobiye almadı (ör. Ranked kilitli): ana menüye dön
     on('lobbyRejected', () => this.returnToMenu());
     on('buildings', () => { this._buildingsDirty = true; });
     on('roads', () => { this._roadsDirty = true; });
     on('convoy', (e) => this._playConvoy(e));
-    on('convoyGain', (g) => { if (g && g.tile >= 0) this.fx.floatText(g.tile, `+${formatGold(g.amount)}`, THEME_CSS.goldSoft); });
+    on('convoyGain', (g) => { if (g && g.tile >= 0) this._econGain('convoy', g.amount, g.tile, { color: THEME_CSS.goldSoft, text: (a) => `+${formatGold(a)}`, puff: 3, sound: 'coin' }); });
     on('convoyRaid', (r) => { if (r && r.tile >= 0 && (r.owner === this.world.youOwner || r.raider === this.world.youOwner)) this.fx.floatText(r.tile, 'YAĞMA', THEME_CSS.redSoft || THEME_CSS.goldSoft); });
     on('ruins', () => { this._ruinsDirty = true; });
+    // Revizyon 54: kalıcı bomba izi harita dokusuna işlenir; yalnızca etkilenen parçalar yeniden boyanır (kare başına çizim yok)
+    on('scars', (list) => { if (this.mapRenderer && list && list.length) this.mapRenderer.paintTiles(list, this.world.ownerRGB); });
     on('stats', () => { /* etiketler zamanlayıcıyla güncellenir */ });
     on('naval', (e) => this._playShip(e));
     on('trade', (e) => this._playTrade(e));
     on('navalIntercepted', (e) => this._playIntercept(e));
     on('warships', (list) => this._syncWarships(list));
     on('cityRecruits', (c) => { if (c && c.root >= 0) this.fx.floatText(c.root, `+${formatNumber(c.amount)} ASKER`, THEME_CSS.greenSoft); });
-    on('tradeGain', (g) => { if (g && g.tile >= 0) this.fx.floatText(g.tile, `+${formatGold(g.amount)}`, THEME_CSS.iceSoft); });
-    on('tradeToll', (t) => { if (t && t.warOwner === this.world.youOwner) this.fx.floatText(t.tile, `GÜMRÜK +${formatGold(t.amount)}`, THEME_CSS.iceSoft); });
+    on('tradeGain', (g) => { if (g && g.tile >= 0) this._econGain('trade', g.amount, g.tile, { color: THEME_CSS.iceSoft, text: (a) => `+${formatGold(a)}`, puff: 2, sound: 'coin' }); });
+    on('tradeToll', (t) => { if (t && t.warOwner === this.world.youOwner) this._econGain('toll', t.amount, t.tile, { color: THEME_CSS.iceSoft, text: (a) => `GÜMRÜK +${formatGold(a)}`, puff: 2, sound: 'stamp', seal: true }); });
+    on('buildDone', (b) => this._onBuildDone(b));
+    on('tribeDestroyed', (t) => this._onTribeDestroyed(t));
     on('combat', (e) => this._onCombatFx(e));
     on('territory', (t) => this._onTerritoryFx(t));
     on('goldGain', (g) => this._onGoldGain(g));
@@ -2120,7 +2401,7 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'bomb:warning':
         // hedef karoda "FÜZE GELİYOR!" işareti (yalnızca hedeflenen oyuncuda tetiklenir)
-        if (e.target === this.world.youOwner) this.fx.floatText(e.tile, 'FÜZE GELİYOR!', THEME_CSS.redSoft);
+        if (e.target === this.world.youOwner) this.fx.floatText(e.tile, ALERTS.missile, THEME_CSS.redSoft);
         break;
       case 'eliminated': {
         // Elenme efekti: oyuncunun kaybettiği son karoda, kuşandığı kozmetikle (yoksa sade duman)
@@ -2130,34 +2411,68 @@ export class GameScene extends Phaser.Scene {
       }
       case 'bomb:explode': {
         this.fx.explosion(e.tile, e.bomb, e.radius, e.id, this.world.ownerCosmetic(e.attacker, 'blast'));
-        if (e.bomb === 'ORBITAL') {
-          this.fx.shake(900, 0.018);
-          this.fx.dustFlash(320);
-        } else if (e.bomb === 'HYDROGEN') {
-          this.fx.shake(700, 0.014);
-          this.fx.dustFlash(260);
-        } else if (e.bomb === 'NUCLEAR') {
-          this.fx.shake(450, 0.007);
-          this.fx.dustFlash(160);
+        // Revizyon 62: yalnızca büyük bombalar, kısa (250 ms), ~4-5 px yatay-dikey, sönümlü; yalnızca bana yönelen ya da ekranda patlayanlar.
+        // Şiddet Ayarlar > Sarsıntı Şiddeti ile (Kapalı / Hafif / Normal), Hareketi azalt'ta kapalı.
+        const SHAKE = { NUCLEAR: 0.005, HYDROGEN: 0.0055, ORBITAL: 0.006 };
+        if (SHAKE[e.bomb]) {
+          const v = this._viewRect();
+          const tx = e.tile % MAP_WIDTH;
+          const ty = Math.floor(e.tile / MAP_WIDTH);
+          const onScreen = tx >= v.x0 && tx <= v.x1 && ty >= v.y0 && ty <= v.y1;
+          const hitsMe = Array.isArray(e.victims) && e.victims.includes(this.world.youOwner);
+          if (onScreen || hitsMe) {
+            this.fx.shake(250, SHAKE[e.bomb]);
+            this.fx.dustFlash(160);
+          }
         }
         break;
       }
       case 'bomb:intercepted':
         this.fx.intercepted(e.tile, e.id);
         break;
+      case 'alliance:formed': {
+        // Revizyon 63: ittifak halkası (iki bölgenin arasında) + sınır çizgileri hemen yenilenir
+        const me = this.world.youOwner;
+        if (this.fx && (e.a === me || e.b === me)) {
+          const c1 = this._ownerCenter(e.a);
+          const c2 = this._ownerCenter(e.b);
+          if (c1 && c2) this.fx.allyRing((c1.x + c2.x) / 2, (c1.y + c2.y) / 2);
+        }
+        this._allyAcc = 1000;
+        break;
+      }
+      case 'betrayal':
+        this._syncBorderStyles();
+        break;
       case 'building:captured':
         if (e.attacker === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA ELE GEÇTİ', THEME_CSS.greenSoft || THEME_CSS.text);
         else if (e.owner === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA KAYBEDİLDİ', THEME_CSS.redSoft);
+        // Revizyon 54: devir efekti (bina yıkılmaz, yeni sahibe geçer): sönükleşme + yeni sahibin renginde yıkama + sancak
+        if (this.captureFx && BUILDINGS[e.building] && Number.isInteger(e.root)) {
+          this.captureFx.play({ root: e.root, size: BUILDINGS[e.building].size, color: this._ownerColor(e.attacker) });
+        }
         this._buildingsDirty = true;
         this._roadsDirty = true;
         break;
       case 'building:destroyed':
         if (e.owner === this.world.youOwner) this.fx.floatText(e.tile, 'BİNA YIKILDI', THEME_CSS.redSoft);
+        // Revizyon 63: çökme + enkaz + duman + harabe izi (olayda bina boyutu yok: kök karodan varsayılan 2x2 çizilir)
+        if (this.fx && Number.isInteger(e.root)) this.fx.collapse(e.root, e.size || 2);
         this._buildingsDirty = true;
         break;
       default:
         break;
     }
+  }
+
+  /**
+   * Revizyon 54: savaşan cephe (sahipten sahibe el değiştiren karolar): görüş kutusundaki birkaç karoda saldıranın renginde küçük
+   * birlikler doğar. Yalnızca LOD >= 1 (bina seviyesi) ve ekran içinde; Düşük kalite / Pil tasarrufunda kapalı.
+   */
+  _onFront(list) {
+    noteHot(this._hot, list, this.time.now); // Revizyon 75: sıcak sınır LOD'dan bağımsız kaydedilir
+    if (!this.frontline || this._shownLod < 1 || !list || !list.length) return;
+    this.frontline.offer(list, this.time.now, this.world.map, this._viewRect(), this.world.gameNow());
   }
 
   /**
@@ -2169,6 +2484,9 @@ export class GameScene extends Phaser.Scene {
     const now = this.time.now;
     if (gained.length) {
       this.fx.flashTiles(gained.slice(0, 80), now);
+      // Fetih damgası: kısa, kuru, alçak "tok" (en fazla 4/sn; AudioManager ayrıca sınırlar)
+      const au = this.registry && this.registry.get ? this.registry.get('audio') : null;
+      if (au && this.world.map.owner[gained[0]] === this.world.youOwner) au.play('stamp');
       this._lastGainTile = gained[gained.length - 1];
       this._flushGold(now); // altın olayı karo deltasından önce / sonra gelebilir: bekleyen tutarı hemen yaz
     }
@@ -2183,6 +2501,57 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Revizyon 64: ekonomi kazancı (konvoy / ticaret / gümrük). Aynı türden ödüller 800 ms içinde TEK yazıda toplanır:
+   * ilk ödül hemen yazılır ve pencere açılır; pencere içindekiler pencere bitince tek yazı olur.
+   */
+  _econGain(key, amount, tile, o) {
+    if (!(amount > 0)) return;
+    this._gainInfo.set(key, { tile, o });
+    const m = this._gainMerge.add(key, amount, this.time.now);
+    if (m) this._showGain(key, m.show, true);
+  }
+
+  _showGain(key, amount, lead) {
+    const g = this._gainInfo.get(key);
+    if (!g || !(amount > 0)) return;
+    const { tile, o } = g;
+    this.fx.floatText(tile, o.text(amount), o.color);
+    if (o.puff) this.fx.coinPuff(tile, o.puff);
+    if (o.seal) this.fx.sealRing(tile);
+    if (lead && o.sound) this._play(o.sound);
+    if (this.hud && this.hud.econGain) this.hud.econGain('gold');
+  }
+
+  /** İskele bitti, bina aktif: iskele düşer, bina oturur, tek soluk toz halkası + "tık" + hafif titreşim. */
+  _onBuildDone(b) {
+    if (!b || !(b.root >= 0)) return;
+    const size = BUILDINGS[b.building] ? BUILDINGS[b.building].size : 2;
+    this.fx.buildDone(b.root, size);
+    this._play('ready');
+  }
+
+  /** AI kabilesi yok edildi: bölgede ödül yazısı (sunucu tutar verirse) + "KABİLE YOK EDİLDİ" mühür bandı. */
+  _onTribeDestroyed(t) {
+    if (!t) return;
+    const tile = t.tile >= 0 ? t.tile : this._lastGainTile;
+    if (t.amount > 0 && tile >= 0) {
+      this.fx.floatText(tile, `+${formatGold(t.amount)}`, THEME_CSS.goldSoft);
+      this.fx.coinPuff(tile, 3);
+      if (this.hud && this.hud.econGain) this.hud.econGain('gold');
+    }
+    if (this.hud && this.hud.econ) {
+      this.hud.econ.banner({ x: this.scale.width / 2, y: this.scale.height * 0.3, title: 'KABİLE YOK EDİLDİ', sub: t.amount > 0 ? `+${formatGold(t.amount)} ALTIN` : '', ink: THEME.goldSoft, holdMs: 420 });
+    }
+    this._play('stamp');
+  }
+
+  /** Revizyon 64: kayıtlı ses yöneticisi varsa çalar. */
+  _play(name) {
+    const au = this.registry && this.registry.get ? this.registry.get('audio') : null;
+    if (au && au.play) au.play(name);
+  }
+
   /** Sunucudan gelen GERÇEK fetih altını (cebime girenle birebir aynı). 350 ms içindekiler tek balonda toplanır. */
   _onGoldGain({ amount }) {
     if (!(amount > 0)) return;
@@ -2192,8 +2561,10 @@ export class GameScene extends Phaser.Scene {
 
   _flushGold(now) {
     if (!(this._pendingGold > 0) || this._lastGainTile === undefined || this._lastGainTile < 0) return;
-    if (now - this._lastGoldText <= 350) return;
+    if (now - this._lastGoldText <= ECON.mergeMs) return; // Revizyon 64: 800 ms içindeki fetih altınları tek yazıda
     this.fx.floatText(this._lastGainTile, `+${formatNumber(this._pendingGold)} Altın`, THEME_CSS.goldSoft);
+    this.fx.coinPuff(this._lastGainTile, 2);
+    if (this.hud && this.hud.econGain) this.hud.econGain('gold');
     this._pendingGold = 0;
     this._lastGoldText = now;
   }
@@ -2207,6 +2578,7 @@ export class GameScene extends Phaser.Scene {
       const p = routePoint(tiles, f);
       obj.setPosition(p.x * TILE, p.y * TILE);
       if (onPoint) onPoint(p);
+      if (obj.shipCls) this._moveFx(obj, p, obj.shipDir || 1, false);
     };
     put(0);
     return this.tweens.addCounter({
@@ -2252,13 +2624,18 @@ export class GameScene extends Phaser.Scene {
       const ty = Math.max(0, Math.min(map.height - 1, Math.floor(ship.y / TILE)));
       tile = map.idx(tx, ty);
       if (wsh) wsh.engage = { x: ship.x, y: ship.y, until: this.world.gameNow() + 2600 };
+      // Revizyon 63: gemi 700 ms'de küçülüp solar (alçak sesle); küçük mat patlama + su halkası + enkaz
+      const sx = ship.scaleX; const sy = ship.scaleY;
       this.tweens.add({
-        targets: ship, alpha: 0, angle: ship.shipDir >= 0 ? 14 : -14, y: ship.y + TILE * 0.6, duration: 1400, ease: 'Sine.easeIn',
+        targets: ship, alpha: 0, scaleX: sx * 0.6, scaleY: sy * 0.6, angle: ship.shipDir >= 0 ? 14 : -14, y: ship.y + TILE * 0.6, duration: 700, ease: 'Sine.easeIn',
         onComplete: () => this._dropShip(ship),
       });
+      if (this.fx) this.fx.shipSunk(ship.x, ship.y);
+      const au = this.registry && this.registry.get ? this.registry.get('audio') : null;
+      if (au) au.play('sink');
     }
     if (tile >= 0 && this.fx) {
-      this.fx.explosion(tile, 'NAPALM', 2);
+      if (!entry) this.fx.explosion(tile, 'NAPALM', 2);
       const me = this.world.youOwner;
       if (e.attacker === me || e.owner === me) this.fx.floatText(tile, e.attacker === me ? 'ÇIKARMA DURDURULDU' : 'ÇIKARMA ENGELLENDİ', THEME_CSS.redSoft || THEME_CSS.goldSoft);
     }
@@ -2434,6 +2811,7 @@ export class GameScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   update(time, delta) {
     if (!this.fx) return; // sahne kapanırken
+    for (const f of this._gainMerge.flush(time)) this._showGain(f.key, f.amount, false);
     if (this._pendingGold > 0) this._flushGold(time); // 350 ms sınırı yüzünden bekleyen balon kalmasın
     // Kendi bölgemin parlak çerçevesi: sahip değişince (maç başı / yeniden bağlanma) yeniden kurulur
     const me = this.world.youOwner || 0;
@@ -2456,17 +2834,26 @@ export class GameScene extends Phaser.Scene {
       // Süresi dolan kraterleri temizle ve katmanı yenile
       if (this.world.map.pruneRuins(this.world.gameNow()) > 0) this._ruinsDirty = true;
       this._pruneLanes();
+      this._syncTraitors();
     }
+    this._allyAcc += delta;
+    if (this._allyAcc >= 1000) { this._allyAcc = 0; this._drawAllyBorders(); }
+    this._hotAcc += delta;
+    if (this._hotAcc >= 1000) { this._hotAcc = 0; this._drawHotBorders(); }
+    this._updateTraitorMarks(time);
     if (this._ruinsDirty && this._shownLod >= 1) this._drawRuins();
     if (this._homePulse || (this.homeGfx && this._homeDrawn)) { this._drawHomePulse(delta); this._homeDrawn = !!this._homePulse; }
     if (this.mapRenderer) this.mapRenderer.update(time);
     if (this.buildFx && this._shownLod >= 1) this.buildFx.update(time, this._viewRect()); // aralık dolmadıkça hiçbir şey yapmaz
+    if (this.frontline) this.frontline.update(time, this.zoom); // canlı birlik yoksa hiçbir şey yapmaz
     if (this.settings) this.settings.frame(time, delta);
     this._animatePlates(time);
     this._tickWarships();
     this._tickEmotes(delta);
     this.world.tickClock();
     this._stepGlide(delta);
+    this._stepInertia(delta);
+    this._stepWheel(delta);
     this._tickFollow(delta);
     this._hoverBombTarget();
     this.fx.update(time, delta, this.zoom);
@@ -2494,6 +2881,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   _cleanup() {
+    if (this.scene && typeof this.scene.stop === 'function') { try { this.scene.stop('LoadingScene'); } catch (_) { /* sahne yok */ } }
     for (const off of this._unsubs) off();
     this._unsubs = [];
     if (this.settings) { this.settings.stopPlay(); this.settings.resetHeat(); } // yeni maç temiz kalite ile başlar
@@ -2517,11 +2905,17 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.hud) this.hud.destroy();
     if (this.fx) this.fx.destroy();
+    if (this.frontline) this.frontline.destroy();
+    if (this.captureFx) this.captureFx.destroy();
+    this.frontline = null;
+    this.captureFx = null;
     if (this.mapRenderer) this.mapRenderer.destroy();
     this.hud = null;
     this.fx = null;
     this.mapRenderer = null;
     this._pointers.clear();
+    if (this._audioRef && this._audioRef.setListener) this._audioRef.setListener(null);
+    this._audioRef = null;
     // Harita dokuları (4 x 1440x570 canvas) MapRenderer.destroy() içinde kaldırılır; bir sonraki create() yeniden üretir
   }
 }

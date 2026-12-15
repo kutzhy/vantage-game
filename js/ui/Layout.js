@@ -79,8 +79,8 @@ export function readSafeInsets() {
       probe.setAttribute('aria-hidden', 'true');
       probe.style.cssText = [
         'position:fixed', 'left:0', 'top:0', 'width:0', 'height:0', 'visibility:hidden', 'pointer-events:none',
-        'padding-top:env(safe-area-inset-top, 0px)', 'padding-right:env(safe-area-inset-right, 0px)',
-        'padding-bottom:env(safe-area-inset-bottom, 0px)', 'padding-left:env(safe-area-inset-left, 0px)',
+        'padding-top:var(--safe-area-inset-top, env(safe-area-inset-top, 0px))', 'padding-right:var(--safe-area-inset-right, env(safe-area-inset-right, 0px))',
+        'padding-bottom:var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))', 'padding-left:var(--safe-area-inset-left, env(safe-area-inset-left, 0px))',
       ].join(';');
       document.body.appendChild(probe);
     }
@@ -105,7 +105,7 @@ export function readSafeInsets() {
  * satırın ÜSTÜNE, sol köşeye çıkar (above = true).
  * @returns {{ok:boolean, pw:number, pct:{x:number,w:number}[], retreat:{x:number,w:number,above:boolean}, bomb:{x:number,w:number}, build:{x:number,w:number}}}
  */
-export function dockRowLayout(totalW, left = 0, right = 0, nPct = 5) {
+export function dockRowLayout(totalW, left = 0, right = 0, nPct = 3, act = 72) {
   const GAP = TOUCH.gap;
   const DANGER = TOUCH.danger;
   const x0 = left + 8;
@@ -114,11 +114,11 @@ export function dockRowLayout(totalW, left = 0, right = 0, nPct = 5) {
   const RET_MIN = 72;
   const RET_MAX = 112;
   let pw = TOUCH.bar;
-  let bw = 88;
+  let bw = Math.max(56, Math.min(72, act)); // Revizyon 59: BOMBA / İNŞA kare (72x72; küçük ekranda 56'ya kadar oranlı küçülür)
   const leftW = () => nPct * pw + (nPct - 1) * GAP;
   const rightW = () => 2 * bw + GAP;
   const retW = () => avail - leftW() - rightW() - 2 * DANGER;
-  while (retW() < RET_MIN && bw > 68) bw -= 2;
+  while (retW() < RET_MIN && bw > 56) bw -= 2;
   while (retW() < RET_MIN && pw > 48) pw -= 1;
   const fits = avail >= leftW() + rightW() + DANGER; // GERİ ÇEK yukarı çıksa bile iki küme çakışmasın
   const above = retW() < RET_MIN;

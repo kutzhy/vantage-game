@@ -1,41 +1,37 @@
 // =====================================================================
 // VANTAGE: World PvP - js/ui/Tutorial.js
-// İlk maç eğitimi (Revizyon 28; Revizyon 46: SON hali): saydam görev kutusu + haritada parlayan halka ve oklar.
+// İlk maç eğitimi - Revizyon 57: HİBRİT YÖNTEM (A'nın adım yapısı + B'nin hafif ipucu dili). 2-3 dakika, "yaparak öğren".
 //
-// KURAL: Eğitim yalnızca SUNUCUNUN eğitim odası olarak açtığı maçta çalışır (world.tutorialMatch; MATCH_START'ta
-//   `tutorial: true`). Yani hesabın `hasCompletedTutorial` bayrağı false iken oynanan ilk normal maç; botlara karşı,
-//   tek insanlı, güvenli bir oda (botlar saldırmaz). Yerel "görüldü" bayrağı YOK: karar sunucudadır.
+// KURAL: Eğitim yalnızca SUNUCUNUN eğitim odası olarak açtığı maçta çalışır (world.tutorialMatch; MATCH_START'ta `tutorial: true`).
+//   Odada botlar TAMAMEN PASİF ve ZAYIFTIR (sunucu: AI.setPassive + TUTORIAL.botTroopCap).
 //
-// Akış (öğrenerek yap, okutma; her adım atlanabilir):
-//   0) TUR   (3 kısa kart, dokunmasız)  : ASKER / ALTIN  ->  KARE PAKETİ düğmeleri  ->  HARİTA kaydırma + ÜSSÜM
-//   1) TOPRAĞINI GENİŞLET -> parlayan boş araziye çift dokun                                   (SUNUCU doğrular)
-//   2) FABRİKA KUR        -> İNŞA düğmesi -> kart -> haritada parlayan alana dokun -> İNŞA ET   (SUNUCU doğrular)
-//   3) ŞEHİR KUR          -> aynı şekilde                                                      (SUNUCU doğrular)
-//   4) RAKİBE SALDIR      -> rakip / kabileye dokun (sınır yoksa önce ona doğru genişle)        (SUNUCU doğrular)
-//   5) EK GÖREV: TEPKİ GÖNDER (yalnızca istemci; sahip olunan bir tepki yoksa atlanır)
-//   6) KOMUTAN BRİFİNGİ: 7 sayfalık NASIL OYNANIR penceresi (liman, deniz, savunma, bomba, ittifak); kapanınca BİTİŞ KARTI
-//   7) BİTİŞ KARTI (Revizyon 47): GERÇEK MAÇA GİR (eğitim odasından çık, normal lobiye gir) / ANA MENÜ. "Burada kal" YOK:
-//      4 bota karşı tek başına kalıp sıkılmasın. Seçim yapılmazsa 60 sn sonra ANA MENÜ. Revizyon 48: eğitim ZORUNLUDUR, ATLA YOKTUR (yalnızca ek görevlerde GEÇ).
-// Sunucu dört çekirdek adımı bağımsız doğrular ve hesap bayrağını 4. adımda kapatır; ek görev ve brifing yalnızca
-// istemci tarafındadır (sunucu tarafında DEĞİŞİKLİK yok). Eğitim HİÇBİR ödül (Jeton vb.) vermez. Eğitim atlanamaz: bayrak yalnızca 4 adım sunucuda doğrulanınca kapanır.
-//
-// OKUNURLUK (Revizyon 46): gövde 13 / başlık 16 / etiket 11 tasarım puntosu (FONT_SCALE ile ekranda ~15 / 19 / 13 px);
-// kutu genişliği ekranın %42'si (240-330 px), metinler en çok ~3 satır; kutu alt şeridin üstünde, üst çubuğa binmez.
+// Akış:
+//   1) KOMUTAN BRİFİNGİ (1A): 5 sn'lik tek ekran: "Komutan, 3 görevin var" -> doğrudan oyun. Dokununca erken başlar.
+//   2) 4 ADIM (2A), sırayla: GENİŞLE -> FABRİKA -> ŞEHİR -> SALDIR. Her adımda YALNIZCA o adımın düğmesi açıktır (hud.tutLock), diğerleri soluk ve kilitli.
+//   3) GÖRSEL YÖNLENDİRME (3B): OK YOK. Hedefin (karo / düğme / kart) çevresinde ince, mat, durağan bir çerçeve + kısa bir metin balonu.
+//   4) İLK ZAFER (10A): 4. adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
+//   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
+//      düğmesi hafifçe nabız atar (zorlamaz).
+//   6) ATLA (9A): her adımda küçük ATLA düğmesi. Atlayan eğitim ödülünü (Jeton + XP) KAYBEDER (sunucu bayrağı kapatır, ödül vermez); onay istenir.
+// Ödül yalnızca sunucudan gelir (tutorial:complete { reward }). Sunucu dört çekirdek adımı bağımsız doğrular.
+// Eski ileri bölümler (karakol, liman, gemi, SAM, silo, bomba, ittifak, tepki) ve 7 sayfalık brifing KALDIRILDI: SAM / Liman / Füze gibi yeni öğeler
+// oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
 import { OWNER, TERRAIN, MAP_SIZE, MAP_WIDTH } from '../systems/Map.js';
 import { BUILDINGS, ECONOMY, TUTORIAL } from '../config.js';
 import { ModalHost } from './Modal.js';
-import { EMOTES } from '../data/emotes.js';
-import { HOWTO_DOC } from '../data/howto.js';
+import { TutorialModals } from './TutorialModals.js';
 import { PAL, PAL_CSS } from './Plates.js';
 import { THEME, THEME_CSS } from './Theme.js';
 
-const TILE = 8;          // GameScene ile aynı: 1 karo = 8 dünya pikseli
-const TOP_H = 54;        // HUD üst çubuk yüksekliği
-const SCAN_MS = 500;     // hedef taraması aralığı
-const NEXT_DELAY_MS = 1100; // adım bitince bir sonrakine geçmeden önce "TAMAM" gösterilir
+const TILE = 8;                 // GameScene ile aynı: 1 karo = 8 dünya pikseli
+const TOP_H = 54;               // HUD üst çubuk yüksekliği
+const SCAN_MS = 500;            // hedef taraması aralığı
+const NEXT_DELAY_MS = 900;      // adım bitince bir sonrakine geçmeden önce "GÖREV TAMAM" gösterilir
+export const BRIEF_MS = 5000;   // 1A: komutan brifingi süresi
+export const VICTORY_WAIT_MS = 15000; // fetih beklenir; gelmezse doğrudan bitiş kartı
+export const VICTORY_SHOW_MS = 2200;  // FETHEDİLDİ yazısının kalma süresi
 const DEPTH = 46;
-// Yazı ölçüleri (tasarım puntosu; ekranda FONT_SCALE ile büyür)
 const SZ = Object.freeze({ tag: 11, title: 16, body: 13, btn: 12 });
 const BTN_H = 30;
 
@@ -44,51 +40,27 @@ export function tutorialEligible(world, mode) {
   return mode === 'casual' && !!world && world.tutorialMatch === true;
 }
 
-/** HUD turu: üç kısa kart (hedef: vurgulanacak arayüz parçası). */
-const TOUR = Object.freeze([
-  { id: 'hud', title: 'ASKER VE ALTIN', body: 'Üstte asker ve altın sayın durur. Asker, kapasiteye kadar kendiliğinden artar.', target: 'top' },
-  { id: 'pct', title: 'KARE PAKETİ', body: 'Sayı, tek dokunuşta kaç KARE alacağını seçer. Rakibe saldırıda askerinin %75\'i gider.', target: 'pct' },
-  { id: 'map', title: 'HARİTA', body: 'Sürükle: kaydır. İki parmak: yakınlaştır. ÜSSÜM seni üsse geri getirir.', target: 'home' },
-]);
-
-/** Çekirdek görevler (sunucu bağımsız doğrular). */
-const STEPS = Object.freeze([
-  {
-    id: 'expand',
-    title: 'TOPRAĞINI GENİŞLET',
-    body: 'Parlayan boş araziye ÇİFT dokun. Alttaki sayı, kaç KARE alacağını seçer.',
-  },
-  {
-    id: 'factory',
-    building: 'FACTORY',
-    title: 'FABRİKA KUR',
-    body: 'İNŞA düğmesi, FABRİKA kartı, parlayan alan, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın kazandırır.',
-  },
-  {
-    id: 'city',
-    building: 'CITY',
-    title: 'ŞEHİR KUR',
-    body: 'Aynı adımlar: İNŞA, ŞEHİR kartı, parlayan alan, İNŞA ET. Asker kapasiten +25K artar.',
-  },
-  {
-    id: 'attack',
-    title: 'RAKİBE SALDIR',
-    body: 'Kırmızı halkalı rakibe dokun, kartta SALDIR\'a bas. Botlar sana saldırmaz: güvenle dene.',
-    bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.',
-  },
-]);
-
-/** Ek görev (yalnızca istemci): yeni TEPKİ sistemi. */
-const EXTRA = Object.freeze({
-  id: 'emote',
-  title: 'TEPKİ GÖNDER',
-  body: 'Alttaki balon düğmesine bas ve bir tepki seç. Herkes görür.',
-  bodyMenu: 'Bir tepkiye dokun.',
+/** Brifing ekranının metni (1A): 3 görev. */
+export const BRIEFING = Object.freeze({
+  title: 'KOMUTAN BRİFİNGİ',
+  lead: 'Komutan brifingi: 3 görev.',
+  items: Object.freeze(['1  Toprağını genişlet', '2  Fabrika ve Şehir kur', '3  Zayıf rakibi fethet']),
+  foot: 'Botlar saldırmaz. Harekât başlıyor.',
 });
+
+/** Dört çekirdek adım (sunucu bağımsız doğrular). `allow`: bu adımda açık olan denetimler (2A). */
+export const STEPS = Object.freeze([
+  { id: 'expand', title: 'GENİŞLE', body: 'Parlak çerçevedeki boş araziye ÇİFT dokun.', bubble: 'Çift dokun', allow: Object.freeze(['pct']) },
+  { id: 'factory', building: 'FACTORY', title: 'FABRİKA KUR', body: 'İNŞA, FABRİKA, yer seç, İNŞA ET. Dakikada +' + Math.round(ECONOMY.buildingIncomePerMinute.FACTORY / 1000) + 'K altın.', bubble: 'FABRİKA', allow: Object.freeze(['build']) },
+  { id: 'city', building: 'CITY', title: 'ŞEHİR KUR', body: 'Aynı adımlar: İNŞA, ŞEHİR, yer seç, İNŞA ET. Asker kapasiteni artırır.', bubble: 'ŞEHİR', allow: Object.freeze(['build']) },
+  { id: 'attack', title: 'SALDIR', body: 'Zayıf rakibe dokun, kartta SALDIR\'a bas. Botlar saldırmaz.', bodyFar: 'Rakibe doğru genişle. Sınırların birleşince ona dokunup SALDIR\'a bas.', bubble: 'Dokun, SALDIR', allow: Object.freeze([]) },
+]);
+const TOTAL = STEPS.length;
+const NAMES = ['Genişleme', 'Fabrika', 'Şehir', 'Saldırı'];
 
 export class Tutorial {
   /**
-   * @param {Phaser.Scene} scene GameScene (tileToScreen / glideToTile kullanır)
+   * @param {Phaser.Scene} scene GameScene (worldToScreen / glideToTile kullanır)
    * @param {import('./HUD.js').HUD} hud
    * @param {import('../systems/ClientWorld.js').ClientWorld} world
    * @param {string} mode 'casual' | 'ranked'
@@ -98,13 +70,11 @@ export class Tutorial {
     this.hud = hud;
     this.world = world;
     this.mode = mode;
-    // Karar maç başlayınca verilir (sunucu MATCH_START'ta eğitim odası olduğunu bildirir). Ranked'de hiç çalışmaz.
-    this.state = mode === 'casual' ? 'wait' : 'off'; // wait | run | celebrate | brief | card | off
-    this.card = null;      // bitiş kartı (ModalHost)
-    this._cardLeftMs = 0;
-    this._cardSec = -1;
-    this.phase = 'tour';   // tour | core | extra
-    this.step = 0;         // tour: kart sırası, core: görev sırası, extra: 0
+    // wait | brief | run | celebrate | victory | card | off
+    this.state = mode === 'casual' ? 'wait' : 'off';
+    this.card = null;          // bitiş kartı / ATLA onayı (ModalHost)
+    this.modals = null;
+    this.step = 0;
     this.objs = [];
     this._unsub = null;
     this._scanAcc = SCAN_MS;
@@ -113,13 +83,24 @@ export class Tutorial {
     this._lw = 0;
     this._lh = 0;
     this._baseTiles = 0;
+    this._atkBase = 0;
     this._far = false;
+    this._glided = -1;         // hangi adım için kamera zaten hedefe kaydırıldı
+    this._briefLeft = 0;
+    this._cardAge = 0;
+    this._vicLeft = 0;
+    this._vicBannerLeft = 0;
+    this._vicShown = false;
+    this._attackEnded = false;
+    this._rewardable = true;   // bu maçta ödül verilir mi (bayrak zaten kapalıysa: tekrar eğitimi / atlanmış, ödül yok)
+    this._skipped = false;
+    this.learned = [];         // yapılan görevlerin kısa adları (bitiş özeti)
   }
 
-  get active() { return this.state === 'run' || this.state === 'celebrate' || this.state === 'brief' || this.state === 'card'; }
+  get active() { return this.state === 'brief' || this.state === 'run' || this.state === 'celebrate' || this.state === 'victory' || this.state === 'card'; }
 
-  /** Bitiş kartı açık mı? (HUD haritaya dokunuşu engeller) */
-  get cardOpen() { return this.state === 'card' && !!this.card && this.card.isOpen; }
+  /** Bitiş kartı ya da ATLA onayı açık mı? (HUD haritaya dokunuşu engeller) */
+  get cardOpen() { return !!this.card && this.card.isOpen; }
 
   // -------------------------------------------------------------------
   // YAŞAM DÖNGÜSÜ
@@ -130,7 +111,6 @@ export class Tutorial {
 
     if (this.state === 'wait') {
       if (w.phase !== 'playing' || !w.youOwner || w.map.tileCount[w.youOwner] === 0) return;
-      // Karar anı: maç gerçekten başladı. Eğitim odası değilse (normal maç) hiç çıkmaz.
       if (!tutorialEligible(w, this.mode)) { this.state = 'off'; return; }
       this._start();
       return;
@@ -139,12 +119,9 @@ export class Tutorial {
     // Maç bitti / elendin / lobiye dönüldü: sessizce kapat
     if (w.phase !== 'playing' || w.eliminated) { this.finish(); return; }
 
-    if (this.state === 'brief') {
-      // Komutan brifingi (rehber penceresi) kapanınca bitiş kartı açılır
-      if (!this.hud.guideOpen) this._end();
-      return;
-    }
     if (this.state === 'card') { this._tickCard(delta); return; }
+    if (this.state === 'brief') { this._tickBrief(delta); return; }
+    if (this.state === 'victory') { this._tickVictory(delta); return; }
 
     if (this.hud.w !== this._lw || this.hud.h !== this._lh) this._relayout();
 
@@ -152,28 +129,32 @@ export class Tutorial {
     if (this._scanAcc >= SCAN_MS) {
       this._scanAcc = 0;
       this._refreshTarget();
+      if (this.state === 'card') return; // görev taranırken bitiş kartına geçildi
     }
 
-    if (this.state === 'celebrate' && time >= this._nextAt) this._advance();
-    if (this.state === 'brief') return; // brifing penceresi açıldı: kutu gizli kalır
+    if (this.state === 'celebrate' && time >= this._nextAt) {
+      this._advance();
+      if (this.state === 'victory' || this.state === 'card') return;
+    }
+    this._applyLock();
     this._draw(time);
   }
 
   _start() {
-    this.state = 'run';
+    this._rewardable = this.world.profile ? this.world.profile.hasCompletedTutorial !== true : true;
     this._build();
     const offCombat = this.world.on('combat', (e) => this._onCombat(e));
     this._unsub = () => { offCombat(); };
-    this._enterTour(0);
+    this._enterBrief();
   }
 
-  /** Rehberi kapatır ve tüm nesneleri siler (sunucu hesabında bayrak tamamlanınca ayrıca kapanır). */
+  /** Rehberi kapatır ve tüm nesneleri siler. */
   finish() {
     if (this.state === 'off') return;
     this.state = 'off';
-    if (this.card) { this.card.close(); this.card = null; }
+    this._releaseLock();
+    if (this.card) { this._stopNudge(); this.card.close(); this.card = null; }
     if (this._unsub) { this._unsub(); this._unsub = null; }
-    // Silmek yerine gizlenir (cam süsleri sahne olaylarına bağlı); HUD kapanırken hepsi yok edilir.
     for (const o of this.objs) {
       if (o.input) o.disableInteractive();
       if (o.clear) o.clear();
@@ -182,92 +163,53 @@ export class Tutorial {
     this.objs = [];
   }
 
-  /** Eğitimin doğal sonu (brifing kapandı): bitiş kartı. */
-  _end() { this._showEndCard(); }
-
-  /** Görev kutusu ve halkaları gizler (kart açılırken). */
-  _hideAll() {
-    this._scan = null;
-    if (this.g) this.g.clear();
-    if (this.box) this._boxShown(false);
-    if (this.showBtn) this.showBtn.setVisible(false);
-  }
-
-  /**
-   * Bitiş kartı (Revizyon 47): "burada kal" YOK. GERÇEK MAÇA GİR: eğitim odasından çıkıp normal lobiye girer;
-   * ANA MENÜ: ana menüye döner. Seçim yapılmazsa TUTORIAL.endCardSeconds sonra ANA MENÜ (istemci geri sayımı).
-   */
-  _showEndCard() {
-    if (this.state === 'off' || this.state === 'card') return;
-    this.state = 'card';
-    this._hideAll();
-    this._cardLeftMs = TUTORIAL.endCardSeconds * 1000;
-    this._cardSec = -1;
-    if (!this.card) this.card = new ModalHost(this.scene, { audio: this.hud.audio, depth: 100 });
-    this.card.confirm({
-      title: 'EĞİTİM TAMAM',
-      body: this._cardBody(TUTORIAL.endCardSeconds),
-      yesLabel: 'GERÇEK MAÇA GİR',
-      noLabel: 'ANA MENÜ',
-      onYes: () => this._cardPlay(),
-      onNo: () => this._cardMenu(),
-    });
-    this._cardSec = TUTORIAL.endCardSeconds;
-  }
-
-  _cardBody(sec) {
-    return 'Temelleri öğrendin. Bu oda yalnızca eğitim içindi: botlarla başbaşa kalmak yerine gerçek rakiplerle oyna.\n\n'
-      + `Seçim yapmazsan ${sec} sn sonra ana menüye dönersin.`;
-  }
-
-  _tickCard(delta) {
-    if (!this.card || !this.card.isOpen) return;
-    this._cardLeftMs -= delta;
-    if (this._cardLeftMs <= 0) { this._cardMenu(); return; }
-    const sec = Math.ceil(this._cardLeftMs / 1000);
-    if (sec !== this._cardSec) {
-      this._cardSec = sec;
-      const t = this.card.state && this.card.state.bodyText;
-      if (t) t.setText(this._cardBody(sec));
-    }
-  }
-
-  /** GERÇEK MAÇA GİR: eğitim odasından temiz ayrıl, normal (casual) lobiye gir. */
-  _cardPlay() {
-    this.finish();
-    this.scene.rejoinLobby();
-  }
-
-  /** ANA MENÜ (düğme ya da süre doldu): onaysız, doğrudan ana menü. */
-  _cardMenu() {
-    this.finish();
-    this.scene.returnToMenu();
-  }
-
   destroy() { this.finish(); }
 
   // -------------------------------------------------------------------
-  // ARAYÜZ
+  // ARAYÜZ NESNELERİ
   // -------------------------------------------------------------------
   _own(o) { return o; }
 
   _build() {
     const h = this.hud;
-    const before = h.objs.size; // bu noktadan sonra HUD'a eklenen her nesne (cam süsleri dahil) rehbere aittir
-    this.box = this._own(h._rect(240, 90, THEME.panel, 0.94, DEPTH, null)); // Revizyon 49: görev kutusu daha opak (okunabilirlik); harita yine kenarlarda görünür
+    const before = h.objs.size; // bu noktadan sonra HUD'a eklenen her nesne rehbere aittir
+    this.box = this._own(h._rect(240, 90, THEME.panel, 0.94, DEPTH, null));
     this.box.setStrokeStyle(1, THEME.line, 1);
-    this.accent = this._own(h._rect(4, 90, PAL.info, 1, DEPTH + 1, null)); // sol kenar şeridi: görev türü rengi
-    this.tag = this._own(h._text(`GÖREV 1/${STEPS.length}`, SZ.tag, PAL_CSS.info, true, DEPTH + 1));
+    this.accent = this._own(h._rect(4, 90, PAL.info, 1, DEPTH + 1, null));
+    this.tag = this._own(h._text(`GÖREV 1/${TOTAL}`, SZ.tag, PAL_CSS.info, true, DEPTH + 1));
     this.title = this._own(h._text('', SZ.title, THEME_CSS.text, true, DEPTH + 1));
     this.body = this._own(h._text('', SZ.body, THEME_CSS.textSoft, false, DEPTH + 1));
-    this.dots = STEPS.map(() => this._own(h._reg(this.scene.add.rectangle(0, 0, 10, 10, THEME.text, 0.3), DEPTH + 1)));
-    this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._onMain(), { size: SZ.btn, depth: DEPTH + 1 });
-    this.skipBtn = h._button('GEÇ', 64, BTN_H, () => this._skip(), { size: SZ.btn, depth: DEPTH + 1 });
-    this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1));
+    this.dots = Array.from({ length: TOTAL }, () => this._own(h._reg(this.scene.add.rectangle(0, 0, 8, 8, THEME.text, 0.3), DEPTH + 1)));
+    this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
+    this.skipBtn = h._button('ATLA', 64, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1 });
+    this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
+    // 3B: kısa metin balonu
+    this.bBg = this._own(h._rect(120, 24, THEME.panel, 0.96, 96, null));
+    this.bBg.setStrokeStyle(1, THEME.line, 1);
+    this.bTxt = this._own(h._text('', 12, THEME_CSS.text, true, 97));
+    // 1A: brifing
+    this.brDim = this._own(h._rect(10, 10, THEME.shadow, 0.72, 97, null));
+    this.brPanel = this._own(h._rect(320, 200, THEME.panel, 1, 98, null));
+    this.brPanel.setStrokeStyle(1, THEME.line, 1);
+    this.brTitle = this._own(h._text(BRIEFING.title, 17, PAL_CSS.gold, true, 99));
+    this.brLead = this._own(h._text(BRIEFING.lead, 14, THEME_CSS.text, false, 99));
+    this.brItems = this._own(h._text(BRIEFING.items.join('\n'), 15, THEME_CSS.text, true, 99));
+    this.brFoot = this._own(h._text(BRIEFING.foot, 13, THEME_CSS.textSoft, false, 99));
+    this.brBar = this._own(h._rect(10, 4, PAL.info, 1, 99, null));
+    // 10A: FETHEDİLDİ
+    this.vBg = this._own(h._rect(280, 70, THEME.panel, 0.97, 98, null));
+    this.vBg.setStrokeStyle(2, PAL.ok, 1);
+    this.vTxt = this._own(h._text('FETHEDİLDİ', 28, PAL_CSS.ok, true, 99));
+    this.vSub = this._own(h._text('Zayıf rakip karosu ele geçirildi.', 12, THEME_CSS.textSoft, false, 99));
     this.objs = [...h.objs].slice(before);
+    this._boxShown(false);
+    this._bubbleShown(false);
+    this._brShown(false);
+    this._vicShow(false);
+    this.showBtn.setVisible(false);
+    this.skipBtn.setVisible(false);
   }
 
-  /** Kutu genişliği: ekranın %42'si, 240-330 px (küçük telefonda harita görünür kalsın, büyükte satır kısa olsun). */
   _boxWidth() {
     return Math.max(240, Math.min(330, Math.round(this.hud.w * 0.42)));
   }
@@ -280,7 +222,7 @@ export class Tutorial {
     this.body.setWordWrapWidth(bw - 28);
     const bh = 8 + 15 + this.title.height + 4 + this.body.height + 8 + BTN_H + 8;
     const x = 10;
-    const y = Math.max(TOP_H + 6, h.mapBottom() - bh - 24); // alttaki bilgi yazıları (taktik / bomba uçuşu, dockTop - 22) boş kalsın
+    const y = Math.max(TOP_H + 6, h.mapBottom() - bh - 24);
     this.box.setPosition(x, y);
     h._resizeRect(this.box, bw, bh);
     this.accent.setPosition(x, y);
@@ -288,105 +230,161 @@ export class Tutorial {
     this.tag.setPosition(x + 14, y + 7);
     this.title.setPosition(x + 14, y + 22);
     this.body.setPosition(x + 14, y + 22 + this.title.height + 4);
-    this.dots.forEach((d, i) => d.setPosition(x + bw - 14 - (STEPS.length - 1 - i) * 14, y + 14));
+    this.dots.forEach((d, i) => d.setPosition(x + bw - 14 - (TOTAL - 1 - i) * 11, y + 14));
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
     this.skipBtn.setPos(x + bw - 64 - 10, y + bh - BTN_H - 8);
+    this._layoutBrief();
+    this._layoutVictory();
   }
 
-  /** Kutuyu verilen türe göre doldurur. kind: 'tour' | 'core' | 'extra' */
-  _setBox(kind, tag, title, body, mainLabel) {
-    const col = kind === 'tour' ? PAL.info : kind === 'extra' ? PAL.gold : PAL.ok;
+  _setBox(tag, title, body, color = PAL.info) {
     this.tag.setText(tag);
-    this.tag.setColor(kind === 'tour' ? PAL_CSS.info : kind === 'extra' ? PAL_CSS.gold : PAL_CSS.info);
+    this.tag.setColor(PAL_CSS.info);
     this.title.setText(title);
     this.title.setColor(THEME_CSS.text);
     this.body.setText(body);
-    this.accent.setFillStyle(col, 1);
-    const upto = kind === 'core' ? this.step : kind === 'extra' ? STEPS.length : -1;
-    this.dots.forEach((d, i) => d.setFillStyle(i <= upto ? PAL.info : THEME.text, i <= upto ? 1 : 0.3));
-    this.showBtn.setLabel(mainLabel);
-    // Revizyon 48: tur ve çekirdek görevlerde atlama YOK; yalnızca eğitim bittikten sonraki isteğe bağlı ek görevlerde GEÇ var
-    this._skipAllowed = kind === 'extra';
-    this.skipBtn.setLabel('GEÇ');
-    this.skipBtn.setVisible(this._skipAllowed && this._boxVisible !== false);
-    this._lw = -1; // yeniden hizala
+    this.accent.setFillStyle(color, 1);
+    this.dots.forEach((d, i) => d.setFillStyle(i <= this.step ? PAL.info : THEME.text, i <= this.step ? 1 : 0.3));
+    this._lw = -1;
   }
 
   _setText(step) {
     const s = STEPS[step];
-    this._setBox('core', `GÖREV ${step + 1}/${STEPS.length}`, s.title, this._far && s.bodyFar ? s.bodyFar : s.body, 'GÖSTER');
+    this._setBox(`GÖREV ${step + 1}/${TOTAL}`, s.title, this._far && s.bodyFar ? s.bodyFar : s.body, PAL.ok);
   }
 
-  // --- TUR -------------------------------------------------------------
-  _enterTour(i) {
-    this.phase = 'tour';
-    this.state = 'run';
-    this.step = i;
-    this._scan = null;
-    const t = TOUR[i];
-    this._setBox('tour', `REHBER ${i + 1}/${TOUR.length}`, t.title, t.body, i + 1 >= TOUR.length ? 'BAŞLA' : 'ANLADIM');
+  /** Görev kutusunu (ve ATLA düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
+  _boxShown(v) {
+    if (this._boxVisible === v) return;
+    this._boxVisible = v;
+    [this.box, this.accent, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
+    this.skipBtn.setVisible(v);
+  }
+
+  _bubbleShown(v) {
+    if (this._bubbleVisible === v) return;
+    this._bubbleVisible = v;
+    this.bBg.setVisible(v);
+    this.bTxt.setVisible(v);
+  }
+
+  // -------------------------------------------------------------------
+  // 1A: KOMUTAN BRİFİNGİ (5 sn)
+  // -------------------------------------------------------------------
+  _enterBrief() {
+    this.state = 'brief';
+    this._briefLeft = BRIEF_MS;
+    this._lockAll();
     this._relayout();
-  }
-
-  /** Ana düğme: turda "ANLADIM" / "BAŞLA", görevde "GÖSTER", ek görevde "GÖSTER". */
-  _onMain() {
-    if (this.state !== 'run') return;
-    if (this.phase === 'tour') {
-      if (this.step + 1 >= TOUR.length) this._enter(0);
-      else this._enterTour(this.step + 1);
-      return;
+    this._brShown(true);
+    this._boxShown(false);
+    this.skipBtn.setVisible(true); // ATLA brifingde de var
+    this.skipBtn.setPos(this.hud.w - 64 - 10, TOP_H + 8);
+    if (!this._brTap) {
+      this._brTap = true;
+      this.brDim.setInteractive();
+      this.brPanel.setInteractive();
+      const go = () => { if (this.state === 'brief' && !this.cardOpen) this._beginRun(); };
+      this.brDim.on('pointerdown', go);
+      this.brPanel.on('pointerdown', go);
     }
-    this._showTarget();
   }
 
+  _brShown(v) {
+    [this.brDim, this.brPanel, this.brTitle, this.brLead, this.brItems, this.brFoot, this.brBar].forEach((o) => o.setVisible(v));
+    if (!v) { if (this.brDim.input) this.brDim.disableInteractive(); if (this.brPanel.input) this.brPanel.disableInteractive(); this._brTap = false; }
+  }
+
+  _layoutBrief() {
+    const h = this.hud;
+    const W = h.w;
+    const H = h.h;
+    const pw = Math.min(340, W - 24);
+    const ph = Math.min(H - 16, 210);
+    const px = Math.round((W - pw) / 2);
+    const py = Math.round(Math.max(8, (H - ph) / 2));
+    h._resizeRect(this.brDim, W, H);
+    this.brDim.setPosition(0, 0);
+    this.brPanel.setPosition(px, py);
+    h._resizeRect(this.brPanel, pw, ph);
+    this.brTitle.setPosition(px + 18, py + 14);
+    this.brLead.setPosition(px + 18, py + 46);
+    this.brItems.setPosition(px + 28, py + 74);
+    this.brFoot.setPosition(px + 18, py + ph - 38);
+    this.brBar.setPosition(px, py + ph - 4);
+    this._brBarW = pw;
+    h._resizeRect(this.brBar, Math.max(1, Math.round(pw * (this._briefLeft / BRIEF_MS))), 4);
+  }
+
+  _tickBrief(delta) {
+    if (this.hud.w !== this._lw || this.hud.h !== this._lh) this._relayout();
+    if (this.cardOpen) return; // ATLA onayı açıkken süre durur
+    this._briefLeft -= delta;
+    if (this._briefLeft <= 0) { this._beginRun(); return; }
+    this.hud._resizeRect(this.brBar, Math.max(1, Math.round((this._brBarW || 0) * (this._briefLeft / BRIEF_MS))), 4);
+  }
+
+  _beginRun() {
+    this._brShown(false);
+    this._enter(0);
+  }
+
+  // -------------------------------------------------------------------
+  // KİLİT (2A): her adımda yalnızca hedef düğme açık
+  // -------------------------------------------------------------------
+  _lockAll() { this.hud.tutLock = new Set(); this.hud.buildLock = null; this._dimLocked(); }
+
+  _applyLock() {
+    const s = this.state === 'brief' ? null : STEPS[this.step];
+    const allow = s && this.state !== 'victory' ? s.allow : [];
+    this.hud.tutLock = new Set(allow);
+    this.hud.buildLock = s && s.building && this.state === 'run' ? { allow: s.building } : null;
+    this._dimLocked();
+  }
+
+  /** Kilitli düğmeleri soluklaştırır (açık olanlara dokunulmaz: HUD kendi durumunu yönetir). */
+  _dimLocked() {
+    const lock = this.hud.tutLock;
+    if (!lock || typeof this.hud.tutControls !== 'function') return;
+    for (const [name, b] of this.hud.tutControls()) {
+      if (!b || !b.bg) continue;
+      if (!lock.has(name)) { b.bg.setAlpha(0.35); b.txt.setAlpha(0.5); }
+    }
+  }
+
+  _releaseLock() {
+    const h = this.hud;
+    h.tutLock = null;
+    h.buildLock = null;
+    if (typeof h.tutControls !== 'function') return;
+    for (const [, b] of h.tutControls()) if (b && b.setEnabled) b.setEnabled(b.enabled);
+  }
+
+  // -------------------------------------------------------------------
+  // ADIMLAR
+  // -------------------------------------------------------------------
   _enter(step) {
-    this.phase = 'core';
     this.step = step;
     this.state = 'run';
     this._far = false;
     this._baseTiles = this.world.map.tileCount[this.world.youOwner];
     this._scan = null;
     this._scanAcc = SCAN_MS;
+    this._glided = -1;
     this._setText(step);
+    this._boxShown(true);
+    this.showBtn.setVisible(true);
     this._relayout();
     this._refreshTarget();
   }
 
-  /** Ek görev: TEPKİ (sahip olunan tepki yoksa doğrudan brifinge geç). */
-  _enterExtra() {
-    const w = this.world;
-    const owns = typeof w.ownsEmote === 'function' && EMOTES.some((e) => w.ownsEmote(e.id));
-    if (!owns) { this._beginBrief(); return; }
-    this.phase = 'extra';
-    this.step = 0;
-    this.state = 'run';
-    this._scan = null;
-    this._scanAcc = SCAN_MS;
-    this._setBox('extra', 'EK GÖREV', EXTRA.title, EXTRA.body, 'GÖSTER');
-    this._relayout();
-  }
-
-  /** Komutan brifingi: rehber penceresi (7 sayfa); kapanınca eğitim biter. */
-  _beginBrief() {
-    this.state = 'brief';
-    this._scan = null;
-    this.g.clear();
-    this._boxShown(false);
-    this.showBtn.setVisible(false);
-    this.hud.openGuide();
-  }
-
   /** "GÖREV TAMAM" gösterildikten sonra sıradaki aşama. */
   _advance() {
-    if (this.phase === 'core') {
-      if (this.step + 1 < STEPS.length) this._enter(this.step + 1);
-      else this._enterExtra();
-    } else {
-      this._beginBrief();
-    }
+    if (this.step + 1 < TOTAL) this._enter(this.step + 1);
+    else this._enterVictory();
   }
 
-  _complete(label) {
+  _complete(label, customMsg) {
     if (this.state !== 'run') return;
     this.state = 'celebrate';
     this._nextAt = this.scene.time.now + NEXT_DELAY_MS;
@@ -394,35 +392,200 @@ export class Tutorial {
     this.tag.setColor(PAL_CSS.ok);
     this.title.setText(label);
     this.title.setColor(PAL_CSS.ok);
-    let msg = 'Harika! Sıradaki göreve geçiliyor…';
-    if (this.phase === 'core' && this.step + 1 >= STEPS.length) msg = 'Çekirdek eğitim tamam! Bir ek görev ve kısa brifing kaldı.';
-    else if (this.phase === 'extra') msg = 'Harika! Komutan brifingi açılıyor…';
-    this.body.setText(msg);
-    if (this.phase === 'core') this.dots[this.step].setFillStyle(PAL.ok, 1);
+    this.body.setText(customMsg || (this.step + 1 >= TOTAL ? 'Saldırı başladı. Zayıf rakip karosu fethedilmeli.' : 'GÖREV TAMAM. Sıradaki göreve geçiliyor…'));
+    if (this.learned.indexOf(NAMES[this.step]) < 0) this.learned.push(NAMES[this.step]);
+    this.dots[this.step].setFillStyle(PAL.ok, 1);
+    if (this.step + 1 >= TOTAL) this._atkBase = this.world.map.tileCount[this.world.youOwner];
+    this._scan = null;
     this._lw = -1;
     this._relayout();
     if (this.hud.audio) this.hud.audio.play('click');
   }
 
-  // -------------------------------------------------------------------
-  // GÖREV TAMAMLAMA (gerçek oyun olayları)
-  // -------------------------------------------------------------------
   _onCombat(e) {
-    if (this.state !== 'run' || this.phase !== 'core' || (e.type !== 'attack:start' && e.type !== 'attack:reinforced')) return;
     const me = this.world.youOwner;
+    if (this.state === 'victory') {
+      if (e.type === 'attack:end' && e.attacker === me && e.target !== OWNER.NONE) this._attackEnded = true;
+      return;
+    }
+    if (this.state !== 'run') return;
+    if (e.type !== 'attack:start' && e.type !== 'attack:reinforced') return;
     if (e.attacker !== me) return;
     if (this.step === 0 && e.target === OWNER.NONE) this._complete('GENİŞLEME BAŞLADI');
     else if (this.step === 3 && e.target !== OWNER.NONE) this._complete('SALDIRI BAŞLADI');
   }
 
-  /**
-   * GEÇ (yalnızca isteğe bağlı EK görevlerde): o görev atlanır ve brifinge geçilir. Eğitimin kendisi (tur + 4 çekirdek görev)
-   * ATLANAMAZ (Revizyon 48): bu işlev orada hiçbir şey yapmaz, sunucuya da bir şey bildirmez.
-   */
-  _skip() {
-    if (this.state === 'off' || this.state === 'brief' || this.state === 'card') return;
-    if (this.phase !== 'extra') return;
-    this._beginBrief();
+  // -------------------------------------------------------------------
+  // 10A: İLK ZAFER
+  // -------------------------------------------------------------------
+  _enterVictory() {
+    this.state = 'victory';
+    this._scan = null;
+    this._vicLeft = VICTORY_WAIT_MS;
+    this._vicShown = false;
+    this._vicBannerLeft = 0;
+    this._boxShown(false);
+    this._bubbleShown(false);
+    this.showBtn.setVisible(false);
+    this.skipBtn.setVisible(false);
+    this.g.clear();
+    this._releaseLock(); // zafer anında oyuncu serbest
+    this.hud.tutLock = null;
+  }
+
+  _tickVictory(delta) {
+    if (this.cardOpen) return;
+    if (this._vicShown) {
+      this._vicBannerLeft -= delta;
+      if (this._vicBannerLeft <= 0) { this._vicShow(false); this._showEndCard(); }
+      return;
+    }
+    this._vicLeft -= delta;
+    const w = this.world;
+    const gained = w.map.tileCount[w.youOwner] >= this._atkBase + 1;
+    if (gained || this._attackEnded) {
+      this._showVictory();
+    } else if (this._vicLeft <= 0) {
+      this._showEndCard(); // fetih beklenenden uzun sürdü: oyuncuyu bekletme
+    }
+  }
+
+  /** Net "FETHEDİLDİ" geri bildirimi. */
+  _showVictory() {
+    this._vicShown = true;
+    this._vicBannerLeft = VICTORY_SHOW_MS;
+    if (this.learned.indexOf('Fetih') < 0) this.learned.push('Fetih');
+    this._layoutVictory();
+    this._vicShow(true);
+    if (this.hud.audio) this.hud.audio.play('click');
+  }
+
+  _vicShow(v) {
+    [this.vBg, this.vTxt, this.vSub].forEach((o) => o.setVisible(v));
+  }
+
+  _layoutVictory() {
+    const h = this.hud;
+    const bw = Math.min(300, h.w - 24);
+    const bh = 76;
+    const x = Math.round((h.w - bw) / 2);
+    const y = Math.round(Math.max(TOP_H + 12, (h.mapTop() + h.mapBottom()) / 2 - bh / 2));
+    this.vBg.setPosition(x, y);
+    h._resizeRect(this.vBg, bw, bh);
+    this.vTxt.setPosition(x + 18, y + 10);
+    this.vSub.setPosition(x + 18, y + 12 + this.vTxt.height + 4);
+  }
+
+  // -------------------------------------------------------------------
+  // 9A: ATLA (ödül kaybı; onay ister)
+  // -------------------------------------------------------------------
+  _ensureModals() {
+    if (!this.card) this.card = new ModalHost(this.scene, { audio: this.hud.audio, depth: 100 });
+    if (!this.modals) this.modals = new TutorialModals(this.scene, this.card, { audio: this.hud.audio });
+  }
+
+  _rewardText() {
+    return `+${TUTORIAL.rewardTokens} Jeton, +${TUTORIAL.rewardXp} XP`;
+  }
+
+  _askSkip() {
+    if (this.state === 'off' || this.state === 'card' || this.cardOpen) return;
+    this._ensureModals();
+    const body = this._rewardable
+      ? `Eğitimi atlarsan eğitim ödülünü (${this._rewardText()}) KAYBEDERSİN. Bu ödül bir daha verilmez.\n\nYine de atlamak istiyor musun?`
+      : 'Eğitimi bırakmak istiyor musun? (Bu tekrar eğitimi ödül vermez.)';
+    this.card.confirm({
+      title: 'EĞİTİMİ ATLA?',
+      body,
+      yesLabel: 'ATLA',
+      noLabel: 'DEVAM ET',
+      danger: true,
+      onYes: () => this._doSkip(),
+      onNo: () => {},
+    });
+  }
+
+  _doSkip() {
+    this._skipped = true;
+    if (this._rewardable && typeof this.world.skipTutorial === 'function') this.world.skipTutorial();
+    this._showEndCard();
+  }
+
+  // -------------------------------------------------------------------
+  // 4A + B + 5B: BİTİŞ KARTI (otomatik geçiş YOK)
+  // -------------------------------------------------------------------
+  _showEndCard() {
+    if (this.state === 'off' || this.state === 'card') return;
+    this.state = 'card';
+    this.world.markTutorialDone();
+    this._releaseLock();
+    this._hideAll();
+    this._brShown(false);
+    this._vicShow(false);
+    this._cardAge = 0;
+    this._ensureModals();
+    this.modals.endCard({
+      title: this._skipped ? 'EĞİTİM ATLANDI' : 'EĞİTİM TAMAM',
+      body: this._cardBody(),
+      onPlay: () => this._cardPlay(),
+      onMenu: () => this._cardMenu(),
+      onRepeat: () => this._cardRepeat(),
+    });
+  }
+
+  _cardBody() {
+    const did = !this._skipped && this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
+    let reward;
+    if (this._skipped) reward = this._rewardable ? 'Eğitim atlandı: ödül verilmedi.' : 'Eğitim bırakıldı.';
+    else if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
+    else {
+      const r = this.world.tutorialReward;
+      reward = r ? `Ödül: +${r.tokens} Jeton, +${r.xp} XP` : `Ödül: ${this._rewardText()}`;
+    }
+    return `${did}${reward}\n\nHazır olunca gerçek rakiplerle oynanabilir. Gerçek maçta botlar ilk dakikalarda sakin kalır, sonra saldırır.`;
+  }
+
+  /** 5B: kart açıkken süre sayılır; 60 sn sonra GERÇEK MAÇA GİR hafifçe nabız atar. Hiçbir şey kendiliğinden kapanmaz. */
+  _tickCard(delta) {
+    if (!this.card || !this.card.isOpen) return;
+    this._cardAge += delta;
+    const st = this.card.state;
+    if (st && st.kind === 'tutorialEnd' && !st.nudged && this._cardAge >= TUTORIAL.nudgeSeconds * 1000) st.nudge();
+  }
+
+  _stopNudge() {
+    const st = this.card && this.card.state;
+    if (st && typeof st.stopNudge === 'function') st.stopNudge();
+  }
+
+  _cardPlay() {
+    this._stopNudge();
+    this.finish();
+    this.scene.rejoinLobby();
+  }
+
+  _cardMenu() {
+    this._stopNudge();
+    this.finish();
+    this.scene.returnToMenu();
+  }
+
+  /** Eğitimi Tekrarla: yeni eğitim odası (ödül ve XP yok). */
+  _cardRepeat() {
+    this._stopNudge();
+    this.finish();
+    if (this.scene.cancelBombTargeting) this.scene.cancelBombTargeting();
+    if (this.scene.cancelBuildDrag) this.scene.cancelBuildDrag();
+    this.world.replayTutorial();
+  }
+
+  _hideAll() {
+    this._scan = null;
+    if (this.g) this.g.clear();
+    this._boxShown(false);
+    this._bubbleShown(false);
+    if (this.showBtn) this.showBtn.setVisible(false);
+    if (this.skipBtn) this.skipBtn.setVisible(false);
   }
 
   // -------------------------------------------------------------------
@@ -455,7 +618,7 @@ export class Tutorial {
    *   enemy  : sınırım rakibe / kabileye değiyorsa o karo
    *   far    : aynı kara kütlesindeki en yakın rakip karosu
    */
-  _scanBorders(c) {
+  _scanBorders(c, goal = null) {
     const w = this.world;
     const map = w.map;
     const me = w.youOwner;
@@ -476,8 +639,8 @@ export class Tutorial {
       const d = (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y);
       if (d < farD) { farD = d; far = i; }
     }
-    const goalX = far >= 0 ? far % MAP_WIDTH : c.x;
-    const goalY = far >= 0 ? (far / MAP_WIDTH) | 0 : c.y;
+    const goalX = goal ? goal.x : far >= 0 ? far % MAP_WIDTH : c.x;
+    const goalY = goal ? goal.y : far >= 0 ? (far / MAP_WIDTH) | 0 : c.y;
 
     let expand = -1;
     let expandS = Infinity;
@@ -513,16 +676,7 @@ export class Tutorial {
 
   _refreshTarget() {
     if (this.state !== 'run') return;
-    if (this.phase === 'tour') return; // tur: hedef yok, vurgu _drawTour'da çizilir
     const w = this.world;
-    if (this.phase === 'extra') {
-      // TEPKİ gönderildi mi? (iyimser bekleme süresi, sunucu reddederse geri alınır)
-      if (typeof w.emoteCooldownLeftMs === 'function' && w.emoteCooldownLeftMs() > 0) { this._scan = null; this._complete('TEPKİ GÖNDERİLDİ'); return; }
-      const body = this.hud.emoteMenuOpen ? EXTRA.bodyMenu : EXTRA.body;
-      if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
-      this._scan = { kind: 'emote' };
-      return;
-    }
     const c = w.getOwnCentroid();
     if (!c) return;
     const cc = { x: c.x - 0.5, y: c.y - 0.5 };
@@ -568,9 +722,9 @@ export class Tutorial {
 
     // s === 3: saldırı
     if (b.far < 0 && b.enemy < 0) {
-      // Karadan ulaşılabilir rakip yok (ayrı ada): saldırı görevi atlanır, ek görev ve brifing sürer (sunucu bayrağı açık kalır)
+      // Karadan ulaşılabilir rakip yok (ayrı ada): saldırı görevi atlanır, doğrudan bitiş kartı
       this._scan = null;
-      this._enterExtra();
+      this._showEndCard();
       return;
     }
     const near = b.enemy >= 0;
@@ -580,6 +734,20 @@ export class Tutorial {
       this._lw = -1;
     }
     this._scan = near ? { kind: 'enemy', tile: b.enemy } : { kind: 'expand', tile: b.expand, toward: b.far };
+  }
+
+  /** İnşa adımının aşamasına göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
+  _syncBuildText() {
+    const t = this._scan;
+    if (!t || t.kind !== 'build' || this.state !== 'run') return;
+    const name = BUILDINGS[t.building].name;
+    const ph = this._buildPhase();
+    let body;
+    if (t.poor && ph !== 'place') body = `Altın birikmesi beklenmeli; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
+    else if (ph === 'menu') body = `${name} kartına dokun.`;
+    else if (ph === 'place') body = 'Parlak çerçeveli alana dokun, sonra İNŞA ET\'e bas.';
+    else body = STEPS[this.step].body;
+    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
   }
 
   /** İnşa adımının o anki aşaması: 'button' (İNŞA düğmesi), 'menu' (kart seç), 'place' (haritada yer seç). */
@@ -592,19 +760,6 @@ export class Tutorial {
     return 'button';
   }
 
-  /** Aşamaya göre kısa yönerge (her karede ucuz kontrol; metin değişmedikçe yazılmaz). */
-  _syncBuildText() {
-    const t = this._scan;
-    if (!t || t.kind !== 'build' || this.state !== 'run') return;
-    const name = BUILDINGS[t.building].name;
-    const ph = this._buildPhase();
-    let body;
-    if (t.poor && ph !== 'place') body = `Altının birikmesini bekle; yeterli olunca İNŞA menüsünde ${name} kartı yeşil yanar.`;
-    else if (ph === 'menu') body = `${name} kartına dokun.`;
-    else if (ph === 'place') body = 'Haritada parlayan alana dokun, sonra İNŞA ET\'e bas.';
-    else body = STEPS[this.step].body;
-    if (this.body.text !== body) { this.body.setText(body); this._lw = -1; }
-  }
 
   _showTarget() {
     const t = this._scan;
@@ -614,189 +769,88 @@ export class Tutorial {
     if (tile >= 0 && this.scene.glideToTile) this.scene.glideToTile(tile);
   }
 
+
   // -------------------------------------------------------------------
-  // ÇİZİM: halka, ok, kesikli yol
+  // 3B: ÇİZİM - OK YOK. Hedefin etrafında ince, mat, durağan çerçeve + kısa metin balonu
   // -------------------------------------------------------------------
+  /** Karo hedefinin ekran çerçevesi (harita görünümü dışındaysa null). */
+  _tileFrame(t, label) {
+    if (!t || t.tile < 0) return null;
+    const h = this.hud;
+    const size = t.size || 1;
+    const tx = (t.tile % MAP_WIDTH) + size / 2;
+    const ty = ((t.tile / MAP_WIDTH) | 0) + size / 2;
+    const p = this.scene.worldToScreen(tx * TILE, ty * TILE);
+    const half = Math.max(12, (size * TILE * this.scene.zoom) / 2) + 3;
+    const top = h.mapTop();
+    const bottom = h.mapBottom();
+    if (!(p.x > 8 && p.x < h.w - 8 && p.y > top && p.y < bottom)) return null;
+    return { x: p.x - half, y: p.y - half, w: half * 2, h: half * 2, text: label };
+  }
+
+  /** Düğme / kart dikdörtgeninden çerçeve. */
+  _rectFrame(r, label, pad = 1) {
+    return { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, text: label };
+  }
+
   _draw(time) {
     const g = this.g;
     g.clear();
     const t = this._scan;
     const h = this.hud;
-    if (this.phase === 'tour' && this.state === 'run') {
-      this.g.setDepth(DEPTH - 1);
-      this._boxShown(true);
-      this.showBtn.setVisible(true);
-      this._drawTour(g, time);
-      return;
-    }
-    const showable = !!t && this.state === 'run';
-    this.showBtn.setVisible(showable && t.kind !== 'build' && t.kind !== 'emote');
-    // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
+    const hidden = this.cardOpen || h.menuOpen || h.leaveOpen || h.guideOpen;
+    const showable = !!t && this.state === 'run' && !hidden;
     const phase = showable ? this._buildPhase() : null;
-    this.g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
-    this._boxShown(phase !== 'place');
+    this.showBtn.setVisible(showable && t.kind !== 'build' && this._boxVisible !== false);
+    // İNŞA menüsü açıkken çizim karartmanın ÜSTÜNDE olmalı; yer seçerken görev kutusu gizlenir (İNŞA ET / İPTAL'in üstüne binmesin)
+    g.setDepth(phase === 'menu' ? 95 : DEPTH - 1);
+    const boxOn = !hidden && (this.state === 'run' || this.state === 'celebrate') && phase !== 'place';
+    this._boxShown(boxOn);
     if (phase) this._syncBuildText();
-    if (!showable) return;
+    if (!showable) { this._bubbleShown(false); return; }
 
-    const pulse = 0.5 + 0.5 * Math.sin(time / 260);
-    const bounce = Math.sin(time / 190) * 5;
-
-    // 1) İNŞA düğmesine ok (sağ altta; ok yukarıdan aşağıya bakar)  2) menüde ilgili karta ok  3) yer seçerken İNŞA ET'e ok
-    if (t.kind === 'build' && phase === 'button' && h.buildBtn.bg.visible) {
-      const r = h.buildBtn.hitRect();
-      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.gold, 1);
-      g.lineStyle(2, PAL.gold, 0.6 + 0.4 * pulse);
-      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-    }
-    if (t.kind === 'build' && phase === 'menu') {
-      const card = h.bmCards.find((c) => c.id === t.building);
-      if (card && card.bg.visible) {
-        const cx = card.bg.x + card.w / 2;
-        const cy = card.bg.y - 8 + bounce;
-        this._arrow(g, cx, cy, 0, 1, PAL.gold, 1);
-        g.lineStyle(2, PAL.gold, 0.6 + 0.4 * pulse);
-        g.strokeRect(card.bg.x - 1, card.bg.y - 1, card.w + 2, card.bg.height + 2);
+    let fr = null;
+    const step = STEPS[this.step];
+    if (t.kind === 'build') {
+      if (phase === 'button') {
+        if (h.buildBtn.bg.visible) fr = this._rectFrame(h.buildBtn.hitRect(), 'İNŞA');
+      } else if (phase === 'menu') {
+        const card = h.bmCards.find((c) => c.id === t.building);
+        if (card && card.bg.visible) fr = { x: card.bg.x - 1, y: card.bg.y - 1, w: card.w + 2, h: card.bg.height + 2, text: step.bubble };
+      } else if (phase === 'place') {
+        if (h.plConfirm.bg.visible && h.plConfirm.enabled) fr = this._rectFrame(h.plConfirm.hitRect(), 'İNŞA ET');
+        else fr = this._tileFrame(t, 'Buraya dokun');
       }
-    }
-    if (t.kind === 'build' && phase === 'place' && h.plConfirm.bg.visible && h.plConfirm.enabled) {
-      const r = h.plConfirm.hitRect();
-      this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.ok, 1);
-      g.lineStyle(2, PAL.ok, 0.6 + 0.4 * pulse);
-      g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-    }
-    // Ek görev: TEPKİ düğmesine ok (seçici açıkken ok kalkar; haritada halka yok)
-    if (t.kind === 'emote') {
-      if (!h.emoteMenuOpen && h.emoteBtn.bg.visible) {
-        const r = h.emoteBtn.hitRect();
-        this._arrow(g, r.x + r.w / 2, r.y - 8 + bounce, 0, 1, PAL.gold, 1);
-        g.lineStyle(2, PAL.gold, 0.6 + 0.4 * pulse);
-        g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-      }
-      return;
-    }
-    // Menü açıkken haritadaki halka çizilmez (karartmanın altında kalırdı)
-    if (phase === 'menu') return;
-
-    if (!t || t.tile < 0) return;
-    const color = t.kind === 'enemy' ? PAL.danger : t.kind === 'build' ? PAL.gold : PAL.ok;
-    const size = t.size || 1;
-    // Binanın / karonun merkezi (dünya px -> ekran)
-    const tx = (t.tile % MAP_WIDTH) + size / 2;
-    const ty = ((t.tile / MAP_WIDTH) | 0) + size / 2;
-    const p = this.scene.worldToScreen(tx * TILE, ty * TILE);
-    const zoom = this.scene.zoom;
-    const r = Math.max(14, (size * TILE * zoom) * 0.75) + pulse * 5;
-
-    const top = h.mapTop();
-    const bottom = h.mapBottom();
-    const inside = p.x > 8 && p.x < h.w - 8 && p.y > top && p.y < bottom;
-
-    if (inside) {
-      g.lineStyle(3, color, 0.35 + 0.5 * pulse);
-      g.strokeCircle(p.x, p.y, r);
-      g.lineStyle(2, THEME.text, 0.8);
-      g.strokeCircle(p.x, p.y, r * 0.55);
-      g.fillStyle(color, 0.12);
-      g.fillCircle(p.x, p.y, r);
-      // Ok: hedefin üstünde aşağı bakar (yukarıda yer yoksa altta, yukarı bakar)
-      const above = p.y - r - 26 > top;
-      this._arrow(g, p.x, above ? p.y - r - 6 + bounce : p.y + r + 6 - bounce, 0, above ? 1 : -1, color, 1);
+    } else if (t.kind === 'enemy') {
+      fr = this._tileFrame(t, step.bubble);
     } else {
-      // Ekran dışı: kenara sıkıştırılmış, hedefe bakan ok
-      const cxs = h.w / 2;
-      const cys = (top + bottom) / 2;
-      const ang = Math.atan2(p.y - cys, p.x - cxs);
-      const ex = Math.max(34, Math.min(h.w - 34, cxs + Math.cos(ang) * h.w));
-      const ey = Math.max(top + 24, Math.min(bottom - 24, cys + Math.sin(ang) * h.h));
-      this._arrow(g, ex - Math.cos(ang) * bounce, ey - Math.sin(ang) * bounce, Math.cos(ang), Math.sin(ang), color, 1.3);
+      fr = this._tileFrame(t, t.toward >= 0 ? 'Rakibe doğru' : step.bubble);
     }
+
+    // Hedef ekran dışındaysa kamera bir kez hedefe kayar (ok yok; çerçeve görününce çizilir)
+    const tileTarget = t.kind !== 'build' || phase === 'place';
+    if (!fr && tileTarget && t.tile >= 0 && this._glided !== this.step) { this._glided = this.step; this._showTarget(); }
+
+    if (!fr) { this._bubbleShown(false); return; }
+    g.lineStyle(2, PAL.gold, 0.95);
+    g.strokeRect(fr.x, fr.y, fr.w, fr.h);
+    this._placeBubble(fr);
+    void time;
   }
 
-  /** Bir arayüz nesnesinin ekran sınırı (sahte / eksik değerlerde null). */
-  _bounds(o) {
-    if (!o) return null;
-    const fin = (r) => r && [r.x, r.y, r.width, r.height].every((v) => Number.isFinite(v));
-    if (typeof o.getBounds === 'function') {
-      const r = o.getBounds();
-      if (fin(r)) return { x: r.x, y: r.y, w: r.width, h: r.height };
-    }
-    if (fin(o)) return { x: o.x, y: o.y, w: o.width, h: o.height };
-    return null;
-  }
-
-  _union(rects) {
-    const list = rects.filter(Boolean);
-    if (list.length === 0) return null;
-    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
-    for (const r of list) { x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  }
-
-  /** Tur kartının vurgulayacağı arayüz parçası (ekran dikdörtgeni; bulunamazsa null). */
-  _tourRect(kind) {
+  /** Çerçevenin üstünde (yer yoksa altında) kısa metin balonu. */
+  _placeBubble(fr) {
     const h = this.hud;
-    if (kind === 'pct') {
-      return this._union((h.pctBtns || []).filter((b) => b.bg.visible).map((b) => b.hitRect()));
-    }
-    if (kind === 'home') {
-      return h.homeBtn && h.homeBtn.bg.visible ? h.homeBtn.hitRect() : null;
-    }
-    const r = this._union([h.troopIc, h.troopLbl, h.troopVal, h.goldIc, h.goldLbl, h.goldVal].map((o) => this._bounds(o)));
-    return r ? { x: r.x - 6, y: r.y - 4, w: r.w + 12, h: r.h + 8 } : null;
+    this.bTxt.setText(fr.text);
+    const bw = Math.round((this.bTxt.width || 80) + 18);
+    const bh = Math.round((this.bTxt.height || 16) + 10);
+    const x = Math.max(6, Math.min(h.w - bw - 6, Math.round(fr.x + fr.w / 2 - bw / 2)));
+    let y = Math.round(fr.y - bh - 6);
+    if (y < TOP_H + 4) y = Math.round(fr.y + fr.h + 6);
+    this.bBg.setPosition(x, y);
+    h._resizeRect(this.bBg, bw, bh);
+    this.bTxt.setPosition(x + 9, y + 5);
+    this._bubbleShown(true);
   }
 
-  /** Tur: hedef parça çevresinde nabız atan çerçeve + ok (üst çubuk hedefine alttan, alt çubuk hedeflerine üstten). */
-  _drawTour(g, time) {
-    const t = TOUR[this.step];
-    const r = t ? this._tourRect(t.target) : null;
-    if (!r) return;
-    const pulse = 0.5 + 0.5 * Math.sin(time / 260);
-    const bounce = Math.sin(time / 190) * 5;
-    g.lineStyle(2, PAL.info, 0.55 + 0.45 * pulse);
-    g.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-    const cx = r.x + r.w / 2;
-    if (t.target === 'top') this._arrow(g, cx, r.y + r.h + 8 - bounce, 0, -1, PAL.info, 1);
-    else this._arrow(g, cx, r.y - 8 + bounce, 0, 1, PAL.info, 1);
-  }
-
-  /** Görev kutusunu (ve ek görevlerdeki GEÇ düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
-  _boxShown(v) {
-    if (this._boxVisible === v) return;
-    this._boxVisible = v;
-    [this.box, this.accent, this.tag, this.title, this.body, ...this.dots].forEach((o) => o.setVisible(v));
-    this.skipBtn.setVisible(v && this._skipAllowed === true);
-  }
-
-  /** (x, y) ucuna bakan üçgen ok. (dx, dy) yön vektörü; ok ucu (x, y)'dedir. */
-  _arrow(g, x, y, dx, dy, color, scale = 1) {
-    const len = 18 * scale;
-    const half = 11 * scale;
-    const nx = -dy;
-    const ny = dx;
-    const bx = x - dx * len;
-    const by = y - dy * len;
-    g.fillStyle(0x000000, 0.45);
-    g.fillTriangle(x + 1.5, y + 2, bx + nx * half + 1.5, by + ny * half + 2, bx - nx * half + 1.5, by - ny * half + 2);
-    g.fillStyle(color, 1);
-    g.fillTriangle(x, y, bx + nx * half, by + ny * half, bx - nx * half, by - ny * half);
-    g.lineStyle(2, THEME.text, 0.9);
-    g.strokeTriangle(x, y, bx + nx * half, by + ny * half, bx - nx * half, by - ny * half);
-  }
-
-  /** İki nokta arasında akan noktalı çizgi. */
-  _dashed(g, x0, y0, x1, y1, time, color) {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 24) return;
-    const step = 16;
-    const n = Math.floor(dist / step);
-    const off = ((time / 40) % step) / step;
-    g.fillStyle(color, 0.85);
-    for (let i = 0; i < n; i++) {
-      const k = (i + off) / n;
-      if (k > 1) continue;
-      g.fillCircle(x0 + dx * k, y0 + dy * k, 2.5);
-    }
-  }
 }

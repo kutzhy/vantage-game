@@ -8,13 +8,16 @@
 // Parlama / gölge / parıltı yoktur. Prestij ürün damgası kehribar mürekkeple basılır (aynı mat çizim).
 // Yalnızca TWEEN SAYACI ve Graphics / Text kullanır; konum hesapları elle yapılır (container yok).
 // =====================================================================
+import { runtime } from './UiRuntime.js';
 import { THEME, FONT_DISPLAY, FONT_FAMILY, fs, fsd, displayWeight } from './Theme.js';
 
 export const STAMP_TEXT = 'TEDARİK ONAYLANDI';
-const HOLD_MS = 1300;
-const FADE_MS = 380;
-const SLAM_MS = 140;
-const TILT = -0.12; // radyan: hafif eğik
+const HOLD_MS = 1500; // Revizyon 64: 1,5 sn kalır
+const FADE_MS = 300;
+const SLAM_MS = 250;  // Revizyon 64: 1,6 -> 1 ölçekte 250 ms'de "vurulur"
+const SLAM_FROM = 1.6;
+const TILT = -0.105; // radyan: ~ -6 derece eğik
+const RECEIPT_H = 17; // makbuz satır yüksekliği
 
 export const STAMP_INK = Object.freeze({
   standard: 0xc4483f, // kuru kan kırmızısı mürekkep (koyu zeminde okunur, mat)
@@ -85,13 +88,32 @@ export class Stamp {
 
     // Toz parçaları (mat gri kareler): çarpma anında kenarlardan dağılır
     const dust = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < (runtime.reduceMotion ? 0 : Math.max(2, Math.round(10 * ((runtime.profile && runtime.profile.fxScale) || 1)))); i++) {
       const a = (i / 10) * Math.PI * 2 + rnd() * 0.4;
       const d = sc.add.rectangle(o.x + Math.cos(a) * (w / 2 - 6), o.y + Math.sin(a) * (h / 2 - 4), 3 + rnd() * 3, 3 + rnd() * 3, THEME.textDim, 0.8).setDepth(this.depth - 1);
       dust.push({ obj: d, a, v: 14 + rnd() * 26 });
     }
 
-    const item = { g, txt, sub, dust, tween: null, done: false };
+    // Revizyon 64 (C): MAKBUZ FİŞİ. Damganın altında koyu fiş plakası + kalem satırları (o.lines: string[])
+    const rLines = Array.isArray(o.lines) ? o.lines.filter(Boolean).slice(0, 4) : [];
+    const extra = [];
+    if (rLines.length) {
+      const rw = Math.max(w - 20, 190);
+      const rh = rLines.length * RECEIPT_H + 14;
+      const ry = o.y + h / 2 + 12 + rh / 2;
+      const rg = sc.add.graphics().setDepth(this.depth - 0.5);
+      rg.fillStyle(THEME.card, 0.96);
+      rg.fillRect(-rw / 2, -rh / 2, rw, rh);
+      rg.lineStyle(1, THEME.line, 1);
+      rg.strokeRect(-rw / 2, -rh / 2, rw, rh);
+      rg.setPosition(o.x, ry);
+      extra.push(rg);
+      rLines.forEach((ln, i) => {
+        extra.push(sc.add.text(o.x - rw / 2 + 10, ry - rh / 2 + 7 + i * RECEIPT_H, ln, { fontFamily: FONT_FAMILY, fontSize: `${fs(11)}px`, fontStyle: '700', color: '#' + THEME.textDim.toString(16).padStart(6, '0'), resolution: res }).setDepth(this.depth + 1));
+      });
+      for (const e of extra) e.setAlpha(0);
+    }
+    const item = { g, txt, sub, dust, extra, tween: null, done: false };
     const place = (scale, alpha) => {
       const c = Math.cos(TILT);
       const s = Math.sin(TILT);
@@ -103,11 +125,13 @@ export class Stamp {
         sub.setPosition(o.x - s * subY * scale, o.y + c * subY * scale);
       }
     };
-    place(2.3, 0);
+    const still = runtime.reduceMotion; // Hareketi azalt: vuruş, sarsıntı ve toz YOK; damga yerinde belirir
+    place(still ? 1 : SLAM_FROM, 0);
 
-    if (sc.cameras && sc.cameras.main && sc.cameras.main.shake) sc.cameras.main.shake(90, 0.0035);
+    const sk = runtime.profile ? runtime.profile.shakeScale : 1;
+    if (!still && sk > 0 && sc.cameras && sc.cameras.main && sc.cameras.main.shake) sc.cameras.main.shake(90, 0.0035 * sk);
 
-    const total = SLAM_MS + HOLD_MS + FADE_MS;
+    const total = (still ? 0 : SLAM_MS) + HOLD_MS + FADE_MS;
     item.tween = sc.tweens.addCounter({
       from: 0,
       to: total,
@@ -115,14 +139,18 @@ export class Stamp {
       onUpdate: (tw) => {
         if (item.done) return;
         const t = tw.getValue();
-        if (t < SLAM_MS) {
-          const k = t / SLAM_MS;
-          place(2.3 - 1.3 * k * k, Math.min(1, k * 1.6)); // hızlanarak iner
-        } else if (t < SLAM_MS + HOLD_MS) {
+        const slam = still ? 0 : SLAM_MS;
+        let ea = 1;
+        if (t < slam) {
+          const k = t / slam;
+          place(SLAM_FROM - (SLAM_FROM - 1) * k * k, Math.min(1, k * 1.8)); // hızlanarak iner
+        } else if (t < slam + HOLD_MS) {
           place(1, 1);
         } else {
-          place(1, Math.max(0, 1 - (t - SLAM_MS - HOLD_MS) / FADE_MS));
+          ea = Math.max(0, 1 - (t - slam - HOLD_MS) / FADE_MS);
+          place(1, ea);
         }
+        for (const e of extra) e.setAlpha(t < slam ? 0 : ea); // fiş, damga oturduktan sonra belirir
         const dk = Math.max(0, Math.min(1, (t - SLAM_MS) / 420));
         for (const p of dust) {
           p.obj.setPosition(o.x + Math.cos(p.a) * (w / 2 - 6 + p.v * dk), o.y + Math.sin(p.a) * (h / 2 - 4 + p.v * dk));
@@ -139,7 +167,7 @@ export class Stamp {
     if (item.done) return;
     item.done = true;
     if (item.tween && item.tween.stop) item.tween.stop();
-    for (const obj of [item.g, item.txt, item.sub, ...item.dust.map((d) => d.obj)]) {
+    for (const obj of [item.g, item.txt, item.sub, ...(item.extra || []), ...item.dust.map((d) => d.obj)]) {
       if (obj && obj.destroy) obj.destroy();
     }
     this.items.delete(item);

@@ -17,7 +17,9 @@ import { COSMETIC_TYPES, COSMETIC_SLOTS, getCosmetic, getCosmeticsByType } from 
 import { FLAG_CATALOG, getFlag, drawFlag } from '../data/flags.js';
 import { fmtInt, fmtWinRate, winRatePercent } from '../data/social.js';
 import { formatNumber } from '../systems/ClientWorld.js';
-import { COLORS, text, rect, bar, ToastManager } from '../ui/Widgets.js';
+import { COLORS, text, rect, bar, fitText, ToastManager } from '../ui/Widgets.js';
+import { ModalHost } from '../ui/Modal.js';
+import { NameEditor } from '../ui/NameEditor.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon, rankIconId, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
@@ -29,8 +31,8 @@ const HEADER_H = 50;
 const PAD = 12;
 const GAP = 8;
 const MAX_W = 920;
-const ID_H_WIDE = 122;
-const ID_H_NARROW = 214;
+const ID_H_WIDE = 158;   // Revizyon 53: altta İSİM DEĞİŞTİR satırı için +36
+const ID_H_NARROW = 250;
 const TILE_H = 66;
 const COS_TILE_H = 44;
 
@@ -54,6 +56,14 @@ export class ProfileScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.bg);
     fadeIn(this);
     this.toasts = new ToastManager(this);
+    this.modal = new ModalHost(this, { audio: this.audio, depth: 80 });
+    this._leaving = false;
+    // Revizyon 53: Profilde de isim değiştirme (Ana Menü ile aynı akış)
+    this.nameEditor = new NameEditor({
+      scene: this, world: this.world, modal: this.modal, toasts: this.toasts, audio: this.audio,
+      canStart: () => !this._leaving,
+      onDone: () => this._rebuild(),
+    });
 
     this.content = this.add.container(0, HEADER_H).setDepth(5);
 
@@ -198,6 +208,19 @@ export class ProfileScene extends Phaser.Scene {
         : `Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${w.getLevel()})`,
       11, THEME_CSS.textDim, false, 7
     ));
+    // İSİM DEĞİŞTİR satırı (Revizyon 53): kartın altında, büyük dokunma alanı + bedelin açık yazısı
+    const rowY = y + H - 40;
+    this._add(rect(this, left + 8, rowY - 6, total - 16, 1, THEME.line, 1, 6));
+    const btnW = 148;
+    const nb = this._add(rect(this, left + 14, rowY, btnW, 32, THEME.btn, 1, 6, PAL.info));
+    nb.setInteractive({ useHandCursor: true });
+    nb.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this.nameEditor.start(); });
+    this._nameBtn = nb;
+    const nl = this._add(text(this, left + 14 + btnW / 2, rowY + 16, 'İSİM DEĞİŞTİR', 13, THEME_CSS.text, true, 7).setOrigin(0.5));
+    fitText(nl, btnW - 10, 0.6);
+    const cost = Number.isInteger(p.nameChangeCost) ? p.nameChangeCost : 0;
+    const hint = this._add(text(this, left + 14 + btnW + 12, rowY + 16, cost === 0 ? 'İlk değişiklik ÜCRETSİZ' : `Değişiklik: ${cost} Jeton`, 12, cost === 0 ? PAL_CSS.ok : THEME_CSS.iceSoft, true, 7).setOrigin(0, 0.5));
+    fitText(hint, Math.max(60, total - btnW - 14 - 12 - 14), 0.6);
     return y + H + GAP;
   }
 
@@ -229,10 +252,10 @@ export class ProfileScene extends Phaser.Scene {
     const fav = c.favoriteBomb && BOMBS[c.favoriteBomb] ? c.favoriteBomb : null;
     const items = [
       { label: 'TOPLAM MAÇ', value: fmtInt(matches), sub: `${fmtInt(wins)} zafer` },
-      { label: 'GALİBİYET ORANI', value: fmtWinRate(winRatePercent(matches, wins)), sub: matches > 0 ? `${fmtInt(wins)} / ${fmtInt(matches)}` : 'Henüz maç yok', accent: true },
+      { label: 'GALİBİYET ORANI', value: fmtWinRate(winRatePercent(matches, wins)), sub: matches > 0 ? `${fmtInt(wins)} / ${fmtInt(matches)}` : 'Maç kaydı yok', accent: true },
       { label: 'FETHEDİLEN KARO', value: fmtInt(c.tiles), sub: `En iyi maç: ${fmtInt(c.bestTiles)}` },
       { label: 'ATILAN BOMBA', value: fmtInt(c.bombs) },
-      { label: 'EN ÇOK KULLANILAN BOMBA', value: fav ? BOMBS[fav].name : '-', sub: fav ? `${fmtInt(c.bombTypes[fav])} kez` : 'Henüz tür kaydı yok' },
+      { label: 'EN ÇOK KULLANILAN BOMBA', value: fav ? BOMBS[fav].name : '-', sub: fav ? `${fmtInt(c.bombTypes[fav])} kez` : 'Tür kaydı yok' },
       { label: 'ELENEN RAKİP', value: fmtInt(c.kills), sub: `En iyi maç: ${fmtInt(c.bestKills)}` },
       { label: "MAÇIN MVP'Sİ", value: fmtInt(c.mvps), sub: 'kategori birinciliği' },
       { label: 'DERECELİ', value: `${fmtInt(p.rankedWins || 0)} / ${fmtInt(p.rankedMatches || 0)}`, sub: 'zafer / maç' },
@@ -279,7 +302,7 @@ export class ProfileScene extends Phaser.Scene {
     }
     y = this._section('KUŞANILANLAR', lay, y);
     if (lines.length === 0) {
-      this._add(text(this, lay.left + 4, y, 'Henüz kozmetik kuşanmadın. Mağaza > KİMLİK / BAYRAK sekmelerine bak.', 13, THEME_CSS.textSoft, false, 6));
+      this._add(text(this, lay.left + 4, y, 'Kuşanılan kozmetik yok. Mağaza > KİMLİK / BAYRAK sekmelerine bakılabilir.', 13, THEME_CSS.textSoft, false, 6));
       return y + 28;
     }
     const cols = lay.total >= 560 ? 2 : 1;

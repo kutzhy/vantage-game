@@ -69,6 +69,13 @@ export function adaptHex(hex, mode) {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
+/** 0xRRGGBB tamsayı renk için adaptRgb (Phaser çizgi/dolgu renkleri). Mod kapalıysa aynen döner. */
+export function adaptInt(n, mode) {
+  if (!SIM[mode]) return n;
+  const [r, g, b] = adaptRgb([(n >> 16) & 255, (n >> 8) & 255, n & 255], mode);
+  return (r << 16) | (g << 8) | b;
+}
+
 export function separation(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }

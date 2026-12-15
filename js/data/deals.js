@@ -37,13 +37,13 @@ export function msUntilDealEnd(ms = Date.now()) {
   return msUntilDayEnd(ms);
 }
 
-/** "12 saat 30 dk" / "42 dk 10 sn" / "35 sn" */
+/** "12 sa 30 dk" / "42 dk 10 sn" / "35 sn" */
 export function formatCountdown(msLeft) {
   const total = Math.max(0, Math.floor(msLeft / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  if (h > 0) return `${h} saat ${m} dk`;
+  if (h > 0) return `${h} sa ${m} dk`;
   if (m > 0) return `${m} dk ${s} sn`;
   return `${s} sn`;
 }

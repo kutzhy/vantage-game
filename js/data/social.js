@@ -14,6 +14,7 @@
 //   Puan   : maçın XP formülünün temel değeri (katılım + süre + toprak + zafer; Destekçi / reklam x2 HARİÇ).
 // =====================================================================
 import { BOMBS } from '../config.js';
+import { groupThousands } from '../utils/format.js';
 
 export const REPORT_RULES = Object.freeze({
   topRows: 8,           // tabloda gösterilen satır sayısı (kendi satırın ayrıca sabitlenir)
@@ -40,6 +41,20 @@ export const LEADERBOARD = Object.freeze({
   ]),
 });
 
+/**
+ * Kapsam filtreleri (Revizyon 68). world/country sunucuda hesaplanır. friends/clan (Tur 2A) sunucuda arkadaş listesi / klan üyeleriyle süzülür.
+ * Ülkem = kuşanılan ÜLKE bayrağının kodu (hesapta ayrı bir ülke alanı yoktur).
+ */
+export const LEADERBOARD_SCOPES = Object.freeze([
+  Object.freeze({ id: 'world', label: 'DÜNYA', ready: true }),
+  Object.freeze({ id: 'country', label: 'ÜLKEM', ready: true }),
+  Object.freeze({ id: 'friends', label: 'ARKADAŞLAR', ready: true }),
+  Object.freeze({ id: 'clan', label: 'KLAN', ready: true }),
+]);
+export function isLeaderboardScope(id) {
+  return LEADERBOARD_SCOPES.some((c) => c.id === id && c.ready);
+}
+
 export function isLeaderboardCategory(id) {
   return LEADERBOARD.categories.some((c) => c.id === id);
 }
@@ -48,7 +63,7 @@ const clampInt = (v) => (Number.isFinite(v) && v > 0 ? Math.min(REPORT_RULES.max
 
 /** 12345 -> "12.345" */
 export function fmtInt(n) {
-  return String(clampInt(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return groupThousands(clampInt(n));
 }
 
 /**

@@ -154,6 +154,9 @@ export class MapPainter {
       rim: b.rim || new Uint32Array(PW * PH),
     };
 
+    // Revizyon 54: kalıcı bomba izi (yalnızca okunur; GameMap.scar ile AYNI dizi). Boyama yalnızca parça yeniden boyanınca yapılır.
+    this.scar = map.scar && map.scar.length === SIZE ? map.scar : new Uint8Array(SIZE);
+
     // Statik karo verisi
     this.land = new Uint8Array(SIZE);
     for (let i = 0; i < SIZE; i++) this.land[i] = map.terrain[i] === TERRAIN.WATER ? 0 : 1;
@@ -330,6 +333,7 @@ export class MapPainter {
     const v = o | 0;
     if (v === this.ownOwner) return false;
     this.ownOwner = v;
+    this.markAll(); // kendi bölge taraması karayı da etkiler
     this.markRimAll();
     return true;
   }
@@ -554,6 +558,7 @@ export class MapPainter {
     const baseRGB = this.baseRGB;
     const edge = this.edge;
     const patF = this.patF;
+    const scarA = this.scar;
     const ownerRGB = this.ownerRGB;
     const patOwner = this.patOwner;
     const bcR = this.bcR;
@@ -738,6 +743,29 @@ export class MapPainter {
         const shadow = 0.34 * ss(0, 0.36, ev) + 0.2 * (1 - ss(0.5, 0.92, L));
         mult *= 1 - shadow * 0.55;
         r *= mult; g *= mult; b *= mult;
+
+        // ---- Revizyon 54: KALICI BOMBA İZİ (yanık / yara). Mat is + kömür; sahip boyasıyla karışır (alttaki renk görünür kalır).
+        //      Yalnızca izli karolara yakın piksellerde çalışır (dört karo da temizse tek karşılaştırma).
+        const sk00 = scarA[i00]; const sk10 = scarA[i10]; const sk01 = scarA[i01]; const sk11 = scarA[i11];
+        if ((sk00 | sk10 | sk01 | sk11) !== 0) {
+          const sv = (sk00 * lw00 + sk10 * lw10 + sk01 * lw01 + sk11 * lw11) * invc;
+          const raw = sv + nz * 0.55 + (dk - 0.35) * 0.18;      // düzensiz kenar (gürültüyle bozulur)
+          const blot = ss(0.3, 0.66, raw);
+          if (blot > 0.01) {
+            const crackBand = 1 - ss(0, 0.04, Math.abs(camoB[idx] * (1 / 255) - 0.5)); // ince çatlak çizgileri
+            const scorch = ss(0.08, 0.3, raw) * (1 - ss(0.4, 0.62, raw));             // kenarda kızarmış toprak halkası
+            const soot = blot * (0.7 + 0.1 * gr);
+            r += (34 - r) * soot; g += (29 - g) * soot; b += (26 - b) * soot;         // kömür
+            const ck = crackBand * blot * 0.4;
+            r -= r * ck; g -= g * ck; b -= b * ck;                                    // çatlak: daha koyu
+            const ash = (gr > 0.55 ? (gr - 0.55) * 0.5 : 0) * blot;                  // seyrek kül tanesi
+            r += (150 - r) * ash; g += (144 - g) * ash; b += (136 - b) * ash;
+            const sc = scorch * 0.2;
+            r += (92 - r) * sc; g += (56 - g) * sc; b += (34 - b) * sc;               // mat pas / yanık kahve (parlama yok)
+          }
+        }
+        // ---- Revizyon 75: KENDİ BÖLGEM: çok hafif çapraz tarama (%7 koyulaşma, 2 / 11 piksel). Renk körlüğünde / orman üstünde bölgem renkten bağımsız okunur.
+        if (me > 0 && cA === me && ((px + py) % 11) < 2) { r -= r * 0.07; g -= g * 0.07; b -= b * 0.07; }
         const wet = 1 - ss(0, 0.13, Math.abs(L - 0.58));
         if (wet > 0) { const q = 0.26 * wet; r += (255 - r) * q; g += (255 - g) * q; b += (255 - b) * q; }
 

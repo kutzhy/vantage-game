@@ -63,7 +63,7 @@ import {
   unpackPending,
 } from './Map.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
-import { TR } from '../i18n/tr.js';
+import { TR, ALERTS } from '../i18n/tr.js';
 import { COMBAT_CONFIG, neutralPackagePlan, neutralPackageTiles } from './Combat.js';
 import { TRADE_CONFIG, warshipStationCheck } from './Trade.js';
 import { runtime } from '../ui/UiRuntime.js';
@@ -74,14 +74,14 @@ import { adaptRgb } from '../data/colorblind.js';
 // ---------------------------------------------------------------------
 export function formatNumber(n) {
   const v = Math.floor(n || 0);
-  if (v >= 1000000) return `${(v / 1000000).toFixed(v >= 10000000 ? 0 : 1)}M`;
-  if (v >= 1000) return `${(v / 1000).toFixed(v >= 100000 ? 0 : 1)}K`;
+  if (v >= 1000000) return `${(v / 1000000).toFixed(v >= 10000000 ? 0 : 1).replace('.', ',')}M`;
+  if (v >= 1000) return `${(v / 1000).toFixed(v >= 100000 ? 0 : 1).replace('.', ',')}K`;
   return String(v);
 }
 
 /** formatNumber gibi, ama yuvarlak değerlerde ".0" yazmaz (25000 -> 25K, 1500 -> 1.5K). */
 export function formatGold(n) {
-  return formatNumber(n).replace(/\.0([KM])$/, '$1');
+  return formatNumber(n).replace(/,0([KM])$/, '$1');
 }
 
 function hslToRgb(h, s, l) {
@@ -126,31 +126,31 @@ function toArray(data) {
 
 const REASON_TEXT = Object.freeze({
   invalid_percent: 'Geçersiz saldırı yüzdesi.',
-  attacker_dead: 'Elendiniz.',
+  attacker_dead: 'Elendi.',
   tribe_cannot_attack: 'Kabileler saldıramaz.',
-  self_target: 'Kendi toprağınıza saldıramazsınız.',
+  self_target: 'Kendi toprağına saldırılamaz.',
   target_dead: 'Hedef zaten elendi.',
-  allied: 'İttifak halindesiniz; saldıramazsınız.',
-  cooldown: 'Çok hızlı! Biraz bekleyin.',
+  allied: 'İttifak var; saldırılamaz.',
+  cooldown: 'Çok sık işlem yapıldı. Kısa süre beklenmeli.',
   too_many_attacks: 'Çok fazla eşzamanlı saldırı.',
   not_enough_troops: 'Yeterli asker yok.',
-  no_border: 'Bu hedefle sınırınız yok.',
-  no_port: 'Limanınız yok.',
+  no_border: 'Bu hedefle sınır yok.',
+  no_port: 'Liman yok.',
   dest_is_water: 'Hedef deniz.',
-  dest_not_coastal: 'Çıkarma için kıyı karosu seçin.',
-  own_tile: 'Bu karo zaten sizin.',
+  dest_not_coastal: 'Çıkarma için kıyı karosu seçilmeli.',
+  own_tile: 'Karo zaten kendi toprağı.',
   no_sea_route: 'Bu kıyıya deniz yolu yok.',
   too_many_naval: 'Çok fazla çıkarma yolda.',
   warship_exists: 'Bu limanda zaten bir savaş gemisi var.',
-  too_many_warships: 'Savaş gemisi sınırına ulaştınız.',
+  too_many_warships: 'Savaş gemisi sınırına ulaşıldı.',
   no_sea: 'Bu limanın açık denize çıkışı yok.',
   station_not_water: 'Savaş gemisi denize konur.',
   station_far: 'Limana çok uzak: en çok 8 karo yakında.',
   no_free_port: 'Savaş gemisi için boş bir bitmiş liman yok.',
-  not_enough_gold: 'Yeterli altın yok.',
-  not_owner: 'Bu karo size ait değil.',
+  not_enough_gold: 'Yeterli Altın yok.',
+  not_owner: 'Bu karo kendi toprağı değil.',
   occupied: 'Alanda başka türden bir bina var.',
-  emote_not_owned: 'Bu tepkiye sahip değilsiniz. Mağaza > TEPKİ.',
+  emote_not_owned: 'Bu tepki envanterde yok. Mağaza > TEPKİ.',
   emote_cooldown: 'Tepki beklemede.',
   not_coastal: 'Liman sadece kıyıya kurulur.',
   out_of_bounds: 'Bina harita dışına taşıyor.',
@@ -158,23 +158,24 @@ const REASON_TEXT = Object.freeze({
   unknown_building: 'Bilinmeyen bina.',
   water: 'Suya inşa edilemez.',
   no_building: 'Burada bina yok.',
-  not_your_building: 'Bu bina size ait değil.',
+  not_your_building: 'Bu bina kendi binası değil.',
   invalid_parties: 'Geçersiz diplomasi hedefi.',
-  already_allied: 'Zaten müttefiksiniz.',
+  already_allied: 'Zaten müttefik.',
   no_proposal: 'Teklif bulunamadı.',
-  not_allied: 'Müttefik değilsiniz.',
+  not_allied: 'Müttefik değil.',
   dead: 'Oyuncu elendi.',
   too_many_builds: 'En fazla 3 bina aynı anda inşa edilebilir.',
   protected: 'Bu oyuncu doğuş korumasında (ilk 45 sn).',
-  retreat_lock: 'Geri çekildiğiniz hedefe kısa süre saldıramazsınız.',
-  propose_cooldown: 'Bu oyuncuya yeniden teklif için biraz bekleyin.',
+  retreat_lock: 'Geri çekilinen hedefe kısa süre saldırılamaz.',
+  propose_cooldown: 'Yeniden teklif için kısa süre beklenmeli.',
   too_many_ceasefires: 'En fazla 2 ateşkes aynı anda sürebilir.',
-  under_construction: 'İnşa halindeki bina için "İNŞAYI İPTAL ET" kullanın.',
+  under_construction: 'İnşa halindeki bina için "İNŞAYI İPTAL ET" kullanılır.',
   no_construction: 'Bu inşa artık yok.',
-  not_yours: 'Bu inşa size ait değil.',
+  not_yours: 'Bu inşa kendi inşası değil.',
 });
 
 const PROFILE_KEY = 'vantage_profile_v1';
+const TUTORIAL_DONE_KEY = 'vantage_tutdone_v1'; // Revizyon 53: eğitim bu cihazda bir kez bitti (sunucu bayrağına ek güvence)
 const DEFAULT_PROFILE = Object.freeze({
   name: 'Komutan',
   nameChanges: 0,            // sunucudaki isim değişikliği sayısı (ilki ücretsiz; Revizyon 35)
@@ -274,6 +275,8 @@ export class ClientWorld extends Emitter {
     this.youOwner = 0; // 0 = henüz bilinmiyor
     this.lastLostTile = new Int32Array(256).fill(-1); // sahip -> kaybettiği son karo
     this.you = null;
+    this.live = { off: [], maintenance: false, message: '' }; // Revizyon 86: sunucudan gelen kapalı özellikler / bakım
+    this.updateRequired = null;
 
     // Sahip tablosu (0..255)
     this.owners = new Array(256).fill(null);
@@ -295,6 +298,8 @@ export class ClientWorld extends Emitter {
     this._everOwned = false;  // bu maçta toprağım oldu mu (elenme olayını kaçırırsam yedek algılama)
     this._emoteReadyAt = 0;   // Askeri İşaret: bir sonraki izinli an (Date.now; yalnızca düğme geri sayımı için)
     this.tutorialMatch = false; // bu maç sunucunun eğitim odası mı (lobi / maç başlangıcı bildirir)
+    this.tutorialReward = null; // Revizyon 57: eğitimi bitirince sunucunun verdiği { tokens, xp }
+    this._tutorialReplay = false; // "Eğitimi Tekrarla": sıradaki lobi eğitim odası olsun (ödülsüz)
     this.tutorial = { done: { expand: false, factory: false, city: false, attack: false } };
     this._clockSec = null;   // son dakika geri sayımı: son bildirilen kalan saniye
     this._topCache = { at: -Infinity, n: 0, list: [] };
@@ -365,6 +370,19 @@ export class ClientWorld extends Emitter {
   // Jeton / XP / bayrak değerleri SUNUCUDA tutulur. Yerel profil yalnızca sunucudan
   // gelen account:state ile güncellenir; istemci hiçbir bakiyeyi kendisi değiştirmez.
   _onAccountState(p) {
+    // Revizyon 86: sunucu bu sürümü artık kabul etmiyor -> sakin "GÜNCELLEME GEREKLİ" kartı (sahneler 'updateRequired' dinler)
+    if (p && p.ok === false && p.reason === 'update_required') {
+      this.updateRequired = { minVersion: typeof p.minVersion === 'string' ? p.minVersion.slice(0, 16) : '' };
+      this.emit('updateRequired', this.updateRequired);
+      return;
+    }
+    // Kapalı özellikler / bakım bilgisi (eski sunucuda yok: varsayılan hepsi açık)
+    if (p && p.ok && p.live && typeof p.live === 'object') {
+      const off = Array.isArray(p.live.off) ? p.live.off.filter((x) => typeof x === 'string').slice(0, 12) : [];
+      const m = p.live.maintenance && p.live.maintenance.on === true;
+      this.live = { off, maintenance: m, message: m && typeof p.live.maintenance.msg === 'string' ? p.live.maintenance.msg.slice(0, 120) : '' };
+      this.emit('live', this.live);
+    }
     // Sunucu hesap açmayı / doğrulamayı sınırladı (IP sınırı, hız sınırı): oyuncuya kısa bir bildirim
     if (p && p.ok === false && (p.reason === 'ip_limited' || p.reason === 'rate_limited')) {
       this.emit('toast', {
@@ -378,6 +396,7 @@ export class ClientWorld extends Emitter {
   }
 
   _applyWallet(w) {
+    if (w && w.hasCompletedTutorial === true) this.markTutorialDone();
     this.setProfile({
       // Komutan adı SUNUCUDA saklanır (Revizyon 35): kayıtlı ad varsa o geçerlidir, yoksa yerel ad kalır
       ...(typeof w.name === 'string' && w.name ? { name: w.name } : {}),
@@ -431,9 +450,36 @@ export class ClientWorld extends Emitter {
     this.emit('tutorial', { type: 'progress', done: this.tutorial.done });
   }
 
+  /**
+   * Eğitim bu CİHAZDA bir kez bitirildi mi? (Revizyon 53) Sunucu hesabı silinirse / bayrak kaydedilemezse bile oyuncu bir daha eğitime
+   * atılmasın diye yerel işaret de tutulur; lobiye girerken sunucuya bildirilir (sunucu bayrağı onarır). Eğitim ödül vermez.
+   */
+  tutorialDoneLocal() {
+    try { return typeof localStorage !== 'undefined' && localStorage.getItem(TUTORIAL_DONE_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  markTutorialDone() {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(TUTORIAL_DONE_KEY, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
+  }
+
+  /** Eğitimi ATLA (Revizyon 57): sunucu bayrağı kapatır, ödül VERİLMEZ. */
+  async skipTutorial() {
+    this.markTutorialDone();
+    try { return await this._accountRequest(NET_EVENTS.TUTORIAL_SKIP, {}); } catch (e) { return { ok: false, reason: 'error' }; }
+  }
+
+  /** Eğitimi TEKRARLA: oda kapanır, aynı modda yeni lobi eğitim odası olarak açılır (ödül ve XP yok). */
+  replayTutorial() {
+    this._tutorialReplay = true;
+    this.leaveAndRejoin();
+    this._tutorialReplay = false;
+  }
+
   _onTutorialComplete(p) {
     if (!p) return;
-    if (p.wallet) this._applyWallet(p.wallet); // yalnızca bayrak (hasCompletedTutorial) yenilenir
+    this.tutorialReward = p.reward && typeof p.reward === 'object' ? { tokens: p.reward.tokens | 0, xp: p.reward.xp | 0 } : null;
+    this.markTutorialDone();
+    if (p.wallet) this._applyWallet(p.wallet); // bayrak ve ödül (Jeton / XP) yenilenir
     this.emit('tutorial', { type: 'complete' });
   }
 
@@ -602,18 +648,34 @@ export class ClientWorld extends Emitter {
   /** Şimdiki zaman (ms). Testlerde ezilebilir. */
   _clockMs() { return Date.now(); }
 
-  async fetchLeaderboard(category) {
+  /** Sosyal istekleri (arkadaş / klan / davet): sunucu cevabını olduğu gibi döndürür; hata -> { ok:false, reason }. */
+  async social(event, payload = {}) {
+    try {
+      const res = await this.network.request(event, payload);
+      return res && typeof res === 'object' ? res : { ok: false, reason: 'error' };
+    } catch (_) {
+      return { ok: false, reason: 'error' };
+    }
+  }
+
+  /** Başka oyuncunun herkese açık kartı (pid, liderlik satırından gelir). */
+  async fetchPlayer(pid) {
+    const res = await this.network.request(NET_EVENTS.PLAYER_VIEW, { pid });
+    return res && res.ok && res.card ? res : { ok: false, reason: (res && res.reason) || 'error' };
+  }
+
+  async fetchLeaderboard(category, scope = 'world') {
     // Veri tasarrufu (Ayarlar): aynı sıralama 2 dakika boyunca yeniden istenmez
     const now = this._clockMs();
     if (runtime.dataSaver && this._lbCache) {
-      const c = this._lbCache.get(category);
+      const c = this._lbCache.get(`${category}:${scope}`);
       if (c && now - c.t < 120000) return c.res;
     }
-    const res = await this.network.request(NET_EVENTS.LEADERBOARD_GET, { category });
+    const res = await this.network.request(NET_EVENTS.LEADERBOARD_GET, scope === 'world' ? { category } : { category, scope });
     const out = res || { ok: false, reason: 'error' };
     if (out.ok) {
       if (!this._lbCache) this._lbCache = new Map();
-      this._lbCache.set(category, { t: now, res: out });
+      this._lbCache.set(`${category}:${scope}`, { t: now, res: out });
     }
     return out;
   }
@@ -912,6 +974,7 @@ export class ClientWorld extends Emitter {
     // Önceki maçtan kalan kimlik temizlenir: sunucu lobiyi reddederse (LOBBY_ERROR) takılı kalma
     this.you = null;
     this.youOwner = 0;
+    this.tutorialReward = null;
     this.ended = null;
     this.eliminated = false;
     this._everOwned = false;
@@ -926,6 +989,8 @@ export class ClientWorld extends Emitter {
       rankIndex: this.getRank().rankIndex,
       flag: this.profile.equippedFlag, // bilgi amaçlı: sunucu kendi hesabındaki bayrağı kullanır
       mode: this.mode,
+      tutorialDone: this.profile.hasCompletedTutorial === true || this.tutorialDoneLocal(), // Revizyon 53: bir kez bitirilen eğitim bir daha açılmaz
+      tutorialReplay: this._tutorialReplay === true, // Revizyon 57: Eğitimi Tekrarla
     });
     this.emit('lobby');
   }
@@ -1038,7 +1103,7 @@ export class ClientWorld extends Emitter {
       console.warn('[ClientWorld] Geçersiz world:snapshot boyutu.');
       return;
     }
-    this.map.importState({ owner, buildings: toArray(p.buildings), ruins: toArray(p.ruins) });
+    this.map.importState({ owner, buildings: toArray(p.buildings), ruins: toArray(p.ruins), scars: p.scars === undefined ? undefined : toArray(p.scars) });
     this.constructions.clear();
     for (const c of Array.isArray(p.constructions) ? p.constructions : []) {
       if (c && Number.isInteger(c.id) && Number.isInteger(c.root) && Number.isFinite(c.endAt)) {
@@ -1090,6 +1155,7 @@ export class ClientWorld extends Emitter {
     const me = this.youOwner;
     const gained = [];
     const lost = [];
+    const front = []; // Revizyon 54: [karo, eski sahip, yeni sahip, ...] yalnızca sahipten sahibe (savaşan cephe); boş arazi hariç
 
     for (let i = 0; i + 1 < tiles.length; i += 2) {
       const t = tiles[i];
@@ -1097,6 +1163,7 @@ export class ClientWorld extends Emitter {
       const next = tiles[i + 1];
       const prev = this.map.setOwner(t, next);
       if (prev !== next && prev !== OWNER.NONE) this.lastLostTile[prev] = t; // elenme efekti için
+      if (prev !== next && prev !== OWNER.NONE && next !== OWNER.NONE && front.length < 240) front.push(t, prev, next);
       changed.push(t);
       if (me !== 0 && prev !== next) {
         if (next === me) {
@@ -1126,9 +1193,13 @@ export class ClientWorld extends Emitter {
       // Efektler için: kendi kazanç / kayıplarım (sadece görsel). Altın tutarı BURADA hesaplanmaz:
       // sunucunun 'gold:gain' olayı (oran çarpanı dahil gerçek tutar) 'goldGain' olarak yayınlanır.
       if (gained.length || lost.length) this.emit('territory', { gained, lost });
+      if (front.length) this.emit('front', front); // canlı cephe birlikleri (Frontline.js)
     }
     if (bChanged) this.emit('buildings');
     if (rChanged) this.emit('ruins');
+    // Revizyon 54: yeni bomba izli karolar (kalıcı); harita boyacısı yalnızca bu karoların parçalarını yeniden boyar
+    const scarred = this.map.takeScarChanges();
+    if (scarred.length) this.emit('scars', scarred);
   }
 
   /**
@@ -1321,6 +1392,7 @@ export class ClientWorld extends Emitter {
         this.constructions.delete(e.id);
         if (e.owner === me && BUILDINGS[e.building]) {
           this.emit('toast', { text: `${BUILDINGS[e.building].name} tamamlandı.`, kind: 'good' });
+          this.emit('buildDone', { root: e.root, building: e.building, owner: e.owner }); // Revizyon 64: iskele biter, bina aktifleşir
         }
         break;
       case 'city:recruits':
@@ -1342,7 +1414,7 @@ export class ClientWorld extends Emitter {
       case 'build:lost':
         this.constructions.delete(e.id);
         if (e.owner === me && BUILDINGS[e.building]) {
-          this.emit('toast', { text: `İnşa halindeki ${BUILDINGS[e.building].name} yıkıldı!`, kind: 'warn' });
+          this.emit('toast', { text: `İnşa halindeki ${BUILDINGS[e.building].name} yıkıldı.`, kind: 'warn' });
         }
         break;
       case 'protection:end':
@@ -1378,14 +1450,18 @@ export class ClientWorld extends Emitter {
         this.traitors.set(e.traitor, e.until);
         this.allies.delete(e.traitor === me ? e.victim : e.traitor);
         this.emit('toast', {
-          text: `${e.label || '[HAİN]'} ${this.ownerName(e.traitor)} ittifakı bozdu!`,
+          text: `${e.label || '[HAİN]'} ${this.ownerName(e.traitor)} ittifakı bozdu.`,
           kind: 'warn',
         });
         break;
       case 'eliminated':
+        // Revizyon 64: AI kabilesi benim eliminasyonumla yok edildi (ödül yazısı + mühür bandı; sunucu tutar gönderirse "+tutar")
+        if (e.owner !== me && me !== 0 && e.by === me && isTribeOwner(e.owner)) {
+          this.emit('tribeDestroyed', { owner: e.owner, amount: Number.isFinite(e.amount) ? e.amount : 0, tile: e.tile ?? -1 });
+        }
         this.proposalsIn = this.proposalsIn.filter((o) => o !== e.owner);
         this.emit('toast', {
-          text: e.owner === me ? 'Elendiniz!' : `${this.ownerName(e.owner)} elendi.`,
+          text: e.owner === me ? 'Elendi.' : `${this.ownerName(e.owner)} elendi.`,
           kind: e.owner === me ? 'warn' : 'info',
         });
         if (e.owner === me && me !== 0 && !this.eliminated) {
@@ -1404,8 +1480,8 @@ export class ClientWorld extends Emitter {
         this.emit('warshipIntercept', e);
         break;
       case 'naval:intercepted':
-        if (e.attacker === me) this.emit('toast', { text: `Çıkarma gemin ${this.ownerName(e.owner)} savaş gemisince durduruldu: ${e.lost} asker kaybedildi`, kind: 'warn' });
-        else if (e.owner === me) this.emit('toast', { text: `Savaş geminiz bir çıkarmayı durdurdu: ${e.lost} düşman askeri etkisiz`, kind: 'good' });
+        if (e.attacker === me) this.emit('toast', { text: `Çıkarma gemisi ${this.ownerName(e.owner)} savaş gemisince durduruldu: ${e.lost} asker kaybedildi.`, kind: 'warn' });
+        else if (e.owner === me) this.emit('toast', { text: `Savaş gemisi bir çıkarmayı durdurdu: ${e.lost} düşman askeri etkisiz.`, kind: 'good' });
         this.emit('navalIntercepted', e);
         break;
       case 'trade:launch':
@@ -1448,22 +1524,22 @@ export class ClientWorld extends Emitter {
         this.emit('convoyRaid', e);
         break;
       case 'warship:commission':
-        if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi konuşlandı: yakınından geçen yabancı ticaret gemileri limanınıza yönlendirilir.', kind: 'good' });
+        if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi konuşlandı: yakınından geçen yabancı ticaret gemileri limana yönlendirilir.', kind: 'good' });
         break;
       case 'building:captured': {
         // Revizyon 44: fetihle bina YIKILMAZ, fetheden oyuncuya geçer
         const nm = BUILDINGS[e.building] ? BUILDINGS[e.building].name : 'Bina';
-        if (e.attacker === me) this.emit('toast', { text: `${nm} ele geçirildi!`, kind: 'good' });
-        else if (e.owner === me) this.emit('toast', { text: `${nm} düşmana geçti!`, kind: 'warn' });
+        if (e.attacker === me) this.emit('toast', { text: `${nm} ele geçirildi.`, kind: 'good' });
+        else if (e.owner === me) this.emit('toast', { text: `${nm} düşmana geçti.`, kind: 'warn' });
         this.emit('buildingCaptured', e);
         break;
       }
       case 'warship:captured':
-        if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi limanla birlikte ele geçirildi!', kind: 'good' });
-        else if (e.from === me) this.emit('toast', { text: 'Savaş geminiz limanla birlikte düşmana geçti!', kind: 'warn' });
+        if (e.owner === me) this.emit('toast', { text: 'Savaş gemisi limanla birlikte ele geçirildi.', kind: 'good' });
+        else if (e.from === me) this.emit('toast', { text: 'Savaş gemisi limanla birlikte düşmana geçti.', kind: 'warn' });
         break;
       case 'warship:sunk':
-        if (e.owner === me) this.emit('toast', { text: e.why === 'port_lost' ? 'Limanınızı kaybettiniz: savaş gemisi battı.' : 'Savaş geminiz battı.', kind: 'warn' });
+        if (e.owner === me) this.emit('toast', { text: e.why === 'port_lost' ? 'Liman kaybedildi: savaş gemisi battı.' : 'Savaş gemisi battı.', kind: 'warn' });
         break;
       case 'bomb:launch':
         if (e.attacker === me) {
@@ -1480,19 +1556,19 @@ export class ClientWorld extends Emitter {
       case 'bomb:warning':
         // Revizyon 29: hedeflenen oyuncuya özel uyarı (siren + "FÜZE GELİYOR!" işareti HUD / sahnede)
         if (e.target === me) {
-          this.emit('toast', { text: 'FÜZE GELİYOR! Topraklarınız hedef alındı.', kind: 'warn' });
+          this.emit('toast', { text: `${ALERTS.missile}: hedef alındı.`, kind: 'warn' });
         }
         break;
       case 'bomb:explode':
         if (e.attacker === me) this.bombState.flight.delete(e.id);
         if (Array.isArray(e.victims) && e.victims.includes(me)) {
-          this.emit('toast', { text: 'Topraklarınız bombalandı!', kind: 'warn' });
+          this.emit('toast', { text: 'Topraklar bombalandı.', kind: 'warn' });
         }
         break;
       case 'bomb:intercepted':
         if (e.attacker === me) this.bombState.flight.delete(e.id);
-        if (e.attacker === me) this.emit('toast', { text: 'Füzeniz SAM tarafından engellendi.', kind: 'warn' });
-        else if (e.target === me) this.emit('toast', { text: 'SAM füzeyi engelledi!', kind: 'good' });
+        if (e.attacker === me) this.emit('toast', { text: 'Füze SAM tarafından engellendi.', kind: 'warn' });
+        else if (e.target === me) this.emit('toast', { text: 'SAM füzeyi engelledi.', kind: 'good' });
         break;
       default:
         break;
@@ -1506,7 +1582,7 @@ export class ClientWorld extends Emitter {
     const sd = GAME_RULES.suddenDeath;
     const fmt = (v) => String(v).replace('.', ',');
     this.emit('toast', {
-      text: `ANİ ÖLÜM! Asker üretimi ${fmt(sd.soldierMultiplier)}x, altın ${fmt(sd.goldMultiplier)}x (kalıcı).`,
+      text: `ANİ ÖLÜM: asker üretimi ${fmt(sd.soldierMultiplier)}x, altın ${fmt(sd.goldMultiplier)}x (kalıcı).`,
       kind: 'warn',
     });
   }
@@ -1591,6 +1667,8 @@ export class ClientWorld extends Emitter {
   ownerRank(owner) {
     const o = this.owners[owner];
     if (!o || o.isTribe) return null;
+    // Revizyon 85 (9-B): botların rütbesi YOKTUR; sahte rütbe yerine sakin gri "BOT" etiketi (harita plakası + seçim kartı)
+    if (o.isAI) return { icon: 'rank_0', label: 'BOT', color: 0x9ca3af, ranked: false };
     if (typeof o.lp === 'number' && o.lp > 0) {
       const r = getRankedInfo(o.lp);
       return { icon: r.icon, label: r.label, color: r.color, ranked: true };
@@ -1841,6 +1919,23 @@ export class ClientWorld extends Emitter {
   /** Paketin KARE sayısı (düğme etiketi). */
   packageTiles(percent) { return neutralPackageTiles(percent); }
 
+  /**
+   * Düğme etiketi (Revizyon 53): paketin DÜŞECEĞİ asker payı, elindeki askerin yüzdesi olarak (1..75).
+   * Paket hâlâ sabit KARE sayısıdır (sunucu kuralı değişmedi); yüzde yalnızca "bu genişleme askerimin ne kadarını götürür"ü
+   * oyuncunun anlayacağı dille söyler. Asker azsa büyük paketler %75'te (ev rezervi tavanı) birleşir.
+   */
+  expansionPercent(percent) {
+    const troops = this.getDisplayTroops();
+    if (!(troops > 0)) return percent;
+    const spend = this.expansionPlan(percent).spend;
+    return Math.max(1, Math.min(COMBAT_CONFIG.maxCommitPercent, Math.ceil((spend / troops) * 100)));
+  }
+
+  /** Revizyon 53: bu paketten gelecek tahmini fetih altını (kademeli erken genişleme ödülü; sunucu aynı kuralı uygular). */
+  expansionGold(percent) {
+    return Math.round(this.expansionPlan(percent).gold || 0);
+  }
+
   expansionEstimate(percent) {
     return this.expansionPlan(percent).tiles;
   }
@@ -1855,6 +1950,31 @@ export class ClientWorld extends Emitter {
     const o = this.map.owner[tile];
     if (o === this.youOwner) return false;
     return !this.getBorderOwners().has(o);
+  }
+
+  /**
+   * Deniz çıkarması rotası (Revizyon 53: eğitim de kullanır): `destTile` için {landing, port} ya da yoksa null.
+   * İniş noktası, LİMANLARIMIN ulaşabildiği denize açılan kıyıdan seçilir (iç bölgeye dokunulunca kıyı başka denizde kalmasın).
+   */
+  navalRouteFor(destTile) {
+    const map = this.map;
+    const ports = new Set();
+    for (const r of map.getOwnedBuildingTiles(this.youOwner, 'PORT')) if (map.isBuilt(r)) ports.add(r);
+    if (ports.size === 0 || destTile < 0 || destTile >= map.size || map.terrain[destTile] === TERRAIN.WATER) return null;
+    const tx = map.xOf(destTile);
+    const ty = map.yOf(destTile);
+    let landing = -1;
+    let best = -1;
+    let bestD = Infinity;
+    for (const p of ports) {
+      let cand = -1;
+      if (map.isCoastal(destTile) && !this.isMine(map.owner[destTile]) && map.sharesWaterBody(p, destTile)) cand = destTile;
+      else cand = map.nearestLandingTile(destTile, this.youOwner, p);
+      if (cand < 0) continue;
+      const d = Math.hypot(map.xOf(cand) - tx, map.yOf(cand) - ty) * 1000 + Math.hypot(map.xOf(p) - map.xOf(cand), map.yOf(p) - map.yOf(cand));
+      if (d < bestD) { bestD = d; landing = cand; best = p; }
+    }
+    return landing < 0 || best < 0 ? null : { landing, port: best };
   }
 
   /**
@@ -1878,22 +1998,10 @@ export class ClientWorld extends Emitter {
       return false;
     }
 
-    // İniş noktası (Revizyon 41): LİMANLARIMIN ulaşabildiği denize açılan kıyıdan seçilir. Eskiden en yakın kıyı alınıyor ve
-    // limanın o denize ulaşıp ulaşmadığına bakılmıyordu: iç bölgeye dokunulunca kıyı göl / başka denizde kalıp "deniz yolu yok"
-    // çıkıyordu (haritada tıklamaların ~%22'si). Şimdi her liman için "ona açılan en yakın kıyı" aranır, en yakın ikili seçilir.
-    const tx = map.xOf(destTile);
-    const ty = map.yOf(destTile);
-    let landing = -1;
-    let best = -1;
-    let bestD = Infinity;
-    for (const p of ports) {
-      let cand = -1;
-      if (map.isCoastal(destTile) && !this.isMine(map.owner[destTile]) && map.sharesWaterBody(p, destTile)) cand = destTile;
-      else cand = map.nearestLandingTile(destTile, this.youOwner, p);
-      if (cand < 0) continue;
-      const d = Math.hypot(map.xOf(cand) - tx, map.yOf(cand) - ty) * 1000 + Math.hypot(map.xOf(p) - map.xOf(cand), map.yOf(p) - map.yOf(cand));
-      if (d < bestD) { bestD = d; landing = cand; best = p; }
-    }
+    // İniş noktası (Revizyon 41, 53): navalRouteFor — LİMANLARIMIN ulaşabildiği denize açılan kıyı.
+    const route = this.navalRouteFor(destTile);
+    const landing = route ? route.landing : -1;
+    const best = route ? route.port : -1;
     if (landing < 0 || best < 0) {
       // Hiçbir limanım bu kara kütlesinin kıyısına açılmıyor: kıyı hiç yoksa "kıyı değil", varsa "deniz yolu yok"
       const any = map.isCoastal(destTile) ? destTile : map.nearestLandingTile(destTile, this.youOwner);

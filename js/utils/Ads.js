@@ -6,14 +6,17 @@
 //   - Jeton reklamı: günde en fazla 5, her biri +5 Jeton (Revizyon 33: 3 -> 1; Revizyon 35: 1 -> 5; sınır aynı)
 //   - XP x2 reklamı: günde en fazla 3, maç sonunda o maçın XP'sini ikiye katlar
 //   - Reklamlar HER ZAMAN gönüllüdür (düğmeye basarak izlenir)
-//   - Banner reklam POLİTİKA GEREĞİ SADECE ANA MENÜDE gösterilir
-//   - "Destekçi Paketi" alındıysa banner yok ve ödüller otomatiktir (reklam izlenmez)
+//   - Banner reklam YOK (R58, kalıcı karar; R82'de ölü kod da silindi); gelir yalnızca ödüllü reklamlardan
+//   - "Destekçi Paketi" alındıysa ödüller otomatiktir (reklam izlenmez)
 //
 // Gerçek reklam ağı (AdMob vb.) Faz 5'te Capacitor eklentisiyle
 // `provider` arayüzüne bağlanacaktır:
-//   provider = { showBanner(), hideBanner(), showRewarded({reward, rewardText, placement}) -> {completed} }
+//   provider = { showRewarded({reward, rewardText, placement, onStart}) -> Promise<{completed}>, cancel?() }
+//   - onStart(): reklam EKRANDA görünür olunca bir kez çağrılır (oyun sesi bu anda kısılır, yükleme zaman aşımı durur).
+//   - Reklam 20 sn içinde başlamazsa ('ad_timeout') ya da 3 dk içinde bitmezse işlem bırakılır, _busy açılır, ödül verilmez.
 // =====================================================================
 import { ADS, dayKey } from '../config.js';
+import { COMMON } from '../i18n/tr.js';
 import { Emitter } from '../systems/Emitter.js';
 import { DEV_TOOLS } from './DevTools.js';
 import { createTestAdProvider } from './TestProviders.js';
@@ -28,6 +31,10 @@ function resolveMode() {
   return 'test';
 }
 
+/** Reklamın başlaması için en çok beklenen süre (yükleme / gösterme) ve başladıktan sonra en uzun izleme süresi (Revizyon 82). */
+export const AD_START_TIMEOUT_MS = 20000;
+export const AD_WATCH_MAX_MS = 180000;
+
 /** Bugünün anahtarı (Türkiye takvimi, sunucu sayacıyla aynı gün sınırı): YYYY-MM-DD */
 export function todayKey() {
   return dayKey(); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
@@ -41,8 +48,10 @@ export class AdsService extends Emitter {
     this.mode = options.mode || resolveMode();
     // Gerçek reklam ağı (AdMob vb.) hesaplar açılınca eklenecek: şimdilik BEKLEMEDE (null).
     this.provider = this.mode === 'test' ? createTestAdProvider() : null;
-    this.bannerVisible = false;
     this._busy = false;
+    this._adActive = false;
+    this.startTimeoutMs = options.startTimeoutMs || AD_START_TIMEOUT_MS;
+    this.maxWatchMs = options.maxWatchMs || AD_WATCH_MAX_MS;
   }
 
   /** Reklamlar kullanılabilir mi? Test sağlayıcısı, sunucu üretim modundaysa kullanılmaz (bkz. IAPService.enabled). */
@@ -104,11 +113,12 @@ export class AdsService extends Emitter {
 
     this._busy = true;
     try {
-      const res = await this.provider.showRewarded({
+      const res = await this._callProvider({
         reward: xp ? 0 : ADS.shopExitReward,
         rewardText: xp ? 'Maç XP\'si x2' : `+${ADS.shopExitReward} Jeton`,
         placement,
       });
+      if (res && res.timedOut) return { ok: false, reason: 'ad_timeout' };
       if (!res || !res.completed) return { ok: false, reason: 'skipped' };
 
       // Ödülü ve günlük sayacı SUNUCU işler (miktarı istemci belirleyemez)
@@ -126,33 +136,62 @@ export class AdsService extends Emitter {
       return { ok: false, reason: 'error' };
     } finally {
       this._busy = false;
+      this._endAd(placement);
     }
   }
 
-  /** Banner: sadece ana menüde çağrılır; "Reklamları Kaldır" alındıysa gösterilmez. */
-  showBanner() {
-    if (!this.enabled || this.world.profile.adsRemoved) return false;
-    this.provider.showBanner();
-    this.bannerVisible = true;
-    return true;
+  /**
+   * Sağlayıcıyı zaman aşımıyla çağırır (Revizyon 82). onStart gelene kadar startTimeoutMs, sonra maxWatchMs bekler;
+   * süre dolarsa {timedOut:true} döner (varsa provider.cancel() çağrılır) ve geç gelen sonuç YOK SAYILIR (ödül verilmez).
+   */
+  _callProvider(args) {
+    const placement = args.placement;
+    return new Promise((resolve, reject) => {
+      let done = false;
+      let timer = null;
+      const finish = (fn, val) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(val);
+      };
+      const expire = () => {
+        if (done) return;
+        try { if (this.provider && typeof this.provider.cancel === 'function') this.provider.cancel(); } catch (_) { /* yoksay */ }
+        finish(resolve, { completed: false, timedOut: true });
+      };
+      timer = setTimeout(expire, this.startTimeoutMs);
+      const onStart = () => {
+        if (done || this._adActive) return;
+        this._adActive = true;
+        clearTimeout(timer);
+        timer = setTimeout(expire, this.maxWatchMs);
+        this.emit('adStart', { placement });
+      };
+      Promise.resolve()
+        .then(() => this.provider.showRewarded({ ...args, onStart }))
+        .then((r) => finish(resolve, r), (e) => finish(reject, e));
+    });
   }
 
-  hideBanner() {
-    if (this.provider) this.provider.hideBanner();
-    this.bannerVisible = false;
+  _endAd(placement) {
+    if (!this._adActive) return;
+    this._adActive = false;
+    this.emit('adEnd', { placement });
   }
 }
 
 export const ADS_REASON_TEXT = Object.freeze({
-  daily_limit: `Bugünkü ${ADS.maxPerDay} reklam hakkınız doldu. Yarın tekrar gelin!`,
-  xp_limit: `Bugünkü ${ADS.xpBoostPerDay} XP x2 hakkınız doldu. Yarın tekrar gelin!`,
+  daily_limit: `Bugünkü ${ADS.maxPerDay} reklam hakkı doldu. Yarın yenilenir.`,
+  xp_limit: `Bugünkü ${ADS.xpBoostPerDay} XP x2 hakkı doldu. Yarın yenilenir.`,
   nothing_to_boost: 'Bu maçın XP\'si zaten ikiye katlandı.',
-  ads_removed: 'Destekçi Paketi: ödülleriniz otomatik verilir.',
+  ads_removed: 'Destekçi Paketi: ödüller otomatik verilir.',
   skipped: 'Reklam tamamlanmadı; ödül verilmedi.',
   busy: 'Bir reklam zaten oynatılıyor.',
-  offline: 'Sunucuya bağlı değilsiniz.',
-  timeout: 'Sunucu yanıt vermedi. Tekrar deneyin.',
-  too_fast: 'Çok hızlı! Biraz bekleyip tekrar deneyin.',
+  offline: COMMON.offline,
+  timeout: COMMON.timeout,
+  too_fast: COMMON.rate_limited,
   not_configured: 'Reklamlar bu sürümde etkin değil.',
-  error: 'Reklam yüklenemedi. Daha sonra tekrar deneyin.',
+  ad_timeout: 'Reklam başlatılamadı. Daha sonra tekrar denenebilir.',
+  error: 'Reklam yüklenemedi. Daha sonra tekrar denenebilir.',
 });

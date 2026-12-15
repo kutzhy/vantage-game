@@ -133,7 +133,7 @@ Sunucu artık `npm run build` ile üretilen `dist` klasörünü de yayınlar (`s
 ## 4. Son kontroller
 - [ ] Gerçek cihazda yatay kilit, çentik/kenar boşlukları, dokunmatik kaydırma/pinch test edildi
 - [ ] Sunucu kopması / yeniden bağlanma test edildi
-- [ ] Banner reklam yalnızca ana menüde
+- [ ] Banner reklam YOK (R58: ana menüde de kaldırıldı; reklam geliri yalnızca ödüllü reklamlardan)
 - [ ] Sürüm numaraları (versionCode / CFBundleVersion) artırıldı
 
 ## Sunucu hesabı / cüzdan (Parça 3)
@@ -191,7 +191,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 - **Jeton güvenliği (yayın öncesi zorunlu):**
   - [x] (Revizyon 40) Kapı artık fail-closed: Render'da `NODE_ENV=production` unutulsa bile (`RENDER` değişkeni algılanır) ve `ALLOW_*` bayrakları açık kalsa bile test satın alma / doğrulanmamış bağlama KAPALIDIR. Yine de `NODE_ENV=production` ayarlayın, `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` değişkenlerini SİLİN ve açılışta Logs'ta `[ortam] ÜRETİM` satırını görün.
   - [ ] Gerçek IAP için sunucu tarafı makbuz doğrulaması (Google Play Developer API / App Store Server API) yazılmadan satın alma açma; `server/database.js` -> `claim` -> `iap` dalındaki TODO.
-  - [ ] Ödüllü reklam için AdMob SSV (sunucu tarafı doğrulama) bağlanana kadar ödül küçük ve sınırlıdır (günlük sınır + 30 sn aralık).
+  - [ ] Ödüllü reklam için AdMob SSV (sunucu tarafı doğrulama) bağlanana kadar ödül küçük ve sınırlıdır (günlük sınır + 5 sn aralık).
   - Eğitim hiçbir ödül vermez (Jeton yok), bu yüzden yeni hesap açarak Jeton kasma yolu yoktur. IP başına yeni hesap sınırı (`VANTAGE_ACCOUNTS_PER_IP`) yine de açık kalsın.
 - İstemci `account:hello` yenilemesi 8 sn'de bir ile sınırlıdır (sunucu sınırı soket başına 10/dk); sunucu sınırını düşürürsen `REFRESH_MIN_MS` (`js/systems/Network.js`) değerini de büyüt.
 - Bina fiyat merdiveni `js/config.js` -> `BUILDING_PRICE_STEP` + `PRICE_EXP_COUNT`; sunucu ve istemci aynı dosyayı kullanır, ayrı güncelleme gerekmez. Sürmekte olan maçta fiyat, yeni sunucu başlayınca anında yeni eğriye göre hesaplanır.
@@ -207,7 +207,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 
 ## Mağaza ürünleri (Google Play Console / App Store Connect)
 Tüketilebilir (Jeton): `tokens_120` $0.99 · `tokens_380` $2.99 · `tokens_700` $4.99 · `tokens_1500` $9.99 · `tokens_3300` $19.99 · `tokens_9000` $49.99 · `tokens_20000` $99.99
-Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük reklamsız ödül + Destekçi kozmetikleri)
+Tüketilemez: `remove_ads` $2.99 ("Destekçi Paketi": günlük otomatik +5 Jeton + ilk 3 maçta XP x2 + Destekçi kozmetikleri)
 - ID'ler `js/config.js -> IAP.packages` ve `STORE_CONFIG.removeAds.id` ile birebir aynı olmalı.
 - Fiyatları ABD doları şablonuyla girin; diğer ülkeler için mağazanın otomatik bölgesel fiyatını kullanın.
 - Sunucu makbuz doğrulaması bağlanana kadar `NODE_ENV=production` iken satın alma kapalıdır (güvenlik).
@@ -314,7 +314,7 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - **Ağ / yedek uyumluluğu:** harita boyutu değişti: **eski `rooms.json` yedekleri (240x95) yeni sürümle UYUMSUZDUR**, eski maçlar geri yüklenmez (sunucu logda `[yedek] oda geri yüklenemedi: harita boyutu uyumsuz` yazıp o odayı atlar, zararsızdır; yedekler zaten en çok 10 dk geçerlidir). Dağıtımdan önce sunucu ve istemci AYNI sürümde olmalı (eski istemci 240x95 varsayar ve yeni sunucuyla yanlış çizer): Render'da istemci sunucudan yayınlandığı için tek dağıtım yeterli; Capacitor / APK sürümünü de yenile.
 - **Yeni olaylar:** `building:captured`, `warship:captured` (olay süzgecinde ilgili taraflara gider; eski istemci yok sayar).
 - **Denge sabitleri:** `TRADE_CONFIG.warship.goldCost` (60000), `.tollRate` (0,5); `GAME_RULES.winConquestPercent` (60); `GAME.humanSpawnDistance` (18); `AI_BEHAVIOR.tribeSpawnMinDistance` (9) / `commanderSpawnMinDistance` (12); harita boyutu `MAP_WIDTH` / `MAP_HEIGHT`.
-- **Performans (sentetik, 60 insan + 40 kabile):** tick ort. ~1,7 ms (p99 ~8 ms), `rooms.json` ~108 KB, `world:snapshot` sahip dizisi 57 KB (eskiden 23 KB). İstemci harita dokuları 4 katman x 2280x900 px.
+- **Performans (sentetik, 60 oyuncu slotu (boşlar AI Komutan) + 40 pasif kabile):** tick ort. ~1,7 ms (p99 ~8 ms), `rooms.json` ~108 KB, `world:snapshot` sahip dizisi 57 KB (eskiden 23 KB). İstemci harita dokuları 4 katman x 2280x900 px.
 
 ## Revizyon 45 (gemi müdahalesi, ekonomi / bomba dengesi, filo kozmetikleri)
 
@@ -372,3 +372,27 @@ Tüketilemez: `remove_ads` $5.99 ("Destekçi Paketi": banner yok + günlük rekl
 - YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60. Cihaz ısınırsa ısı koruması yine kademe düşürebilir.
 - Telefonda kontrol: pil tasarrufunda müzik kapanıyor mu, bina dumanı duruyor mu, mod geçişinde ses seviyesi çubukları aynı mı.
 
+
+## Revizyon 53 (kalıcı veri uyarısı)
+Eğitimin "tekrar açılması" şikâyetinin olası kök nedeni: Render ücretsiz katmanında disk geçicidir, yeniden başlatmada `accounts.json` silinir ve eğitim bayrağı kaybolur. Çözüm: kalıcı disk bağlayıp `VANTAGE_DATA_DIR` ile o yola işaret etmek. İstemci artık eğitimi bitirdiğini cihazda tutar ve sunucuya bildirir (aynı cihazda telafi eder), ancak hesapların kalıcılığı yine sunucu diskine bağlıdır.
+
+## Revizyon 57 (eğitim sistemi)
+- **Sunucu ve istemci birlikte dağıtılmalı.** Yeni: `tutorial:complete` yükünde `reward { tokens, xp }`; `tutorial:skip` artık kabul edilir (bayrak kapanır, ödül yok); `lobby:join` yükünde isteğe bağlı `tutorialReplay` ("Eğitimi Tekrarla", ödülsüz). Eski istemci Atla'ya basamaz, ödülü yine görür.
+- **Ödül kasma:** eğitimi bitirene tek seferlik +10 Jeton, +50 XP verilir (R28-R48'deki "eğitim ödül vermez" notu geçersiz). Yeni hesap açarak kasma yolu artık küçük de olsa vardır; IP başına yeni hesap sınırını (`VANTAGE_ACCOUNTS_PER_IP`) açık tutun. Miktarlar `js/config.js` içinde `TUTORIAL.rewardTokens` / `rewardXp`.
+- Eğitim maçı tavanı 8 dk; botlar tamamen pasif ve zayıf. Veri biçimi aynı, eski kayıtlar bozulmaz.
+
+## Revizyon 58 (ana menü)
+- Sunucu / IAP ürünleri DEĞİŞMEDİ. Banner kaldırıldı: AdMob banner birimi artık gerekmiyor (ödüllü reklam birimi yeter).
+- Mağaza metinlerinden "banner yok" ifadesi çıkarıldı; Destekçi Paketi'nin fiyatı / içeriği aynı kaldı.
+- Android geri tuşu: ana menüde ilk basış uyarı, ikinci basış (2 sn içinde) çıkış. Gerçek cihazda denenmedi.
+
+## Revizyon 86 (Canlı Operasyonlar: kill switch, bakım, en düşük sürüm)
+Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "deploy'dan hızlı ve kodsuz"dur. Render'da ortam değişkeni değiştirmek servisi YENİDEN BAŞLATIR; kalıcı disk yoksa odalar ve hesaplar silinir (Bölüm 15 bilinen riski). Bu yüzden önce kalıcı disk, sonra bu anahtarlar.
+| Değişken | Etki |
+|---|---|
+| `VANTAGE_FLAGS_OFF=ads,offers` | Virgülle kapatılacak özellikler: `offers` (gelir ürünleri + Arşiv), `ads` (ödüllü reklam), `ranked` (YENİ dereceli lobi), `shop` (Jeton mağazası + paket satın alma), `bombs` (YENİ bomba), `link` (hesap bağlama). Varsayılan: hepsi açık. Bilinmeyen ad yok sayılır ve açılışta uyarı yazılır. Kapalı özellik `feature_disabled` döner; devam eden maç ve havadaki bomba KESİLMEZ. |
+| `VANTAGE_MAINTENANCE=1` | Yeni lobi, satın alma ve ödüllü reklam reddedilir. Giriş, hesap görüntüleme, hak edilmiş ödül toplama ve devam eden maçlar serbest. |
+| `VANTAGE_MAINTENANCE_MSG` | Oyuncuya gösterilen düz metin (en çok 120 karakter; `<` `>` ve satır sonları atılır). Boşsa varsayılan metin. |
+| `VANTAGE_MIN_CLIENT_VERSION=1.0.1` | Bundan eski (ya da sürüm göndermeyen) istemci "GÜNCELLEME GEREKLİ" kartı alır, hesap açılmaz. **Varsayılan BOŞ: kimse engellenmez.** Geçersiz değer yok sayılır (yanlış yazım kimseyi kilitlemez). |
+- **Sezon 1 başlangıcı yayın tarihine hizalandı mı?** Yayın tarihi netleşince `VANTAGE_SEASON_EPOCH_YEAR/QUARTER` ayarlanacak.
+- Kart metninde mağaza bağlantısı YOKTUR; oyuncu mağazadan elle günceller.

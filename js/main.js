@@ -5,6 +5,7 @@
 // oyun kayıt defterine (registry) konması.
 // =====================================================================
 import Phaser from 'phaser';
+import { installCrashGuard } from './utils/CrashGuard.js';
 import { Network } from './systems/Network.js';
 import { ClientWorld } from './systems/ClientWorld.js';
 import { GameScene } from './scenes/GameScene.js';
@@ -18,7 +19,10 @@ import { InventoryScene } from './scenes/InventoryScene.js';
 import { SeasonScene } from './scenes/SeasonScene.js';
 import { ProfileScene } from './scenes/ProfileScene.js';
 import { LeaderboardScene } from './scenes/LeaderboardScene.js';
+import { SocialScene } from './scenes/SocialScene.js';
+import { ChatScene } from './scenes/ChatScene.js';
 import { RankedScene } from './scenes/RankedScene.js';
+import { LoadingScene } from './scenes/LoadingScene.js';
 import { AudioManager } from './utils/AudioManager.js';
 import { AdsService } from './utils/Ads.js';
 import { IAPService } from './systems/IAP.js';
@@ -38,6 +42,8 @@ const audio = new AudioManager();
 audio.attachToWorld(world);
 Haptics.attachToWorld(world);
 const ads = new AdsService(world);
+ads.on('adStart', () => audio.setAdSilence(true)); // Revizyon 82: reklam ekrandayken oyun sesi kesilir
+ads.on('adEnd', () => audio.setAdSilence(false));
 const iap = new IAPService(world);
 const auth = new AuthService(world);
 // Cihaz ayarları (kalite, FPS, pil / ısı, erişilebilirlik); başka servislerden ÖNCE kurulur ki ilk çizimler doğru kaliteyle yapılsın
@@ -46,6 +52,11 @@ const settings = new GameSettings({ haptics: Haptics, audio }); // audio: güç 
 // ---------------------------------------------------------------------
 // Phaser yapılandırması
 // ---------------------------------------------------------------------
+// Revizyon 84 (9-B): global hata yakalama - en erken kurulur, hata yalnız cihazda saklanır (ağa gitmez)
+const crashGuard = installCrashGuard({
+  win: window, doc: document, storage: (() => { try { return window.localStorage; } catch (_) { return null; } })(),
+});
+
 const config = {
   type: Phaser.AUTO,
   parent: 'game',
@@ -79,7 +90,7 @@ const config = {
   fps: { target: 60 },
 
   // Scene Manager: Kutzhy Games açılışı (Revizyon 49; ilk sahne) -> Giriş (bağlı hesap varsa doğrudan Menü'ye geçer), Menü, Ayarlar, Oyun, Mağaza, Envanter, Görevler, Sezon, Profil, Liderlik, Ranked.
-  scene: [SplashScene, AuthScene, MenuScene, SettingsScene, GameScene, StoreScene, InventoryScene, QuestScene, SeasonScene, ProfileScene, LeaderboardScene, RankedScene],
+  scene: [SplashScene, AuthScene, MenuScene, SettingsScene, GameScene, StoreScene, InventoryScene, QuestScene, SeasonScene, ProfileScene, LeaderboardScene, SocialScene, ChatScene, RankedScene, LoadingScene],
 
   callbacks: {
     // Sahneler oluşturulmadan ÖNCE servisleri kaydet
@@ -94,6 +105,7 @@ const config = {
     },
     // Phaser ayağa kalkınca: FPS sınırı döngüye takılır, logolu yükleme ekranı (index.html #boot) kapanır
     postBoot: (game) => {
+      crashGuard.markReady(); // açılış bitti: bundan sonra tek tük hata yalnız kaydedilir (Revizyon 84)
       settings.attachGame(game);
       hideBootScreen();
     },

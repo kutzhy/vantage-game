@@ -226,7 +226,7 @@ export function calcIapTokens(pkg, isFirstPurchase) {
 //   İki ödüllü reklam türü (ikisi de gönüllü; reklam hiçbir zaman zorla gösterilmez):
 //     Jeton reklamı : günde 5, her biri +5 Jeton (maxPerDay / shopExitReward) (Revizyon 33: 3 -> 1; Revizyon 35: 1 -> 5, oyuncu isteği)
 //     XP x2 reklamı : günde 3, maç sonunda o maçın XP'sini ikiye katlar
-//   "Destekçi Paketi" sahibi bu ödülleri reklamsız, otomatik alır (günlük ödülle birlikte).
+//   "Destekçi Paketi" sahibi bu ödülleri reklam izlemeden, otomatik alır (günlük ödülle birlikte).
 //   Revizyon 35: reklam başına +5 Jeton => günde en çok 25 Jeton. Sadece reklamla Sezon Elit Bileti (1.200 Jeton)
 //   240 reklam / 48 gün sürer (Revizyon 33'te 240 gün idi): bilet satışını yavaşlatan bilinen bir ödünleşimdir
 //   (bkz. REVIZE_NOTLARI Revizyon 35). Destekçi günlük ödülü reklam ödülüne BAĞLI DEĞİLDİR (STORE_CONFIG.supporterDailyTokens = 5).
@@ -236,8 +236,6 @@ export const ADS = Object.freeze({
   xpBoostPerDay: 3,       // Günlük XP x2 reklamı sınırı
   xpBoostMultiplier: 2,   // Maç XP'si çarpanı
 });
-/** Ana menü banner reklamının yüksekliği (px); yerleşim bu kadar yer ayırır. Test banner'ı da gerçek ağ da aynı ölçüyü kullanır. */
-export const BANNER_HEIGHT = 50;
 
 // ---------------------------------------------------------------------
 // 5-b0) GÜN SINIRI: günlük giriş ödülü, reklam / XP x2 hakları, maç Jetonu ve Günün Teklifi
@@ -290,9 +288,9 @@ export const STORE_CONFIG = Object.freeze({
   // Destansı (450, Revizyon 33: 900 -> 450) + Efsanevi (1800) = prestij. Sezon Bileti 1.200: hiçbir Destansı
   // ürün bilete yaklaşmaz, tek bir Efsanevi ürün biletten pahalıdır (bilet = 60 kademelik paket).
   cosmeticPrices: Object.freeze({ micro: 25, basic: 25, common: 60, rare: 120, epic: 450, legendary: 1800, mythic: 3000 }),
-  // "Destekçi Paketi": banner reklamı kaldırır + günlük ödülle birlikte reklamsız otomatik ödül
-  // (5 x 1 = 5 Jeton/gün + ilk 3 maçta XP x2) + Destekçi amblem/çerçeve/unvan. Tek seferlik.
-  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 5.99 }),
+  // "Destekçi Paketi" (R58: $2.99, "reklamsız" vaadi kalktı): günlük +5 Jeton otomatik + ilk 3 maçta XP x2
+  // + Destekçi amblem/çerçeve/unvan/kozmetikleri. Tek seferlik.
+  removeAds: Object.freeze({ id: 'remove_ads', priceUSD: 2.99 }),
   supporterDailyTokens: 5,              // Destekçi günlük otomatik ödülü: SABİT 5 (reklam ödülünden bağımsız, Revizyon 35)
   authBonusTokens: 10,                  // Google/Apple ile ilk girişte +10 Jeton (kimlik sunucuda doğrulanana kadar üretimde KAPALI)
   adRewardTokens: ADS.shopExitReward,   // Mağazada "Reklam İzle" = +5 Jeton
@@ -408,15 +406,22 @@ export const LOBBY = Object.freeze({
 // İLK MAÇ EĞİTİMİ (Revizyon 28)
 //   Hesabın hasCompletedTutorial bayrağı false ise ilk normal maç, YALNIZCA botlara karşı, özel ve güvenli bir odada oynanır:
 //   AI Komutanlar saldırmaz (yalnızca boş araziye yavaş genişler), oda tek insanlıdır, başlangıç altını artırılır.
-//   4 adım sunucuda doğrulanır; hepsi bitince yalnızca bayrak true olur. Eğitim HİÇBİR ödül (Jeton vb.) vermez.
+//   4 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57).
+//   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER. Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
 // ---------------------------------------------------------------------
 export const TUTORIAL = Object.freeze({
   steps: Object.freeze(['expand', 'factory', 'city', 'attack']), // Genişle, Fabrika kur, Şehir kur, Saldır
-  bonusGold: 70000,          // başlangıç altınına eklenir (60K + 70K = Fabrika 55K + Şehir 65K)
+  bonusGold: 560000,         // başlangıç altınına eklenir (Revizyon 53: 60K + 560K = 620K; 8 görevli tam eğitimin binaları + bomba ~510K: Fabrika 55 + Şehir 65 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45)
+  buildScale: 0.25,          // Revizyon 53: SADECE eğitimde bina inşa süresi x0,25 (örn. 20 sn -> 5 sn); normal / dereceli maçta 1
+  speedScale: 2.5,           // Revizyon 53: SADECE eğitimde saldırı / fetih / genişleme / çıkarma / bomba hızı x2,5 (bomba bekleme süresi de bölünür)
+  goldFloor: 150000,         // Revizyon 53: eğitim odasında insanın altını bunun altına düşmez (serbest inşa edilse bile görevler tıkanmaz)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
-  matchMaxMinutes: 5,        // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 47: 8 -> 5 (bitiş kartı zaten 60 sn sonra kapatır)
-  endCardSeconds: 60,        // Revizyon 47: eğitim bitiş kartı (GERÇEK MAÇA GİR / ANA MENÜ); seçim yapılmazsa ANA MENÜ
+  matchMaxMinutes: 8,        // eğitim maçı süre sınırı (Ani Ölüm yok); Revizyon 57: eğitim 2-3 dk sürer, 8 dk güvenli tavan
+  nudgeSeconds: 60,          // Revizyon 57: bitiş kartında bu kadar sn sonra GERÇEK MAÇA GİR düğmesi hafifçe nabız atar (otomatik geçiş YOK)
+  rewardTokens: 10,          // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (Jeton)
+  rewardXp: 50,              // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (XP)
+  botTroopCap: 1200,         // Revizyon 57: eğitim botlarının askeri bu sayıyı geçmez (zayıf hedef: ilk zafer kolay)
   maxAttempts: 5,            // Revizyon 48: eğitim ZORUNLU (atlama yok); yalnızca takılıp kalan oyuncu sonsuza dek hapsolmasın diye 5 başlatılmış denemeden sonra serbest
 });
 
@@ -450,7 +455,7 @@ export const OWN_TERRITORY = Object.freeze({ hex: 0x4f6228, css: '#4f6228', rgb:
 // Pembe, mor, camgöbeği ve parlak mavi bilerek yoktur. Hepsi HSL doygunluğu <= %45, açıklığı %17-66 aralığındadır.
 // Dizilim "en uzak nokta" sırasıdır: ilk 12 renk birbirinden en ayrışanlardır (insanlar düşük slotlara yerleşir),
 // sonrakiler boşlukları doldurur. Kendi toprağın (OWN_TERRITORY kamuflaj yeşili), kabile grisi, deniz ve ova zemininden
-// de ayrışırlar (bkz. test t59). 60 mat rengin hepsinin birbirinden çok uzak olması fiziksel olarak mümkün değildir;
+// de ayrışırlar (bkz. test t59). Revizyon 75: ormandaki (BIOME_TINT.forest) bölge ile sahipsiz orman arasındaki fark >= 8 olsun diye üç koyu yeşilimsi renk (slot 27, 39, 48) sıcak tonlarla değiştirildi. 60 mat rengin hepsinin birbirinden çok uzak olması fiziksel olarak mümkün değildir;
 // bu yüzden sunucu, başlangıç noktalarına bakıp YAKIN oyunculara birbirinden uzak renkler verir (server/colors.js).
 export const PLAYER_COLORS = Object.freeze([
   '#b97355', '#cbc780', '#7f3443', '#94a89d',
@@ -459,13 +464,13 @@ export const PLAYER_COLORS = Object.freeze([
   '#764c50', '#363130', '#697296', '#8a5d38',
   '#5a573a', '#73888c', '#a49898', '#66312e',
   '#aa7846', '#8d6253', '#462b20', '#6d5546',
-  '#69562b', '#443c22', '#cbb580', '#435145',
+  '#69562b', '#443c22', '#cbb580', '#8a7938',
   '#94a1a8', '#4e4136', '#b57c69', '#5a3a3a',
   '#824040', '#784a3b', '#a1634f', '#5974a6',
-  '#be8560', '#5e2632', '#78563b', '#46573d',
+  '#be8560', '#5e2632', '#78563b', '#a4924c',
   '#7b938a', '#2e382f', '#b9a864', '#534722',
   '#7e444f', '#453034', '#5e3426', '#b98c55',
-  '#596250', '#a56f4a', '#888d96', '#414332',
+  '#8a3838', '#a56f4a', '#888d96', '#414332',
   '#512724', '#444a2b', '#604e34', '#60343d',
   '#5d5746', '#604134', '#657b77', '#7f4e34',
 ]);
@@ -485,7 +490,17 @@ export const ECONOMY = Object.freeze({
   // (lider altın bolluğuna boğulmasın; medyan oyuncuya dokunmaz). Revizyon 29: 400 -> 350 karo, sonrası yarı oran.
   incomeTileSoftCap: 350,
   incomeTileSoftCapRate: 0.5,
-  conquestGoldNeutral: 25,          // sahipsiz karo fethi (20 -> 25)
+  conquestGoldNeutral: 25,          // sahipsiz karo fethi TABANI (20 -> 25); Revizyon 53: kademeli ödül altında (neutralGoldTiers)
+  // Revizyon 53: ERKEN GENİŞLEME ÖDÜLÜ. Sahipsiz karo fethinin altını oyuncunun O ANKİ karo sayısına göre kademelidir:
+  // erken genişlemek ekonomiyi hızla kurar, büyüdükçe ödül tabana iner. Asker bedeli (neutralCostTiers) ise büyüdükçe ARTAR; çok
+  // genişleyen oyuncunun asker/karo yoğunluğu düşer ve saldırıya açık kalır (savunma yoğunluğa bağlı). Altın / asker oranı:
+  // 150/8 = 19, 90/12 = 7,5, 50/20 = 2,5, 25/32 = 0,8, ... (hızla azalır).
+  neutralGoldTiers: Object.freeze([
+    Object.freeze({ upTo: 100, gold: 150 }),
+    Object.freeze({ upTo: 250, gold: 90 }),
+    Object.freeze({ upTo: 500, gold: 50 }),
+    Object.freeze({ upTo: Infinity, gold: 25 }),
+  ]),
   conquestGoldEnemy: 250,           // düşman karosu fethi (150 -> 250)
   // Güçlü hedefe saldırı ödüllenir, zayıfı ezmek kısılır: hedefin karosu saldıranınkinin >= 2 katıysa x1,5; yarısından azsa x0,5
   conquestBigTargetRatio: 2,
@@ -601,6 +616,18 @@ export function stackBadgeText(buildingId, count) {
   const def = BUILDINGS[buildingId];
   if (!def || !(count > 1)) return '';
   return `${def.name.toLocaleUpperCase('tr-TR')} x${count}`;
+}
+
+/** Revizyon 53: `tiles` karosu olan oyuncunun bir SAHİPSİZ karo fethinden alacağı altın (kademeli erken genişleme ödülü). */
+export function neutralConquestGold(tiles) {
+  const t = Math.max(0, tiles || 0);
+  for (const tier of ECONOMY.neutralGoldTiers) if (t < tier.upTo) return tier.gold;
+  return ECONOMY.conquestGoldNeutral;
+}
+
+/** Sahipsiz fetih altınının taban orana (25) göre çarpanı: sunucu ekonomisi `conquestGoldNeutral x çarpan` hesaplar. */
+export function neutralGoldMultiplier(tiles) {
+  return neutralConquestGold(tiles) / ECONOMY.conquestGoldNeutral;
 }
 
 /** Sahip olunan karo sayısından dakikalık pasif gelir (yönetim maliyeti tavanı dahil). */
@@ -813,6 +840,21 @@ export const NET_EVENTS = Object.freeze({
   ACCOUNT_LOGOUT: 'account:logout',      // {} (ack)  soketin hesap bağını çözer; hesap SİLİNMEZ
   ACCOUNT_DELETE: 'account:delete',      // { accountId?, secret } (ack)  hesabı KALICI siler (accounts.json + .bak)
   ACCOUNT_STATE: 'account:state',        // { ok, accountId?, secret?, wallet }
+  SOCIAL_FRIENDS: 'social:friends',        // () -> { ok, friends, incoming, outgoing, max }
+  SOCIAL_FRIEND_ACT: 'social:friend_act',  // { action:'request'|'accept'|'decline'|'cancel'|'remove', key:pid|ad }
+  SOCIAL_CLAN_MINE: 'social:clan_mine',    // () -> { ok, clan|null, role, members, requests }
+  SOCIAL_CLAN_SEARCH: 'social:clan_search',// { q, minMembers, country } -> { ok, clans }
+  SOCIAL_CLAN_CREATE: 'social:clan_create',// { name, tag, emblem, desc, type } -> { ok, clan } (100 Jeton)
+  SOCIAL_CLAN_JOIN: 'social:clan_join',    // { id }
+  SOCIAL_CLAN_ACT: 'social:clan_act',      // { action:'leave'|'accept'|'decline'|'promote'|'demote'|'kick', key }
+  SOCIAL_CHAT_LIST: 'social:chat_list',    // { since } -> { ok, messages:[{id,t,pid,name,text,quick?}], role }
+  SOCIAL_CHAT_SEND: 'social:chat_send',    // { text } | { quick:id } -> { ok, message }
+  SOCIAL_BLOCK: 'social:block',            // { action:'block'|'unblock'|'mute'|'unmute', key:pid }
+  SOCIAL_BLOCKED: 'social:blocked',        // () -> { ok, blocked:[{pid,name,rankIndex}] }
+  SOCIAL_REPORT: 'social:report',          // { key:pid, reason:'cheat'|'abuse'|'name'|'other', note, block? } -> { ok }
+  SOCIAL_INVITE: 'social:invite',          // () -> { ok, code, ... }
+  SOCIAL_INVITE_REDEEM: 'social:invite_redeem', // { code }
+  PLAYER_VIEW: 'player:view',            // { pid } (ack) -> { ok, card } (başka oyuncunun herkese açık profili)
   LEADERBOARD_GET: 'leaderboard:get',    // { category:'lp'|'xp' } (ack) -> { ok, entries, me, total, builtAt }
 
   // --- Faz 3: Sunucu -> İstemci dünya senkronu ---

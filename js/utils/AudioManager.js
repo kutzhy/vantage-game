@@ -19,7 +19,7 @@
 //   - attachToWorld(world): oyun olaylarına ses + müzik yoğunluğu bağlar.
 // =====================================================================
 import { Emitter } from '../systems/Emitter.js';
-import { BUILDING_IDS } from '../systems/Map.js';
+import { BUILDING_IDS, MAP_WIDTH } from '../systems/Map.js';
 
 const STORAGE_KEY = 'vantage_audio_v1';
 
@@ -28,7 +28,13 @@ const MIN_INTERVAL = Object.freeze({
   click: 30,
   studio: 3000,
   attack: 150,
-  conquer: 140,
+  conquer: 400, // Revizyon 78: 140 -> 400 ms (alçak kuru tok; 'stamp' 150 ms içinde çaldıysa atlanır)
+  stamp: 250, // en fazla 4 damga / sn
+  ready: 250, // Revizyon 64: inşa tamam "tık"
+  seal: 500,  // Revizyon 64: IAP mührü
+  spend: 120, // Revizyon 64: harcama tıkı
+  deny: 350,  // Revizyon 64: yetersiz kaynak
+  sink: 400,
   build: 120,
   bomb: 250,
   bomb_big: 400,
@@ -36,13 +42,48 @@ const MIN_INTERVAL = Object.freeze({
   intercept: 250,
   incoming: 1200,
   coin: 80,
-  purchase: 500,
   error: 200,
   alert: 1500,
   ship: 400,
-  win: 1000,
   lose: 1000,
+  // Revizyon 77 (10A): bomba varyantları ve yeni sesler
+  bomb_napalm: 250,
+  bomb_chemical: 250,
+  bomb_nuclear: 400,
+  bomb_hydrogen: 400,
+  bomb_orbital: 400,
+  collapse: 250, // Revizyon 78: bina çöküşü
+  lost: 400,   // bina kaybı
+  betray: 600, // ihanet
+  pact: 500,   // ittifak mührü
 });
+
+/** Bomba türü -> ses adı (5 ayrı sentez; bilinmeyen tür eski 'bomb' sesine düşer). */
+export function bombSoundFor(bomb) {
+  switch (bomb) {
+    case 'NAPALM': return 'bomb_napalm';
+    case 'CHEMICAL': return 'bomb_chemical';
+    case 'NUCLEAR': return 'bomb_nuclear';
+    case 'HYDROGEN': return 'bomb_hydrogen';
+    case 'ORBITAL': return 'bomb_orbital';
+    default: return 'bomb';
+  }
+}
+
+/** Büyük (müziği uzun kısan) bomba sesleri. */
+const BIG_BOMBS = Object.freeze(['bomb_big', 'bomb_nuclear', 'bomb_hydrogen', 'bomb_orbital']);
+
+/**
+ * Mesafe karışımı (saf). dist: patlamanın kamera merkezine uzaklığı (karo); near: görüş alanının yarı köşegeni (karo).
+ * Görüş içi (k <= 1) tam ses. Dışarıda ses azalır (en az 0,18) ve alçak geçiren filtre sesi boğar (4 kHz -> en az 500 Hz).
+ */
+export function distanceMix(dist, near) {
+  if (!(near > 0) || !(dist > near)) return { gain: 1, lp: 0 };
+  const k = dist / near;
+  const gain = Math.max(0.18, 1 - 0.55 * (k - 1));
+  const lp = Math.max(500, 4000 * Math.pow(0.5, (k - 1) * 1.5));
+  return { gain, lp };
+}
 
 /**
  * Revizyon 52: PİL TASARRUFU sesi. Güç modu "pil tasarrufu" iken müzik KAPALIDIR (zamanlayıcı da çalışmaz) ve yalnızca bu HAYATİ sesler
@@ -61,6 +102,11 @@ const BASE_BPM = 98;
 const BPM_BOOST = 30;      // savaş yoğunluğu 1'e çıkınca eklenen tempo
 const SUDDEN_BPM = 144;
 const DUCK_FACTOR = 0.35;
+const ALERT_DUCK_FACTOR = 0.5;   // Revizyon 78: uyarılar müziği daha hafif kısar (bomba 0,35)
+const ALERT_DUCK_MS = 1200;
+const CONQUER_STAMP_GAP_MS = 150; // 'stamp' bu kadar yakın çaldıysa 'conquer' atlanır (çifte vuruş olmasın)
+const COLLAPSE_MERGE_MS = 150;    // aynı patlamanın çöküşleri tek seste birleşir
+const CRITICAL_OVERFLOW = 2;      // T0 / T1 sesleri ses sınırını bu kadar aşabilir
 
 const BAR_ROOTS = Object.freeze([73.42, 58.27, 87.31, 65.41, 73.42, 58.27, 49.0, 55.0]);
 const BAR_THIRD = Object.freeze([1.1892, 1.2599, 1.2599, 1.2599, 1.1892, 1.2599, 1.1892, 1.2599]);
@@ -83,6 +129,24 @@ const LEAD = Object.freeze([
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+/**
+ * Öncelik katmanları (Revizyon 78). 0 = kritik uyarı / sonuç, 1 = bomba / yıkım, 2 = fetih ve oyun, 3 = arayüz.
+ * Ses sınırı dolunca T0 / T1 sesleri sınırı +2 aşabilir; T2 / T3 atılır. Bilinmeyen ses T2 sayılır.
+ */
+const SOUND_TIER = Object.freeze({
+  incoming: 0, alert: 0, intercept: 0, unprotect: 0, lose: 0, dull: 0, fanfare: 0,
+  bomb: 1, bomb_big: 1, bomb_napalm: 1, bomb_chemical: 1, bomb_nuclear: 1, bomb_hydrogen: 1, bomb_orbital: 1,
+  launch: 1, sink: 1, lost: 1, collapse: 1,
+  attack: 2, conquer: 2, stamp: 2, build: 2, ready: 2, ship: 2, betray: 2, pact: 2,
+  click: 3, coin: 3, spend: 3, deny: 3, seal: 3, error: 3, studio: 3,
+});
+export function soundTier(name) {
+  const t = SOUND_TIER[name];
+  return t === undefined ? 2 : t;
+}
+/** Sayılır ama ASLA atılmaz: mekanik düğme "klak"ı (5 düğüm, ~70 ms). */
+const VOICE_EXEMPT = Object.freeze(['click']);
+
 export class AudioManager extends Emitter {
   constructor() {
     super();
@@ -91,11 +155,16 @@ export class AudioManager extends Emitter {
     this.sfxBus = null;
     this.musicBus = null;
     this.muted = false;
+    this._adSilence = false;   // Revizyon 82: reklam ekrandayken oyun sesi tamamen kapalı (kullanıcı ayarı değişmez)
     this.volume = 0.8; // ana ses
     this.music = 0.55; // müzik barı
     this.sfx = 0.9; // efekt barı
     this._noiseBuffer = null;
     this._last = {};
+    this._dest = null;        // Revizyon 77: çalma başına geçici hedef (mesafe kısma); null = efekt barı
+    this._listener = null;    // () => { x, y, near } karo cinsinden kamera merkezi + yarı köşegen
+    this._recovering = false;
+    this._everRan = false;    // bağlam hiç 'running' oldu mu (bayat ses zamanlamasını önlemek için)
 
     // Müzik durumu
     this._wantMusic = true;
@@ -107,6 +176,12 @@ export class AudioManager extends Emitter {
     this._energy = 0; // 0..1 savaş yoğunluğu (zamanla sönümlenir)
     this._sudden = false;
     this._duckUntil = 0;
+    this._ducks = [];          // Revizyon 78: istek başına { until, k }; etkin katsayı = en küçük
+    this._voices = [];         // Revizyon 78: çalan sesler { end, tier }
+    this._voiceCap = 16;       // setVoiceCap ile kalite profilinden gelir
+    this._dropped = 0;
+    this._playEnd = 0;
+    this._collapse = null;
     this._lastTickMs = 0;
     this._layers = null;
     this._pad = null;
@@ -114,6 +189,7 @@ export class AudioManager extends Emitter {
     this._load();
     this._bindUnlock();
     this._bindVisibility();
+    this._bindApp();
   }
 
   // -------------------------------------------------------------------
@@ -169,9 +245,21 @@ export class AudioManager extends Emitter {
   getSfxVolume() { return this.sfx; }
   getVolume() { return this.volume; }
 
+  /** Tam ekran reklam sırasında oyun sesini keser / geri verir. Kullanıcının sessiz ve ses seviyesi ayarlarına DOKUNMAZ. */
+  setAdSilence(on) {
+    this._adSilence = !!on;
+    this._applyMaster();
+  }
+
+  isAdSilenced() { return this._adSilence; }
+
+  _applyMaster() {
+    if (this.master) this.master.gain.value = (this.muted || this._adSilence) ? 0 : this.volume;
+  }
+
   setMuted(muted) {
     this.muted = !!muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    this._applyMaster();
     this._save();
     this._emitChange();
   }
@@ -184,7 +272,7 @@ export class AudioManager extends Emitter {
 
   setVolume(v) {
     this.volume = clamp01(v);
-    if (this.master && !this.muted) this.master.gain.value = this.volume;
+    this._applyMaster();
     this._save();
     this._emitChange();
   }
@@ -219,12 +307,62 @@ export class AudioManager extends Emitter {
   _bindVisibility() {
     if (typeof document === 'undefined' || !document.addEventListener) return;
     document.addEventListener('visibilitychange', () => {
-      if (!this.ctx) return;
-      try {
-        if (document.hidden) this.ctx.suspend();
-        else this.ctx.resume();
-      } catch (_) { /* yoksay */ }
+      if (document.hidden) this._background();
+      else this._foreground();
     });
+  }
+
+  /** Revizyon 77: Capacitor uygulama durumu (iOS / Android arka plana alma). Eklenti yoksa sessizce atlanır. */
+  _bindApp() {
+    try {
+      const App = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (App && typeof App.addListener === 'function') {
+        App.addListener('appStateChange', (st) => { if (st && st.isActive) this._foreground(); else this._background(); });
+      }
+    } catch (_) { /* yoksay */ }
+  }
+
+  _background() {
+    if (!this.ctx) return;
+    try { this.ctx.suspend(); } catch (_) { /* yoksay */ }
+  }
+
+  _foreground() {
+    if (!this.ctx) return;
+    this._recover();
+  }
+
+  /**
+   * Revizyon 77: AudioContext 'running' değilse onarır. 'suspended' -> resume. iOS'ta telefon araması / kilit ekranı sonrası
+   * 'interrupted' (standart dışı) kalabilir: resume() tek başına yetmez; önce suspend(), kısa bekleme, sonra resume() (WebKit önerisi).
+   * Aynı anda tek onarım çalışır.
+   */
+  _recover() {
+    const c = this.ctx;
+    if (!c || c.state === 'closed') return false;
+    if (c.state === 'running') return true;
+    if (c.state === 'suspended') {
+      try { c.resume(); } catch (_) { /* yoksay */ }
+      return true;
+    }
+    if (this._recovering) return false;
+    this._recovering = true;
+    const done = () => { this._recovering = false; };
+    try {
+      Promise.resolve(c.suspend()).catch(() => {}).then(() => {
+        setTimeout(() => { try { c.resume(); } catch (_) { /* yoksay */ } done(); }, 200);
+      });
+    } catch (_) { done(); }
+    return true;
+  }
+
+  _onCtxState() {
+    const c = this.ctx;
+    if (!c) return;
+    if (c.state === 'running') {
+      this._everRan = true;
+      if (this._wantMusic && !this._timer) this._startScheduler();
+    }
   }
 
   /** Kullanıcı hareketi sonrası AudioContext'i aç / sürdür. */
@@ -234,10 +372,12 @@ export class AudioManager extends Emitter {
         const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
         if (!AC) return false;
         this.ctx = new AC();
+        try { this.ctx.onstatechange = () => this._onCtxState(); } catch (_) { /* yoksay */ }
         this._buildGraph();
         if (this._wantMusic) this._startScheduler();
       }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running') this._recover();
+      else this._everRan = true;
       return true;
     } catch (_) {
       return false;
@@ -247,7 +387,7 @@ export class AudioManager extends Emitter {
   _buildGraph() {
     const ctx = this.ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : this.volume;
+    this.master.gain.value = (this.muted || this._adSilence) ? 0 : this.volume;
     const comp = ctx.createDynamicsCompressor(); // üst üste binen seslerde patlamayı önler
     this.master.connect(comp);
     comp.connect(ctx.destination);
@@ -283,9 +423,10 @@ export class AudioManager extends Emitter {
     g.gain.linearRampToValueAtTime(gain, t0 + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
-    g.connect(dest || this.sfxBus);
+    g.connect(dest || this._dest || this.sfxBus);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
+    if (t0 + dur + 0.02 > this._playEnd) this._playEnd = t0 + dur + 0.02;
   }
 
   /** Filtrelenmiş gürültü patlaması. */
@@ -303,9 +444,10 @@ export class AudioManager extends Emitter {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(flt);
     flt.connect(g);
-    g.connect(dest || this.sfxBus);
+    g.connect(dest || this._dest || this.sfxBus);
     src.start(t0);
     src.stop(t0 + dur + 0.02);
+    if (t0 + dur + 0.02 > this._playEnd) this._playEnd = t0 + dur + 0.02;
   }
 
   // -------------------------------------------------------------------
@@ -337,8 +479,33 @@ export class AudioManager extends Emitter {
         this._tone({ type: 'sawtooth', f0: 220, f1: 330, t0: t + 0.05, dur: 0.18, gain: 0.12 });
         break;
 
-      case 'conquer': // karo fethi: kısa yükselen çıtırtı
-        this._tone({ type: 'triangle', f0: 330, f1: 520, t0: t, dur: 0.09, gain: 0.12 });
+      case 'conquer': // Revizyon 78: karo fethi: alçak kuru "tok" (düşen, hafif; yükselen tiz çıtırtı YOK). 'stamp' ağır, bu hafif yankı
+        this._tone({ type: 'triangle', f0: 180, f1: 120, t0: t, dur: 0.12, gain: 0.14, attack: 0.003 });
+        this._noise({ t0: t, dur: 0.03, gain: 0.04, filter: 'lowpass', f0: 600, q: 0.7 });
+        break;
+
+      case 'stamp': // Revizyon 62 FETİH DAMGASI: kısa (~100 ms), kuru, alçak "tok"
+        this._tone({ type: 'sine', f0: 150, f1: 62, t0: t, dur: 0.1, gain: 0.5, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.035, gain: 0.16, filter: 'lowpass', f0: 900, q: 0.7 });
+        break;
+
+      case 'ready': // Revizyon 64 İNŞA TAMAM: tek kuru "tık" (metal kilit oturması) + kısa alçak gövde
+        this._noise({ t0: t, dur: 0.03, gain: 0.22, filter: 'bandpass', f0: 2600, q: 3 });
+        this._tone({ type: 'sine', f0: 210, f1: 120, t0: t, dur: 0.09, gain: 0.4, attack: 0.002 });
+        break;
+
+      case 'seal': // Revizyon 64 IAP MÜHRÜ: alçak "thud" + kuru kaşe (parlak çınlama YOK), ~250 ms
+        this._tone({ type: 'sine', f0: 120, f1: 52, t0: t, dur: 0.22, gain: 0.55, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.05, gain: 0.2, filter: 'lowpass', f0: 800, q: 0.7 });
+        this._noise({ t0: t + 0.09, dur: 0.03, gain: 0.12, filter: 'bandpass', f0: 2200, q: 2 });
+        break;
+
+      case 'spend': // Revizyon 64 HARCAMA: tek kısa alçak tık
+        this._tone({ type: 'triangle', f0: 260, f1: 170, t0: t, dur: 0.07, gain: 0.16 });
+        break;
+
+      case 'deny': // Revizyon 64 YETERSİZ KAYNAK: tek kısa, alçak, kuru ret (uyarı sireni DEĞİL)
+        this._tone({ type: 'triangle', f0: 180, f1: 120, t0: t, dur: 0.12, gain: 0.2 });
         break;
 
       case 'build': // iki çekiç darbesi
@@ -368,8 +535,8 @@ export class AudioManager extends Emitter {
 
       case 'intercept': // SAM önlemesi: keskin "tık" + cam gibi kırılma
         this._tone({ type: 'square', f0: 900, f1: 180, t0: t, dur: 0.22, gain: 0.18 });
-        this._noise({ t0: t + 0.05, dur: 0.2, gain: 0.3, filter: 'highpass', f0: 2500, q: 0.6 });
-        this._tone({ type: 'sine', f0: 1760, f1: 2640, t0: t + 0.04, dur: 0.3, gain: 0.12 });
+        this._noise({ t0: t + 0.05, dur: 0.2, gain: 0.2, filter: 'highpass', f0: 1800, q: 0.6 }); // Revizyon 77: tiz kısım kısıldı
+        this._tone({ type: 'sine', f0: 1100, f1: 1500, t0: t + 0.04, dur: 0.25, gain: 0.05 });
         break;
 
       case 'incoming': // füze sana geliyor: çift alarm sinyali
@@ -378,25 +545,15 @@ export class AudioManager extends Emitter {
         }
         break;
 
-      case 'coin': // jeton / ödül
-        [988, 1319, 1760].forEach((f, i) => {
-          this._tone({ type: 'sine', f0: f, t0: t + i * 0.08, dur: 0.14, gain: 0.2 });
-        });
+      case 'unprotect': // Koruma Kalktı: tek kısa, kuru uyarı sesi
+        this._tone({ type: 'square', f0: 560, f1: 440, t0: t, dur: 0.16, gain: 0.14 });
         break;
 
-      case 'purchase': { // satın alma şöleni: parlak "çınlama" (zil armonikleri + yükselen arpej + parıltı)
-        [1047, 1319, 1568, 2093].forEach((f, i) => {
-          const t0 = t + i * 0.07;
-          this._tone({ type: 'sine', f0: f, t0, dur: 0.9, gain: 0.2, attack: 0.004 });
-          this._tone({ type: 'sine', f0: f * 2.76, t0, dur: 0.35, gain: 0.05, attack: 0.002 }); // zilin tizi
-        });
-        this._tone({ type: 'triangle', f0: 523, t0: t, dur: 0.7, gain: 0.14, attack: 0.01 });
-        [3136, 3729, 4186].forEach((f, i) => {
-          this._tone({ type: 'sine', f0: f, t0: t + 0.34 + i * 0.05, dur: 0.22, gain: 0.05, attack: 0.002 });
-        });
-        this._noise({ t0: t, dur: 0.12, gain: 0.05, filter: 'highpass', f0: 6000, q: 0.7 });
+      case 'coin': // Revizyon 77: MAT METAL "para tok": tek alçak-orta metalik tık (arpej / parlak çınlama YOK; 'purchase' kaldırıldı)
+        this._tone({ type: 'triangle', f0: 520, f1: 380, t0: t, dur: 0.07, gain: 0.16, attack: 0.002 });
+        this._tone({ type: 'sine', f0: 180, f1: 110, t0: t, dur: 0.07, gain: 0.18, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.02, gain: 0.05, filter: 'bandpass', f0: 2000, q: 1.2 });
         break;
-      }
 
       case 'error':
         this._tone({ type: 'sawtooth', f0: 150, f1: 120, t0: t, dur: 0.12, gain: 0.18 });
@@ -414,14 +571,87 @@ export class AudioManager extends Emitter {
         this._tone({ type: 'sawtooth', f0: 165, f1: 150, t0: t, dur: 0.5, gain: 0.12, attack: 0.04 });
         break;
 
-      case 'win': // zafer fanfarı (~2 sn)
-        [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => {
-          this._tone({ type: 'triangle', f0: f, t0: t + i * 0.12, dur: 0.26, gain: 0.25 });
+      case 'fanfare': // Revizyon 63 ZAFER BORAZANI: kısa askeri fanfar (~1,6 sn); Revizyon 77: zaferde TEK ses (yükselen arpejli 'win' kaldırıldı)
+        [[392, 0], [392, 0.2], [523, 0.4]].forEach(([f0, dt]) => {
+          this._tone({ type: 'sawtooth', f0, t0: t + dt, dur: 0.17, gain: 0.1, attack: 0.012 });
+          this._tone({ type: 'triangle', f0: f0 * 2, t0: t + dt, dur: 0.17, gain: 0.06, attack: 0.012 });
         });
-        [1047, 1319, 1568].forEach((f) => {
-          this._tone({ type: 'triangle', f0: f, t0: t + 0.9, dur: 1.1, gain: 0.16, attack: 0.02 });
+        [523, 659, 784].forEach((f0) => {
+          this._tone({ type: 'sawtooth', f0, t0: t + 0.62, dur: 0.95, gain: 0.08, attack: 0.03 });
         });
-        this._tone({ type: 'sine', f0: 261, t0: t + 0.9, dur: 1.1, gain: 0.25 });
+        this._tone({ type: 'triangle', f0: 262, t0: t + 0.62, dur: 0.95, gain: 0.14, attack: 0.03 });
+        break;
+
+      case 'dull': // Revizyon 63 YENİLGİ: alçak, boğuk ton (~1,3 sn); mevcut 'lose' sesinin YANINA eklenir
+        this._tone({ type: 'sine', f0: 98, f1: 64, t0: t, dur: 1.2, gain: 0.34, attack: 0.05 });
+        this._tone({ type: 'triangle', f0: 49, f1: 41, t0: t + 0.05, dur: 1.25, gain: 0.18, attack: 0.08 });
+        break;
+
+      // ---- Revizyon 77: 5 BOMBA VARYANTI (hepsi sentez, 0 bayt) ----
+      case 'bomb_napalm': // yanıcı: alçak vuruş + çıtırdayan kuyruk
+        this._tone({ type: 'sine', f0: 120, f1: 34, t0: t, dur: 0.9, gain: 0.85 });
+        this._noise({ t0: t, dur: 1.2, gain: 0.55, filter: 'lowpass', f0: 1800, f1: 90, q: 0.7 });
+        for (let i = 0; i < 6; i++) this._noise({ t0: t + 0.08 + i * 0.13, dur: 0.05, gain: 0.2, filter: 'bandpass', f0: 2600 - i * 220, q: 1.5 });
+        break;
+
+      case 'bomb_chemical': // kimyasal: yumuşak vuruş + uzun fısıltı
+        this._tone({ type: 'sine', f0: 90, f1: 44, t0: t, dur: 0.6, gain: 0.5 });
+        this._tone({ type: 'triangle', f0: 70, f1: 55, t0: t + 0.05, dur: 1.2, gain: 0.14, attack: 0.1 });
+        this._noise({ t0: t + 0.04, dur: 1.6, gain: 0.32, filter: 'bandpass', f0: 3000, f1: 900, q: 0.9 });
+        break;
+
+      case 'bomb_nuclear': // nükleer: derin sub + uzun gürleme
+        this._tone({ type: 'sine', f0: 70, f1: 14, t0: t, dur: 2.8, gain: 1.0 });
+        this._noise({ t0: t, dur: 3.0, gain: 0.85, filter: 'lowpass', f0: 1500, f1: 40, q: 0.7 });
+        this._noise({ t0: t + 0.02, dur: 0.3, gain: 0.5, filter: 'highpass', f0: 1200, q: 0.5 });
+        this._tone({ type: 'sawtooth', f0: 50, f1: 25, t0: t + 0.1, dur: 1.5, gain: 0.22 });
+        break;
+
+      case 'bomb_hydrogen': // hidrojen: iki aşamalı (ilk darbe, kısa boşluk, daha derin ikinci darbe)
+        this._tone({ type: 'sine', f0: 130, f1: 30, t0: t, dur: 0.5, gain: 0.7 });
+        this._noise({ t0: t, dur: 0.5, gain: 0.55, filter: 'lowpass', f0: 2000, f1: 120, q: 0.7 });
+        this._tone({ type: 'sine', f0: 80, f1: 13, t0: t + 0.5, dur: 2.4, gain: 1.0 });
+        this._noise({ t0: t + 0.5, dur: 2.6, gain: 0.8, filter: 'lowpass', f0: 1300, f1: 45, q: 0.7 });
+        break;
+
+      case 'bomb_orbital': // yörünge: metalik "tok" (çelik darbe) + alçak sönüş
+        this._tone({ type: 'triangle', f0: 300, f1: 120, t0: t, dur: 0.25, gain: 0.35, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.1, gain: 0.45, filter: 'bandpass', f0: 1200, q: 4 });
+        this._tone({ type: 'sine', f0: 160, f1: 40, t0: t, dur: 0.7, gain: 0.8 });
+        this._tone({ type: 'sine', f0: 55, f1: 28, t0: t + 0.1, dur: 1.8, gain: 0.55, attack: 0.02 });
+        this._noise({ t0: t + 0.05, dur: 1.4, gain: 0.4, filter: 'lowpass', f0: 800, f1: 60, q: 0.7 });
+        break;
+
+      // ---- Revizyon 77: bina kaybı / ihanet / ittifak ----
+      case 'lost': // benim binam elimden alındı: derin, kısa, kuru "tok" (devir damgasından alçak)
+        this._tone({ type: 'sine', f0: 110, f1: 48, t0: t, dur: 0.22, gain: 0.55, attack: 0.002 });
+        this._tone({ type: 'triangle', f0: 200, f1: 110, t0: t, dur: 0.12, gain: 0.2, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.05, gain: 0.14, filter: 'lowpass', f0: 700, q: 0.7 });
+        break;
+
+      case 'betray': // ihanet: kuru çift vuruş
+        for (let i = 0; i < 2; i++) {
+          this._tone({ type: 'sine', f0: 140, f1: 70, t0: t + i * 0.14, dur: 0.09, gain: 0.5, attack: 0.002 });
+          this._noise({ t0: t + i * 0.14, dur: 0.03, gain: 0.15, filter: 'bandpass', f0: 900, q: 1 });
+        }
+        break;
+
+      case 'pact': // ittifak: mat metal mühür (parlak çınlama / arpej YOK)
+        this._tone({ type: 'triangle', f0: 240, f1: 170, t0: t, dur: 0.14, gain: 0.22, attack: 0.002 });
+        this._tone({ type: 'sine', f0: 120, f1: 80, t0: t, dur: 0.18, gain: 0.35, attack: 0.002 });
+        this._noise({ t0: t, dur: 0.03, gain: 0.08, filter: 'bandpass', f0: 1500, q: 2 });
+        break;
+
+      case 'collapse': // Revizyon 78: bina çöküşü (~300 ms): alçak çıtırtı + vuruş + iki enkaz tıkı
+        this._noise({ t0: t, dur: 0.28, gain: 0.35, filter: 'lowpass', f0: 1200, f1: 200, q: 0.7 });
+        this._tone({ type: 'sine', f0: 100, f1: 45, t0: t, dur: 0.2, gain: 0.5, attack: 0.003 });
+        this._noise({ t0: t + 0.12, dur: 0.03, gain: 0.12, filter: 'bandpass', f0: 1800, q: 1.5 });
+        this._noise({ t0: t + 0.2, dur: 0.03, gain: 0.1, filter: 'bandpass', f0: 1500, q: 1.5 });
+        break;
+
+      case 'sink': // gemi battı: kısa alçak çöküş + boğuk su sesi
+        this._tone({ type: 'sine', f0: 130, f1: 45, t0: t, dur: 0.3, gain: 0.3, attack: 0.004 });
+        this._noise({ t0: t, dur: 0.14, gain: 0.12, filter: 'lowpass', f0: 420, q: 0.7 });
         break;
 
       case 'lose': // yenilgi / elendin: inen minör + alçak uğultu (~2 sn)
@@ -436,27 +666,92 @@ export class AudioManager extends Emitter {
     }
   }
 
+  /**
+   * Revizyon 55: çalmakta olan EFEKT seslerini kısa bir fade ile keser (açılış sesi atlanınca "tık" çıkmasın).
+   * Bus kazancı ms içinde 0'a iner; en uzun efekt bitince (1,7 sn) kullanıcının ses düzeyine geri döner.
+   */
+  fadeOutSfx(ms = 150) {
+    const bus = this.sfxBus;
+    const ctx = this.ctx;
+    if (!bus || !ctx) return false;
+    const dur = Math.max(0.03, ms / 1000);
+    try {
+      const g = bus.gain;
+      const t = ctx.currentTime;
+      if (g.cancelScheduledValues) g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0, t + dur);
+    } catch (_) {
+      return false;
+    }
+    if (this._sfxRestore) clearTimeout(this._sfxRestore);
+    this._sfxRestore = setTimeout(() => {
+      this._sfxRestore = null;
+      try { if (this.sfxBus) { this.sfxBus.gain.cancelScheduledValues(0); this.sfxBus.gain.value = this.sfx; } } catch (_) { /* bağlam kapandı */ }
+    }, 1700);
+    return true;
+  }
+
   /** Ses çal. Sessizdeyse veya AudioContext açılamadıysa sessizce çıkar. */
-  play(name) {
-    if (this.muted || this.sfx < 0.001) return false;
+  play(name, opts = null) {
+    if (this.muted || this._adSilence || this.sfx < 0.001) return false;
     if (this._saver && !VITAL_SFX.includes(name)) return false; // pil tasarrufu: yalnızca hayati sesler
     if (!this.ctx && !this.unlock()) return false;
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (opts && opts.needRunning && this.ctx.state !== 'running') { // Revizyon 78: bayat ses zamanlanmaz (studio)
+      this._recover();
+      return false;
+    }
+    if (this.ctx.state !== 'running') {
+      this._recover();
+      // Daha önce çalışmış bağlam arka plan / arama yüzünden durduysa sesi ZAMANLAMA: dönünce bayat sesler üst üste patlamasın
+      if (this._everRan) return false;
+    }
 
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const gap = MIN_INTERVAL[name] ?? 0;
     if (nowMs - (this._last[name] || -Infinity) < gap) return false;
+    // Revizyon 78: 'stamp' az önce çaldıysa 'conquer' atlanır (aynı fetihte çifte vuruş)
+    if (name === 'conquer' && nowMs - (this._last.stamp || -Infinity) < CONQUER_STAMP_GAP_MS) return false;
+    // Revizyon 78: eşzamanlı ses sınırı + öncelik
+    const tier = soundTier(name);
+    const now = this.ctx.currentTime;
+    this._voices = this._voices.filter((v) => v.end > now);
+    const limit = this._voiceCap + (tier <= 1 ? CRITICAL_OVERFLOW : 0);
+    if (!VOICE_EXEMPT.includes(name) && this._voices.length >= limit) { this._dropped++; return false; }
     this._last[name] = nowMs;
 
     // Büyük patlamada müzik kısa süre kısılır ("duck")
-    if (name === 'bomb_big') this.duckMusic(1500);
-    else if (name === 'bomb') this.duckMusic(700);
+    // Mesafe kısma (Revizyon 77): opts.gain 0..1, opts.lp alçak geçiren kesim (Hz)
+    const g = opts && typeof opts.gain === 'number' ? opts.gain : 1;
+    if (g < 0.02) return false;
+    if (BIG_BOMBS.includes(name)) this.duckMusic(1500);
+    else if (name === 'bomb' || name === 'bomb_napalm' || name === 'bomb_chemical') this.duckMusic(700);
+    else if (name === 'incoming' || name === 'alert') this.duckMusic(ALERT_DUCK_MS, ALERT_DUCK_FACTOR); // Revizyon 78
 
     try {
-      this._sound(name, this.ctx.currentTime + 0.001);
+      if (Math.abs(g - 1) > 0.001 || (opts && opts.lp)) {
+        const ctx = this.ctx;
+        const vol = ctx.createGain();
+        vol.gain.value = g;
+        let head = vol;
+        if (opts && opts.lp) {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = opts.lp;
+          lp.connect(vol);
+          head = lp;
+        }
+        vol.connect(this.sfxBus);
+        this._dest = head;
+      }
+      this._playEnd = now;
+      this._sound(name, now + 0.001);
+      this._voices.push({ end: this._playEnd, tier });
       return true;
     } catch (_) {
       return false;
+    } finally {
+      this._dest = null;
     }
   }
 
@@ -617,9 +912,20 @@ export class AudioManager extends Emitter {
   }
 
   /** Büyük patlamada müziği kısa süre kıs. */
-  duckMusic(ms) {
+  duckMusic(ms, factor = DUCK_FACTOR) {
     const until = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + ms;
+    this._ducks.push({ until, k: factor });
+    if (this._ducks.length > 16) this._ducks.splice(0, this._ducks.length - 16);
     if (until > this._duckUntil) this._duckUntil = until;
+  }
+
+  /** Revizyon 78: eşzamanlı efekt sesi sınırı (kalite profilinden). */
+  setVoiceCap(n) {
+    this._voiceCap = Number.isFinite(n) && n > 0 ? Math.floor(n) : 16;
+  }
+
+  getVoiceState() {
+    return { active: this._voices.length, cap: this._voiceCap, dropped: this._dropped };
   }
 
   /** Test / hata ayıklama için anlık müzik durumu. */
@@ -657,8 +963,12 @@ export class AudioManager extends Emitter {
     this._pad.filter.frequency.setTargetAtTime(480 + e * 700 + (sudden ? 250 : 0), t, 0.8);
 
     // Müzik barı (+ duck)
-    const ducked = (typeof performance !== 'undefined' ? performance.now() : Date.now()) < this._duckUntil;
-    this.musicBus.gain.setTargetAtTime(this.music * (ducked ? DUCK_FACTOR : 1), t, ducked ? 0.04 : 0.5);
+    const pNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this._ducks.length) this._ducks = this._ducks.filter((d) => d.until > pNow);
+    const ducked = this._ducks.length > 0;
+    let duckK = 1;
+    for (const d of this._ducks) if (d.k < duckK) duckK = d.k; // bomba + uyarı üst üste: en derin katsayı, en geç bitiş
+    this.musicBus.gain.setTargetAtTime(this.music * duckK, t, ducked ? 0.04 : 0.5);
 
     // Tempo yumuşak geçiş
     const targetBpm = sudden ? SUDDEN_BPM : BASE_BPM + e * BPM_BOOST;
@@ -757,6 +1067,40 @@ export class AudioManager extends Emitter {
    * Kaldırma fonksiyonunu döndürür.
    * @param {import('../systems/ClientWorld.js').ClientWorld} world
    */
+  /** Kamera dinleyicisi: () => { x, y, near } (karo; near = görüş alanının yarı köşegeni). Sahne kurar / kapatır. */
+  setListener(fn) {
+    this._listener = typeof fn === 'function' ? fn : null;
+  }
+
+  /** Patlamanın mesafe karışımı. Beni vuran / benim attığım bomba HER ZAMAN tam ses; diğerleri kameraya göre kısılır. */
+  _explodeMix(e, me) {
+    if (!this._listener || !e || typeof e.tile !== 'number') return null;
+    if (e.attacker === me || (Array.isArray(e.victims) && e.victims.includes(me))) return null;
+    let l = null;
+    try { l = this._listener(); } catch (_) { return null; }
+    if (!l || !(l.near > 0)) return null;
+    const tx = e.tile % MAP_WIDTH;
+    const ty = (e.tile / MAP_WIDTH) | 0;
+    return distanceMix(Math.hypot(tx - l.x, ty - l.y), l.near);
+  }
+
+  /** Çöküşleri COLLAPSE_MERGE_MS içinde toplar: tek 'collapse', en yüksek ses + sayıya göre hafif artış. */
+  _queueCollapse(mix) {
+    const c = this._collapse;
+    if (c) {
+      c.n++;
+      if (mix.gain > c.gain) { c.gain = mix.gain; c.lp = mix.lp; }
+      return;
+    }
+    this._collapse = { n: 1, gain: mix.gain, lp: mix.lp, timer: null };
+    this._collapse.timer = setTimeout(() => {
+      const q = this._collapse;
+      this._collapse = null;
+      if (!q) return;
+      this.play('collapse', { gain: Math.min(1.4, q.gain * (1 + 0.1 * (q.n - 1))), lp: q.lp });
+    }, COLLAPSE_MERGE_MS);
+  }
+
   attachToWorld(world) {
     const offs = [];
     let lastBuildTotal = 0;
@@ -791,27 +1135,37 @@ export class AudioManager extends Emitter {
             if (e.target === me && e.attacker !== me) this.play('incoming');
             break;
           case 'bomb:explode':
-            this.play(e.bomb === 'NUCLEAR' || e.bomb === 'HYDROGEN' || e.bomb === 'ORBITAL' ? 'bomb_big' : 'bomb');
+            this.play(bombSoundFor(e.bomb), this._explodeMix(e, me));
             this.bumpIntensity(0.4);
             break;
+          case 'building:destroyed': { // Revizyon 78: çöküş sesi; mesafe karışımlı, aynı patlamanın çöküşleri tek seste birleşir
+            const mix = this._explodeMix({ tile: Number.isInteger(e.root) ? e.root : e.tile, attacker: e.by, victims: [e.owner] }, me) || { gain: 1, lp: 0 };
+            this._queueCollapse(mix);
+            break;
+          }
           case 'bomb:intercepted':
             this.play('intercept');
             this.bumpIntensity(0.1);
             break;
-          case 'alliance:formed':
-            this.play('coin');
+          case 'alliance:formed': // Revizyon 77: parlak 'coin' yerine mat metal mühür; yalnızca benim ittifakım
+            if (e.a === me || e.b === me) this.play('pact');
+            break;
+          case 'building:captured': // Revizyon 63: kendi fethimde damga; Revizyon 77: benim binam alınınca derin "tok"
+            if (me !== 0 && e.attacker === me) this.play('stamp');
+            else if (me !== 0 && e.owner === me) this.play('lost');
             break;
           case 'eliminated':
             if (e.owner === me && me !== 0) {
               this.play('lose'); // sen elendin: inen minör (maç sonu sesiyle aynı dil)
+              this.play('dull'); // Revizyon 63: alçak boğuk ton eklendi
               this.bumpIntensity(0.25);
             } else {
               this.play('error');
               this.bumpIntensity(0.15);
             }
             break;
-          case 'betrayal':
-            this.play('error');
+          case 'betrayal': // Revizyon 77: ihanete özel kuru çift vuruş
+            this.play('betray');
             this.bumpIntensity(0.15);
             break;
           default:
@@ -827,7 +1181,8 @@ export class AudioManager extends Emitter {
         this.bumpIntensity(0.004 * Math.min(list.length, 12));
         for (let i = 0; i < list.length; i++) {
           if (world.map.owner[list[i]] === me) {
-            this.play('conquer');
+            // Revizyon 78: GameScene'in 'stamp'ı aynı olayda çalar; sıra bitince bak (stamp yakınsa conquer atlanır)
+            Promise.resolve().then(() => this.play('conquer'));
             return;
           }
         }
@@ -855,7 +1210,9 @@ export class AudioManager extends Emitter {
     offs.push(
       world.on('matchEnd', (e) => {
         this.resetIntensity();
-        this.play(e.youWon ? 'win' : 'lose');
+        // Revizyon 77: yükselen arpejli 'win' kaldırıldı; zaferde yalnızca borazan, yenilgide inen minör + boğuk ton
+        if (e.youWon) this.play('fanfare');
+        else { this.play('lose'); this.play('dull'); }
       })
     );
     offs.push(world.on('toast', (t) => { if (t.kind === 'warn') this.play('error'); }));
