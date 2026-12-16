@@ -1490,7 +1490,8 @@ export class GameScene extends Phaser.Scene {
       const tr = this._getTroops(o);
       const text = shortName(world.ownerName(o));
       if (lbl.text !== text) lbl.setText(text);
-      const trText = formatNumber(world.ownerTroops(o));
+      const sameAsHud = o === me && typeof world.shownTroops === 'number' && performance.now() - (world.shownTroopsAt || 0) < 600;
+      const trText = formatNumber(sameAsHud ? world.shownTroops : world.ownerTroops(o));
       if (tr.text !== trText) tr.setText(trText);
       // Etiket, bölgenin ağırlık merkezinde; merkez bölgenin dışına (deniz / başka bölge) düşerse en yakın kendi karosuna çekilir
       const anc = this._labelAnchor(o, sx[o] / tiles, sy[o] / tiles);
@@ -2006,6 +2007,8 @@ export class GameScene extends Phaser.Scene {
     } else {
       this._tapCancelled = false;
     }
+    // Revizyon 93: tepki listesi açıkken haritaya (boşluğa) dokunmak listeyi kapatır; o dokunuş seçim / saldırı yapmaz
+    if (this.hud && this.hud.emoteMenuOpen) { this.hud._closeEmoteMenu(); this._tapCancelled = true; }
   }
 
   _onPointerMove(pointer) {
@@ -2865,6 +2868,17 @@ export class GameScene extends Phaser.Scene {
     if (this._labelAcc >= 400) {
       this._labelAcc = 0;
       this._refreshLabels();
+    }
+    // Revizyon 93: kendi asker yazısı HUD ile AYNI hızda akar (etiketler 400 ms'de bir yenilenir; bu satır yalnızca sayıyı ~100 ms'de bir eşitler)
+    this._troopSyncAcc = (this._troopSyncAcc || 0) + delta;
+    if (this._troopSyncAcc >= 100) {
+      this._troopSyncAcc = 0;
+      const meO = this.world.youOwner;
+      const trMine = meO ? this.troopPool.get(meO) : null;
+      if (trMine && trMine.visible !== false && typeof this.world.shownTroops === 'number') {
+        const t = formatNumber(this.world.shownTroops);
+        if (trMine.text !== t) trMine.setText(t);
+      }
     }
 
     if (!this._focusedOnce && this.world.phase === 'playing' && this.world.youOwner) {

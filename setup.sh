@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (142 dosya)"
+echo "VANTAGE kurulumu başlıyor... (143 dosya)"
 
 # Revizyon 50: R49 ile eklenen Vitrin.js kaldirildi (varsa sil)
 rm -f js/ui/Vitrin.js
@@ -2209,6 +2209,17 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 ## Revizyon 92 testleri
 - c1/t137: InterstitialPolicy (3 maç, 90 sn, grace, oturum max, mağaza çıkışı yok), AgeGate, AdMobProvider (sahte eklenti: UMP -> ATT -> SDK sırası, SSV alanları, TEST birimleri), AdsService entegrasyonu.
 - s1/t136: SSV imza doğrulama (ECDSA), anahtar önbelleği, nonce / transaction_id / ihlal sınırı, Express işleyicisi, Destekçi $4.99 / 25 Jeton.
+
+
+## Revizyon 93 testleri
+
+- `c1/t138.mjs` — giriş pencerelerinde (metin, seçenek ızgarası, arama) düğmeler oluşur oluşmaz yerinde.
+- `c1/t139.mjs` — ana menü: teklif sütunu (çakışma yok, >= 48 px, satın alınan görünmez), DERECELİ aynı boyut, ilk giriş kilidi (örtü, geri tuşu, kilit kalkışı), taktik harita arka planı.
+- `c1/t91.mjs` — eğitim işareti hesap başına (aynı cihazda yeni hesap eğitime girer).
+- `c1/t101.mjs` — geri çek tek dokunuş; inşa kartında yalnızca ad / ücret / eksik.
+- `c1/t45.mjs` — tepki listesi açıkken düğme KAPAT.
+- `c1/t37.mjs` — saat sabitlenir (gece yarısı bağımlılığı yok).
+- `s1/t137.mjs` — karakol yavaşlatması (gerçek savaş motoru), karakolun yıkılması, yığın geliri (pasif, kamyon, gemi).
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -6829,7 +6840,8 @@ export class GameScene extends Phaser.Scene {
       const tr = this._getTroops(o);
       const text = shortName(world.ownerName(o));
       if (lbl.text !== text) lbl.setText(text);
-      const trText = formatNumber(world.ownerTroops(o));
+      const sameAsHud = o === me && typeof world.shownTroops === 'number' && performance.now() - (world.shownTroopsAt || 0) < 600;
+      const trText = formatNumber(sameAsHud ? world.shownTroops : world.ownerTroops(o));
       if (tr.text !== trText) tr.setText(trText);
       // Etiket, bölgenin ağırlık merkezinde; merkez bölgenin dışına (deniz / başka bölge) düşerse en yakın kendi karosuna çekilir
       const anc = this._labelAnchor(o, sx[o] / tiles, sy[o] / tiles);
@@ -7345,6 +7357,8 @@ export class GameScene extends Phaser.Scene {
     } else {
       this._tapCancelled = false;
     }
+    // Revizyon 93: tepki listesi açıkken haritaya (boşluğa) dokunmak listeyi kapatır; o dokunuş seçim / saldırı yapmaz
+    if (this.hud && this.hud.emoteMenuOpen) { this.hud._closeEmoteMenu(); this._tapCancelled = true; }
   }
 
   _onPointerMove(pointer) {
@@ -8205,6 +8219,17 @@ export class GameScene extends Phaser.Scene {
       this._labelAcc = 0;
       this._refreshLabels();
     }
+    // Revizyon 93: kendi asker yazısı HUD ile AYNI hızda akar (etiketler 400 ms'de bir yenilenir; bu satır yalnızca sayıyı ~100 ms'de bir eşitler)
+    this._troopSyncAcc = (this._troopSyncAcc || 0) + delta;
+    if (this._troopSyncAcc >= 100) {
+      this._troopSyncAcc = 0;
+      const meO = this.world.youOwner;
+      const trMine = meO ? this.troopPool.get(meO) : null;
+      if (trMine && trMine.visible !== false && typeof this.world.shownTroops === 'number') {
+        const t = formatNumber(this.world.shownTroops);
+        if (trMine.text !== t) trMine.setText(t);
+      }
+    }
 
     if (!this._focusedOnce && this.world.phase === 'playing' && this.world.youOwner) {
       this._focusOnPlayer();
@@ -8300,8 +8325,10 @@ import { ModalHost } from '../ui/Modal.js';
 import { NameEditor } from '../ui/NameEditor.js';
 import { fadeIn, fadeTo, openShutters } from '../utils/Transitions.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
-import { applySafeViewport } from '../ui/Layout.js';
+import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
+import { MenuBackdrop } from '../ui/MenuBackdrop.js';
+import { STORE_CONFIG } from '../config.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
@@ -8373,6 +8400,8 @@ export class MenuScene extends Phaser.Scene {
     this._buildProfileCard();
     this._buildTopBar();
     this._buildButtons();
+    this._buildOffers();
+    this._buildTutLock();
     this._buildMisc();
 
     this._layout();
@@ -8415,6 +8444,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.toasts) this.toasts.destroy();
     if (this.volPanel) this.volPanel.destroy();
     this.volPanel = null;
+    if (this.backdrop) { this.backdrop.destroy(); this.backdrop = null; }
   }
 
   // -------------------------------------------------------------------
@@ -8423,6 +8453,8 @@ export class MenuScene extends Phaser.Scene {
   _buildBackdrop() {
     this.bgRect = rect(this, 0, 0, this.w, this.h, COLORS.bg, 1, 0);
     this.bgGrid = this.add.graphics().setDepth(1);
+    // Revizyon 93: taktik harita arka planı (yavaş kayan sınır çizgileri + ara sıra birlik oku; Hareketi azalt'ta durağan)
+    this.backdrop = new MenuBackdrop(this, this.w, this.h, 1.5);
   }
 
   _drawGrid() {
@@ -8517,8 +8549,9 @@ export class MenuScene extends Phaser.Scene {
       fill: THEME.greenDeep, size: 24, audio: a, display: true,
     });
     this.startRing = this.add.graphics().setDepth(11);
-    this.rankedBtn = button(this, '', 200, 38, () => this._openRanked(), {
-      fill: SECTIONS.ranked.deep, size: 13, audio: a, icon: 'swords',
+    // Revizyon 93: DERECELİ, HIZLI MAÇ ile AYNI boyutta (rengi bölüm rengi: mat mor)
+    this.rankedBtn = button(this, '', 300, 64, () => this._openRanked(), {
+      fill: SECTIONS.ranked.deep, size: 20, audio: a, icon: 'swords', display: true,
     });
     const tab = (label, fill, cb, icon) => button(this, label, 80, 56, cb, {
       fill, size: 11, audio: a, iconTop: true, iconSize: 20, icon, display: true,
@@ -8541,6 +8574,128 @@ export class MenuScene extends Phaser.Scene {
     this.badgeGfx = this.add.graphics().setDepth(22);
     this.badgeTxt = {};
     for (const t of this.tabs) this.badgeTxt[t.key] = text(this, 0, 0, '', 11, '#14110a', true, 23).setOrigin(0.5);
+  }
+
+
+  // -------------------------------------------------------------------
+  // ÖZEL TEKLİF SÜTUNU (Revizyon 93): Reklamsız Paket / Başlangıç / Haftalık, sağ sütunda; dokununca Mağaza'da ilgili yere gider
+  // -------------------------------------------------------------------
+  _buildOffers() {
+    this.offerTitle = text(this, 0, 0, 'ÖZEL TEKLİF', 11, THEME_CSS.textDim, true, 12).setOrigin(0, 0);
+    const mk = (id, fill, tab) => {
+      const b = button(this, '', 170, 48, () => this._openStore(tab), { fill, size: 11, wrap: true, audio: this.audio, depth: 12 });
+      return { id, btn: b, tab, shown: false };
+    };
+    this.offerSlots = [
+      mk('removeAds', SECTIONS.store.deep, 'tokens'),
+      mk('starter', SECTIONS.season.deep, 'offers'),
+      mk('weekly', SECTIONS.quests.deep, 'offers'),
+    ];
+  }
+
+  /** Şu an gösterilecek teklifler (saf veri): [{ id, label }]. */
+  _offerList() {
+    const w = this.world;
+    const p = w.profile;
+    const out = [];
+    if (!p.adsRemoved) out.push({ id: 'removeAds', label: `REKLAMSIZ PAKET\n$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}  •  tek sefer` });
+    const o = typeof w.getOffers === 'function' ? w.getOffers() : null;
+    if (o && o.enabled) {
+      if (o.starter.available && !o.starter.bought) out.push({ id: 'starter', label: `BAŞLANGIÇ PAKETİ\n$${o.starter.priceUSD.toFixed(2)}  •  ${o.starter.daysLeft > 0 ? `${o.starter.daysLeft} gün` : 'sınırlı'}` });
+      if (o.weekly.available && !o.weekly.bought) out.push({ id: 'weekly', label: `HAFTALIK TEKLİF\n$${o.weekly.priceUSD.toFixed(2)}  •  bu hafta` });
+    }
+    return out;
+  }
+
+  _refreshOffers() {
+    if (!this.offerSlots) return;
+    const list = this._offerList();
+    this._offerIds = list.map((x) => x.id);
+    for (const sl of this.offerSlots) {
+      const it = list.find((x) => x.id === sl.id);
+      sl.want = !!it;
+      if (it) sl.btn.setLabel(it.label);
+    }
+    this._layoutOffers(this._tabTop);
+  }
+
+  _layoutOffers(tabY) {
+    if (!this.offerSlots) return;
+    const W = this.w;
+    const startW = this._bigRect ? this._bigRect.w : Math.min(360, W - 48);
+    const colW = Math.min(176, Math.floor((W - startW) / 2) - 14);
+    const top = 8 + 44 + 8;                      // üst çubuğun (jeton / ses / ayar) altı
+    const bottom = (tabY || this.h) - 24;        // sürüm yazısı ve sekmeler için pay
+    const ok = colW >= 120;
+    const cardH = TOUCH.min;
+    const gap = 6;
+    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (cardH + gap)));
+    let k = 0;
+    const x = W - 8 - colW;
+    for (const sl of this.offerSlots) {
+      const show = ok && sl.want === true && k < room;
+      sl.btn.setVisible(show);
+      if (show) {
+        sl.btn.resize(colW, cardH);
+        sl.btn.setPos(x, top + 16 + k * (cardH + gap));
+        k++;
+      }
+      sl.shown = show;
+    }
+    const any = k > 0;
+    this.offerTitle.setVisible(any);
+    if (any) this.offerTitle.setPosition(x, top);
+  }
+
+  // -------------------------------------------------------------------
+  // İLK GİRİŞ KİLİDİ (Revizyon 93): eğitim yapılmadıysa yalnızca EĞİTİMİ BAŞLAT dokunulabilir, kalan her şey karartılır
+  // -------------------------------------------------------------------
+  /** Eğitim sırası bu hesapta mı? (sunucu bildirir; bitti / atlandı / hak doldu ise kilit yok) */
+  _tutLocked() {
+    const w = this.world;
+    const p = w && w.profile;
+    if (!p) return false;
+    return p.tutorialDue === true && p.hasCompletedTutorial !== true && !(typeof w.tutorialDoneLocal === 'function' && w.tutorialDoneLocal());
+  }
+
+  /** Geri tuşu için: kilit açıkken ana menüde geri tuşu bir şey yapmaz. */
+  tutLocked() { return this._tutLockOn === true; }
+
+  _buildTutLock() {
+    this.tutVeil = [0, 1, 2, 3].map(() => {
+      const r = rect(this, 0, 0, 10, 10, THEME.shadow, 0.66, 40);
+      r.setInteractive();
+      return r;
+    });
+    this._tutLockOn = false;
+    for (const r of this.tutVeil) r.setVisible(false);
+  }
+
+  _layoutTutLock() {
+    if (!this.tutVeil || !this._bigRect) return;
+    const W = this.w; const H = this.h;
+    const b = this._bigRect;
+    const x0 = Math.max(0, b.x - 10); const x1 = Math.min(W, b.x + b.w + 10);
+    const y0 = 8 + 76 + 6;                      // başlık bandının üstü (profil kartının altı)
+    const y1 = Math.min(H, b.y + b.h + 10);
+    const rects = [[0, 0, W, y0], [0, y1, W, H - y1], [0, y0, x0, y1 - y0], [x1, y0, W - x1, y1 - y0]];
+    this.tutVeil.forEach((r, i) => {
+      const [x, y, w, h] = rects[i];
+      r.setPosition(x, y); this._resizeVeil(r, Math.max(1, w), Math.max(1, h));
+    });
+  }
+
+  _resizeVeil(r, w, h) {
+    r.setSize(w, h);
+    if (r.input && r.input.hitArea && r.input.hitArea.setSize) r.input.hitArea.setSize(w, h);
+  }
+
+  _applyTutLock() {
+    if (!this.tutVeil) return;
+    const on = this._tutLocked();
+    this._tutLockOn = on;
+    for (const r of this.tutVeil) r.setVisible(on);
+    if (this.rankedBtn) this.rankedBtn.bg.setAlpha(on ? 0.85 : 1);
   }
 
   _buildMisc() {
@@ -8567,6 +8722,7 @@ export class MenuScene extends Phaser.Scene {
     const H = this.h;
     this.bgRect.setSize(W, H);
     this._drawGrid();
+    if (this.backdrop && (this.backdrop.w !== W || this.backdrop.h !== H)) this.backdrop.rebuild(W, H);
 
     // --- Alt: 5'li sekme çubuğu
     const gap = 6;
@@ -8581,19 +8737,21 @@ export class MenuScene extends Phaser.Scene {
       t.btn.setPos(8 + i * (tabW + gap), tabY);
     });
 
-    // --- Orta: HIZLI MAÇ + DERECELİ
-    const rankedH = 38;
-    const startH = Math.max(54, Math.min(84, Math.round(H * 0.2)));
+    // --- Orta: HIZLI MAÇ + DERECELİ (aynı boyut)
+    const bigH = Math.max(46, Math.min(68, Math.round(H * 0.15)));
     const startW = Math.min(360, W - 48);
-    const rankedW = Math.round(startW * 0.7);
+    const rankedH = bigH;
+    const rankedW = startW;
     const rankedY = tabY - 10 - rankedH;
+    const startH = bigH;
     const startY = rankedY - 8 - startH;
     this.startBtn.resize(startW, startH);
-    this.startBtn.txt.setFontSize(Math.round(Math.min(30, 16 + startH * 0.14)));
+    this.startBtn.txt.setFontSize(Math.round(Math.min(26, 16 + startH * 0.14)));
     this.startBtn.setPos(Math.round((W - startW) / 2), startY);
     this.rankedBtn.resize(rankedW, rankedH);
-    this.rankedBtn.txt.setFontSize(13);
+    this.rankedBtn.txt.setFontSize(Math.round(Math.min(22, 14 + rankedH * 0.12)));
     this.rankedBtn.setPos(Math.round((W - rankedW) / 2), rankedY);
+    this._bigRect = { x: Math.round((W - startW) / 2), y: startY, w: startW, h: startH };
 
     // --- Başlık: kartın altı ile HIZLI MAÇ arasında
     const topFree = 8 + 76 + 6;
@@ -8649,6 +8807,8 @@ export class MenuScene extends Phaser.Scene {
 
     this.connText.setPosition(12, 8 + 76 + 4);
     this.version.setPosition(W - 10, tabY - 4);
+    this._layoutOffers(tabY);
+    this._layoutTutLock();
     this._drawBadges();
   }
 
@@ -8735,7 +8895,9 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.setFill(unlocked ? SECTIONS.ranked.deep : COLORS.btn);
     this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
 
-    this.startBtn.setLabel('HIZLI MAÇ');
+    this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    this._refreshOffers();
+    this._applyTutLock();
     // Günlük ödül / teklif hazırsa mağaza sekmesinde hediye simgesi
     const dailyReady = this.world.network && this.world.network.status === NET_STATUS.CONNECTED && !p.loginClaimedToday;
     const offerReady = this.world.getOfferBadge() > 0;
@@ -8983,6 +9145,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   update(time) {
+    if (this.backdrop) this.backdrop.update(time);
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
@@ -13004,7 +13167,6 @@ export class ClientWorld extends Emitter {
   }
 
   _applyWallet(w) {
-    if (w && w.hasCompletedTutorial === true) this.markTutorialDone();
     this.setProfile({
       // Komutan adı SUNUCUDA saklanır (Revizyon 35): kayıtlı ad varsa o geçerlidir, yoksa yerel ad kalır
       ...(typeof w.name === 'string' && w.name ? { name: w.name } : {}),
@@ -13051,6 +13213,7 @@ export class ClientWorld extends Emitter {
       offers: w.offers && typeof w.offers === 'object' ? w.offers : this.profile.offers,
       career: w.career && typeof w.career === 'object' ? w.career : this.profile.career,
     });
+    if (w && w.hasCompletedTutorial === true) this.markTutorialDone(); // hesap kimliği profile işlendikten SONRA (işaret hesap başına)
   }
 
   // ----- İlk maç eğitimi (Revizyon 28): ilerlemeyi sunucu bildirir (ÖDÜL YOK) -----
@@ -13065,11 +13228,20 @@ export class ClientWorld extends Emitter {
    * atılmasın diye yerel işaret de tutulur; lobiye girerken sunucuya bildirilir (sunucu bayrağı onarır). Eğitim ödül vermez.
    */
   tutorialDoneLocal() {
-    try { return typeof localStorage !== 'undefined' && localStorage.getItem(TUTORIAL_DONE_KEY) === '1'; } catch (e) { return false; }
+    // Revizyon 93: işaret HESAP başınadır (eskiden cihaz geneliydi: bir hesap eğitimi bitirince aynı cihazdaki YENİ hesap da
+    // "bitti" sayılıp eğitime hiç sokulmuyordu). Hesap kimliği henüz gelmediyse "bitmedi" kabul edilir; sunucu bayrağı asıl kaynaktır.
+    const k = this._tutKey();
+    try { return !!k && typeof localStorage !== 'undefined' && localStorage.getItem(k) === '1'; } catch (e) { return false; }
+  }
+
+  _tutKey() {
+    const id = this.profile && typeof this.profile.adUserId === 'string' ? this.profile.adUserId : '';
+    return id ? `${TUTORIAL_DONE_KEY}:${id}` : null;
   }
 
   markTutorialDone() {
-    try { if (typeof localStorage !== 'undefined') localStorage.setItem(TUTORIAL_DONE_KEY, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
+    const k = this._tutKey();
+    try { if (k && typeof localStorage !== 'undefined') localStorage.setItem(k, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
   }
 
   /** Eğitimi ATLA (Revizyon 57): sunucu bayrağı kapatır, ödül VERİLMEZ. */
@@ -14955,6 +15127,7 @@ export const COMBAT_CONFIG = Object.freeze({
     range: 6,                       // karo cinsinden yarıçap
     attackerLossMultiplier: 3,      // menzildeki düşman kaybı 3x
     attackSpeedMultiplier: 0.5,     // karakol ayakta ve cephe menzildeyken saldırı hızı yarıya iner (yıkılınca normale döner)
+    slowHoldMs: 1500,               // cephe menzilden çıksa da yavaşlama bu kadar sürer (titreme olmasın)
     priorityPull: 0.7,              // menzildeki karolar karakola yaklaşan sırayla alınır (karakol öncelikli hedef)
   }),
 
@@ -15702,7 +15875,7 @@ export class Combat {
         heap: new MinHeap(),
         queued: new Map(),   // karo -> derinlik katmanı
         seeds: null,
-        progress: 0,
+        progress: 0, postTile: -1, postUntil: 0,
         naval: false,
         reachedExtra: null,
         startedAt: this.time,
@@ -15922,7 +16095,7 @@ export class Combat {
       heap,
       queued,
       seeds: new Set([inv.destTile]), // ilk karo komşuluk şartı aramaz
-      progress: 1,
+      progress: 1, postTile: -1, postUntil: 0,
       naval: true,
       reachedExtra: null,
       startedAt: this.time,
@@ -16030,8 +16203,16 @@ export class Combat {
     // ve oyuncunun toplam rakip saldırı hızı tavanına (18 karo/sn) tabidir.
     let speed = this._rawSpeed(attack);
     if (target !== OWNER.NONE) speed *= this._ownerScale[attacker];
-    if (target !== OWNER.NONE && attack.heap.size > 0 && defensePostMultiplierAt(this.map, attack.heap.peekVal(), target) > 1) {
-      speed *= cfg.defensePost.attackSpeedMultiplier; // karakolun direnci: menzilde saldırı yavaşlar
+    // Revizyon 93: karakolun direnci. Cephe karakolun menziline girdiyse (sıradaki karo ya da son alınan karo menzilde) TÜM saldırı
+    // yarı hıza düşer; cephe menzilden çıkınca 1,5 sn sonra, karakol YIKILINCA hemen normale döner.
+    if (target !== OWNER.NONE) {
+      if (attack.heap.size > 0) {
+        const nt = attack.heap.peekVal();
+        if (defensePostMultiplierAt(this.map, nt, target) > 1) { attack.postTile = nt; attack.postUntil = this.time + cfg.defensePost.slowHoldMs; }
+      }
+      if (attack.postUntil > this.time && attack.postTile >= 0 && defensePostMultiplierAt(this.map, attack.postTile, target) > 1) {
+        speed *= cfg.defensePost.attackSpeedMultiplier;
+      }
     }
     attack.progress = Math.min(attack.progress + speed * dt, speed * 2 + 2);
 
@@ -20631,13 +20812,12 @@ const TOAST_COLORS = Object.freeze({
 const SIDE_BTN = 56; // Revizyon 76: ÜSSÜM / HARİTA sağ sütun düğmeleri
 export const HUD_PERCENTS = COMBAT_CONFIG.attackPercents;
 let ACT_H = 72; // BOMBA / İNŞA kare kenarı (ekran yüksekliğine göre 56-72)
-const RETREAT_ARM_MS = 2000;
 const TROOP_TWEEN_MS = 300; // asker sayısı yumuşak akış süresi
 const ALARM_HZ = 2;        // FÜZE GELİYOR nabzı (<= 3 Hz)
 const ALARM_MAX_S = 8;     // uyarı en fazla 8 sn önceden görünür
 const PROT_END_MS = 4000;  // 'KORUMA KALKTI' bandı
 const CONN_OK_MS = 1000;   // 'BAĞLANDI' bandı
-const CONN_FADE_MS = 250; // GERİ ÇEK: ikinci dokunuş bu süre içinde gelmezse onay kalkar
+const CONN_FADE_MS = 250; // bağlantı bandı solma süresi
 const BB_BAR_H = 18; // bomba kartında BEKLEME / SAM çubuk satırı
 const MENU_POP_MS = 120; // bina / bomba menüsü açılış süresi
 const DOCK_PAD = 8; // başparmak çubuğunun üst boşluğu (Revizyon 39: tek satır 8 + 56 + alt pay = 72 px; eskiden 128 px)
@@ -20662,17 +20842,6 @@ const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar 
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
-// Revizyon 45: kartta boyut ("5x5 karo") yerine binanın işe yaradığı tek kısa satır; oyuncu yerleşim ölçüsünü düşünmez
-const BUILD_BLURB = Object.freeze({
-  DEFENSE_POST: 'düşman kaybı x3',
-  FACTORY: '+12K altın / dk',
-  CITY: '+25K asker kapasitesi',
-  SAM: 'füze engeller',
-  PORT: 'çıkarma + 15K altın / dk',
-  MISSILE_SILO: 'bomba üssü',
-  WARSHIP: 'gümrük toplar',
-});
-
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
 const SEL_BTN_W = 160; // kartın yanındaki eylem düğmeleri
@@ -21060,25 +21229,18 @@ export class HUD {
     });
   }
 
-  /** GERİ ÇEK: ilk dokunuş "EMİN MİSİN?" (2 sn), ikinci dokunuş geri çeker. Onay penceresi / basılı tutma YOK. */
+  /** GERİ ÇEK (Revizyon 93): tek dokunuşta tüm saldırılar geri çekilir; onay sorusu YOK. */
   _retreatTap() {
-    const now = performance.now();
-    if (this._retreatArmUntil && now <= this._retreatArmUntil) {
-      this._retreatArmUntil = 0;
-      this.world.requestRetreatAll();
-      this._refreshRetreatLabel();
-      return;
-    }
-    this._retreatArmUntil = now + RETREAT_ARM_MS;
+    this._retreatArmUntil = 0;
+    this.world.requestRetreatAll();
     this._refreshRetreatLabel();
   }
 
   _refreshRetreatLabel() {
     const n = this.world.attacks.size;
-    const armed = this._retreatArmUntil && performance.now() <= this._retreatArmUntil;
-    if (!armed) this._retreatArmUntil = 0;
-    this.attackChip.setLabel(armed ? 'EMİN MİSİN?' : `GERİ ÇEK (${n})`);
-    this.attackChip.setFill(armed ? THEME.red : COLOR.btnDanger);
+    this._retreatArmUntil = 0;
+    this.attackChip.setLabel(`GERİ ÇEK (${n})`);
+    this.attackChip.setFill(COLOR.btnDanger);
   }
 
   /** Jeton "+": maç sırasında Mağaza'ya gitmek maçı bırakmak olur; bu yüzden yönlendirme bilgisi verilir. */
@@ -21334,15 +21496,13 @@ export class HUD {
     this.selTroops = this._text('', 13, THEME_CSS.text, true).setOrigin(0, 0.5);
     this.selLines = [this._text('', 12), this._text('', 12), this._text('', 10, PAL_CSS.dim)];
     this.selTags = this._text('', 12, THEME_CSS.redSoft, true);
-    this.selBtns = [0, 1, 2].map(() => this._button('', SEL_BTN_W, SEL_BTN_H, () => {}, { name: 'sel' }));
     this.selActions = [null, null, null];
-    this.selBtns.forEach((b, i) => {
-      b.bg.removeAllListeners('pointerdown');
-      b.bg.on('pointerdown', () => {
-        const a = this.selActions[i];
-        if (a && b.enabled) a();
-      });
-    });
+    // Revizyon 93: eskiden dinleyiciler silinip yenisi takılıyordu; bu da düğmenin ortak basış tepkisini (ses, titreşim, basılma
+    // hareketi) de siliyordu: SALDIR / İTTİFAK TEKLİF ET'e basınca hiçbir tepki yoktu. Şimdi eylem, ortak düğmenin kendi geri çağrısıdır.
+    this.selBtns = [0, 1, 2].map((i) => this._button('', SEL_BTN_W, SEL_BTN_H, () => {
+      const a = this.selActions[i];
+      if (a) a();
+    }, { name: 'sel' }));
     this._selExtras = [this.selBadge, this.selBadgeTxt, this.selBadgeIcon, this.selTroopsIc, this.selRank, this.selFlagG, this.selTroops];
   }
 
@@ -21653,7 +21813,7 @@ export class HUD {
     }
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(BUILD_BLURB[id] || '', 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text('', 11, PAL_CSS.danger, false, 90).setOrigin(0, 0.5); // Revizyon 93: açıklama yok; yalnızca "-9K eksik"
     const time = this._text('', 11, PAL_CSS.dim, false, 90).setOrigin(1, 0.5); // inşa süresi: fiyat satırının sağında
     const card = {
       id, bg, icon, name, cost, size, glow, time, lack: 0, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
@@ -21667,21 +21827,29 @@ export class HUD {
         const tx = x + 58;
         name.setScale(1);
         if (name.width > cw - 64) name.setScale((cw - 64) / name.width);
-        name.setPosition(tx, y + Math.round(ch * 0.27));
-        cost.setPosition(tx, y + Math.round(ch * 0.53));
-        size.setPosition(tx, y + Math.round(ch * 0.78));
+        card._x = tx; card._y = y;
+        card.lay();
         time.setPosition(x + cw - 8, y + Math.round(ch * 0.53));
+      },
+      /** Ad + ücret; eksik varsa altında "-9K eksik" (yoksa ad / ücret kartın ortasına yayılır). */
+      lay: () => {
+        if (card._x === undefined) return;
+        const lack = card.lack > 0;
+        name.setPosition(card._x, card._y + Math.round(card.h * (lack ? 0.27 : 0.33)));
+        cost.setPosition(card._x, card._y + Math.round(card.h * (lack ? 0.53 : 0.68)));
+        size.setPosition(card._x, card._y + Math.round(card.h * 0.78));
       },
       /** Altın yetmiyorsa "-N eksik" (kırmızı); yetiyorsa bina özeti. */
       setLack: (n) => {
         if (card.lack === n) return;
         card.lack = n;
-        size.setText(n > 0 ? `-${formatNumber(n)} eksik` : (BUILD_BLURB[id] || ''));
-        size.setColor(n > 0 ? PAL_CSS.danger : PAL_CSS.dim);
+        size.setText(n > 0 ? `-${shortGold(n)} eksik` : '');
+        size.setColor(PAL_CSS.danger);
+        card.lay();
       },
       setVisible: (v) => {
         bg.setVisible(v); glow.setVisible(v); icon.setVisible(v);
-        name.setVisible(v); cost.setVisible(v); size.setVisible(v); time.setVisible(v);
+        name.setVisible(v); cost.setVisible(v); size.setVisible(v); time.setVisible(false); // süre yazısı kaldırıldı (R93)
       },
       setAffordable: (v) => {
         card.affordable = v;
@@ -21952,8 +22120,6 @@ export class HUD {
       }
       c.setAffordable(gold >= price && this._lockAllows(c.id));
       c.setLack(Math.max(0, price - gold));
-      const tl = `${this._buildSecs(c.id)} sn`;
-      if (c._timeLabel !== tl) { c._timeLabel = tl; c.time.setText(tl); }
     });
   }
 
@@ -22025,8 +22191,10 @@ export class HUD {
     this.homeIc.setVisible(v);
     this.mapBtn.setVisible(v);
     this.mapIc.setVisible(v);
-    this.emoteBtn.setVisible(v);
-    this.emoteIc.setVisible(v);
+    // Revizyon 93: tepki listesi açıkken TEPKİ düğmesi KAPAT olarak görünür kalır (eskiden gizlenip kapatma yolu kalmıyordu)
+    const vEm = playing && (clear || (this.emoteMenuOpen && !this.bombMenuOpen && !this.buildMenuOpen && !this.menuOpen && !this.leaveOpen && !this.placing && !this.mapOpen));
+    this.emoteBtn.setVisible(vEm);
+    this.emoteIc.setVisible(vEm);
   }
 
   _setBombMenuVisible(v) {
@@ -22316,7 +22484,7 @@ export class HUD {
   _refreshEmoteButton() {
     const w = this.world;
     const left = w.phase === 'playing' ? w.emoteCooldownLeftMs() : 0;
-    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
+    this.emoteBtn.setLabel(this.emoteMenuOpen ? 'KAPAT' : left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
     this.emoteIc.setAlpha(left > 0 ? 0.35 : 1);
     this._refreshEmoteMenu();
   }
@@ -24099,6 +24267,8 @@ export class HUD {
     const w = this.world;
     const real = w.getDisplayTroops();
     const troops = this._shownTroops(real, now);
+    // Revizyon 93: haritadaki asker yazısı da AYNI sayıyı gösterir (iki ayrı hız yerine tek kaynak)
+    w.shownTroops = troops; w.shownTroopsAt = performance.now();
     const max = w.stats.max;
     this._setCached('troops', this.troopVal, `${formatNumber(troops)} / ${formatNumber(max)}`);
     // Şehir bitince asker sayısı kısa süre yeşil yanar (Revizyon 36: etkiyi hissettir)
@@ -52143,6 +52313,7 @@ export function decideBack(scenes, actions) {
     if (sc._busy) return 'busy'; // sunucu isteği sürüyor (silme, satın alma ...)
     if (SUB_SCENES.includes(key)) { actions.toMenu(sc); return 'menu'; }
     if (key === 'MenuScene') {
+      if (typeof sc.tutLocked === 'function' && sc.tutLocked()) return 'busy'; // Revizyon 93: ilk giriş kilidi: geri tuşu bir şey yapmaz
       // Revizyon 58: ana menüde ilk basış "Çıkmak için tekrar bas" bildirimi (2 sn); ikinci basış çıkar
       if (typeof sc.confirmExit === 'function' && !sc.confirmExit()) return 'toast';
       actions.exitApp();
@@ -56833,6 +57004,9 @@ function frame(scene, { pw, ph, heading, depth = DEPTH }) {
   state.addButton = (btn, dx, dy) => {
     parts.push(btn.bg, btn.txt);
     movers.push({ place: (x, y) => btn.setPos(x + dx, y + dy) });
+    // Revizyon 93: düğme oluşturulur oluşturulmaz yerine konur (eskiden yalnızca klavye/görünüm olayında yerleşiyor, o olay
+    // gelmeyince düğmeler sol üst köşede (0,0) kalıp "kayboluyordu").
+    btn.setPos(state.px + dx, state.py + dy);
     return btn;
   };
   state.relayout = (visibleBottom = visibleBottomOf(scene)) => {
@@ -58215,6 +58389,194 @@ export function createSsvHandler({ keys, store, now = () => Date.now() }) {
       return res.status(500).json({ ok: false, reason: 'error' });
     }
   };
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/ui"
+cat > "js/ui/MenuBackdrop.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/ui/MenuBackdrop.js
+// ANA MENÜ ARKA PLANI: TAKTİK HARİTA (Revizyon 93)
+//   - Koyu mat zemin üstünde soluk bölge sınırı çizgileri ve küçük kare "yerleşim" işaretleri; sınır katmanı çok yavaş kayar.
+//   - Ara sıra bir birlik oku bir noktadan diğerine ilerler (zeytin = dost, mat kırmızı = karşı taraf); aynı anda en çok 2 ok.
+//   - Işıltı / neon / parlama YOK; hiçbir şey saniyede 3 kereden hızlı yanıp sönmez (ok solması >= 1 sn).
+//   - "Hareketi azalt" ya da pil tasarrufunda: kayma ve oklar durur, sınırlar + bir sabit ok çizilir.
+//   - Efekt yoğunluğu runtime.profile.fxScale ile ölçeklenir (düşük cihazda ok sayısı ve çizim sıklığı düşer).
+// Tek `update(time)` çağrısı; sınır katmanı yalnızca konum değiştirir (yeniden çizilmez), oklar ~12 kare/sn çizilir.
+// =====================================================================
+import { runtime } from './UiRuntime.js';
+import { mulberry32 } from '../systems/Map.js';
+
+const LINE = 0x7d8a63;      // zeytin-haki çizgi
+const FRIEND = 0x8a9a45;    // dost ok
+const FOE = 0x9a4a40;       // karşı taraf oku (mat kırmızı)
+const PAD = 40;             // sınır katmanının ekrandan taşma payı (kayma için)
+const DRIFT_PX = 18;        // en çok kayma (px)
+const DRIFT_MS = 70000;     // bir salınım turu
+const ARROW_REDRAW_MS = 83; // ~12 kare/sn
+const ARROW_LIFE_MS = 8000;
+const ARROW_FADE_MS = 1500; // >= 1 sn: yanıp sönme sayılmaz
+
+/** Deterministik taktik harita çizimi için yardımcı: bir sınır çizgisinin düğüm noktaları (saf). */
+export function borderPoints(rand, w, h, count = 9) {
+  const pts = [];
+  let x = rand() < 0.5 ? -PAD : w * (0.1 + rand() * 0.3);
+  let y = h * (0.1 + rand() * 0.8);
+  for (let i = 0; i < count; i++) {
+    pts.push([Math.round(x), Math.round(y)]);
+    x += (w / (count - 1)) * (0.6 + rand() * 0.8);
+    y += (rand() - 0.5) * h * 0.35;
+    y = Math.max(-PAD / 2, Math.min(h + PAD / 2, y));
+  }
+  return pts;
+}
+
+export class MenuBackdrop {
+  /** @param {Phaser.Scene} scene  @param {number} w  @param {number} h  @param {number} [depth=1.5] */
+  constructor(scene, w, h, depth = 1.5) {
+    this.scene = scene;
+    this.depth = depth;
+    this.w = w;
+    this.h = h;
+    this.borders = scene.add.graphics().setDepth(depth);
+    this.arrows = scene.add.graphics().setDepth(depth + 0.1);
+    this.vignette = scene.add.graphics().setDepth(depth + 0.2);
+    this.list = []; // { x0,y0,x1,y1, born, foe }
+    this._nextSpawn = 2500;
+    this._arrowAcc = 0;
+    this._static = false;
+    this.rebuild(w, h);
+  }
+
+  get _calm() { return runtime.reduceMotion === true || runtime.batterySaver === true || runtime.powerMode === 'saver'; }
+  get _fx() { const f = runtime.profile && Number.isFinite(runtime.profile.fxScale) ? runtime.profile.fxScale : 1; return Math.max(0, Math.min(1, f)); }
+
+  /** Boyut değişince (ya da ilk kurulumda) çizimi baştan kurar. */
+  rebuild(w, h) {
+    this.w = w;
+    this.h = h;
+    this._drawBorders();
+    this._drawVignette();
+    this.list.length = 0;
+    this.arrows.clear();
+    if (this._calm) this._drawStaticArrow();
+  }
+
+  _drawBorders() {
+    const g = this.borders;
+    g.clear();
+    const rand = mulberry32(93017);
+    const W = this.w + PAD * 2;
+    const H = this.h + PAD * 2;
+    // 5-6 bölge sınırı çizgisi (kırık çizgi) + düğümlerde küçük kare işaret
+    const n = 6;
+    for (let k = 0; k < n; k++) {
+      const pts = borderPoints(rand, W, H, 9);
+      g.lineStyle(1, LINE, 0.13 + (k % 3) * 0.03);
+      for (let i = 0; i + 1 < pts.length; i++) g.lineBetween(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+      for (let i = 1; i < pts.length - 1; i += 3) {
+        g.lineStyle(1, LINE, 0.28);
+        g.strokeRect(pts[i][0] - 3, pts[i][1] - 3, 6, 6);
+      }
+    }
+    // soluk koordinat işaretleri (kare ızgara kesişimlerinde küçük artı)
+    g.lineStyle(1, LINE, 0.1);
+    for (let x = PAD * 2; x < W; x += 120) for (let y = PAD * 2; y < H; y += 120) { g.lineBetween(x - 3, y, x + 3, y); g.lineBetween(x, y - 3, x, y + 3); }
+    g.setPosition(-PAD, -PAD);
+    this._baseX = -PAD;
+    this._baseY = -PAD;
+  }
+
+  /** Kenarlara doğru koyulaşan mat çerçeve (okunurluk): üst üste 6 ince şerit. */
+  _drawVignette() {
+    const g = this.vignette;
+    g.clear();
+    for (let i = 0; i < 6; i++) {
+      const a = 0.16 - i * 0.025;
+      if (a <= 0) continue;
+      g.fillStyle(0x0d0f0b, a);
+      const t = 10 * (6 - i);
+      g.fillRect(0, 0, this.w, t / 3);
+      g.fillRect(0, this.h - t / 3, this.w, t / 3);
+      g.fillRect(0, 0, t / 3, this.h);
+      g.fillRect(this.w - t / 3, 0, t / 3, this.h);
+    }
+  }
+
+  _arrowGeometry(i) {
+    const r = mulberry32(5000 + i * 7919);
+    const W = this.w; const H = this.h;
+    const x0 = W * (0.08 + r() * 0.3); const y0 = H * (0.2 + r() * 0.6);
+    const x1 = x0 + W * (0.22 + r() * 0.3); const y1 = y0 + (r() - 0.5) * H * 0.4;
+    return { x0, y0, x1: Math.min(W - 10, x1), y1: Math.max(10, Math.min(H - 10, y1)), foe: r() < 0.4 };
+  }
+
+  _drawArrow(g, a, k, alpha) {
+    const x = a.x0 + (a.x1 - a.x0) * k;
+    const y = a.y0 + (a.y1 - a.y0) * k;
+    const col = a.foe ? FOE : FRIEND;
+    g.lineStyle(2, col, alpha);
+    // kesikli gövde: başlangıçtan başa doğru 10 px çizgi / 8 px boşluk
+    const len = Math.hypot(x - a.x0, y - a.y0);
+    if (len < 4) return;
+    const ux = (x - a.x0) / len; const uy = (y - a.y0) / len;
+    for (let d = 0; d < len - 6; d += 18) {
+      const e = Math.min(len - 6, d + 10);
+      g.lineBetween(a.x0 + ux * d, a.y0 + uy * d, a.x0 + ux * e, a.y0 + uy * e);
+    }
+    // ok başı
+    const hx = x; const hy = y;
+    g.lineBetween(hx, hy, hx - ux * 9 - uy * 5, hy - uy * 9 + ux * 5);
+    g.lineBetween(hx, hy, hx - ux * 9 + uy * 5, hy - uy * 9 - ux * 5);
+    g.lineStyle(1, col, alpha);
+    g.strokeRect(a.x0 - 3, a.y0 - 3, 6, 6);
+  }
+
+  _drawStaticArrow() {
+    const a = this._arrowGeometry(1);
+    a.foe = false;
+    this._drawArrow(this.arrows, a, 1, 0.3);
+  }
+
+  /** Her karede çağrılır (sahnenin update'i). time: ms. */
+  update(time) {
+    if (this._calm) {
+      if (!this._wasCalm) { this._wasCalm = true; this.borders.setPosition(this._baseX, this._baseY); this.rebuild(this.w, this.h); }
+      return;
+    }
+    if (this._wasCalm) { this._wasCalm = false; this.arrows.clear(); }
+    // sınır katmanı: yavaş sinüs kayması (yalnızca konum)
+    const ph = (time % DRIFT_MS) / DRIFT_MS * Math.PI * 2;
+    this.borders.setPosition(this._baseX + Math.sin(ph) * DRIFT_PX, this._baseY + Math.cos(ph * 0.7) * (DRIFT_PX * 0.5));
+    if (this._fx <= 0.05) { if (this.list.length) { this.list.length = 0; this.arrows.clear(); } return; }
+    // ok doğurma: fxScale düştükçe seyrekleşir
+    const maxArrows = this._fx >= 0.6 ? 2 : 1;
+    if (time >= this._nextSpawn && this.list.length < maxArrows) {
+      this._spawnN = (this._spawnN || 0) + 1;
+      const geo = this._arrowGeometry(this._spawnN);
+      this.list.push({ ...geo, born: time });
+      this._nextSpawn = time + (5200 + ((this._spawnN * 1373) % 3000)) / Math.max(0.4, this._fx);
+    }
+    if (!this.list.length) return;
+    if (time - this._arrowAcc < ARROW_REDRAW_MS / Math.max(0.5, this._fx)) return;
+    this._arrowAcc = time;
+    const g = this.arrows;
+    g.clear();
+    this.list = this.list.filter((a) => time - a.born < ARROW_LIFE_MS);
+    for (const a of this.list) {
+      const age = time - a.born;
+      const k = Math.min(1, age / (ARROW_LIFE_MS * 0.6));
+      const fadeIn = Math.min(1, age / ARROW_FADE_MS);
+      const fadeOut = Math.min(1, (ARROW_LIFE_MS - age) / ARROW_FADE_MS);
+      const alpha = 0.34 * Math.max(0, Math.min(fadeIn, fadeOut));
+      this._drawArrow(g, a, k, alpha);
+    }
+  }
+
+  destroy() {
+    for (const o of [this.borders, this.arrows, this.vignette]) if (o && o.destroy) o.destroy();
+    this.list.length = 0;
+  }
 }
 __VANTAGE_EOF__
 

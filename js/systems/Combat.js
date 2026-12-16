@@ -137,6 +137,7 @@ export const COMBAT_CONFIG = Object.freeze({
     range: 6,                       // karo cinsinden yarıçap
     attackerLossMultiplier: 3,      // menzildeki düşman kaybı 3x
     attackSpeedMultiplier: 0.5,     // karakol ayakta ve cephe menzildeyken saldırı hızı yarıya iner (yıkılınca normale döner)
+    slowHoldMs: 1500,               // cephe menzilden çıksa da yavaşlama bu kadar sürer (titreme olmasın)
     priorityPull: 0.7,              // menzildeki karolar karakola yaklaşan sırayla alınır (karakol öncelikli hedef)
   }),
 
@@ -884,7 +885,7 @@ export class Combat {
         heap: new MinHeap(),
         queued: new Map(),   // karo -> derinlik katmanı
         seeds: null,
-        progress: 0,
+        progress: 0, postTile: -1, postUntil: 0,
         naval: false,
         reachedExtra: null,
         startedAt: this.time,
@@ -1104,7 +1105,7 @@ export class Combat {
       heap,
       queued,
       seeds: new Set([inv.destTile]), // ilk karo komşuluk şartı aramaz
-      progress: 1,
+      progress: 1, postTile: -1, postUntil: 0,
       naval: true,
       reachedExtra: null,
       startedAt: this.time,
@@ -1212,8 +1213,16 @@ export class Combat {
     // ve oyuncunun toplam rakip saldırı hızı tavanına (18 karo/sn) tabidir.
     let speed = this._rawSpeed(attack);
     if (target !== OWNER.NONE) speed *= this._ownerScale[attacker];
-    if (target !== OWNER.NONE && attack.heap.size > 0 && defensePostMultiplierAt(this.map, attack.heap.peekVal(), target) > 1) {
-      speed *= cfg.defensePost.attackSpeedMultiplier; // karakolun direnci: menzilde saldırı yavaşlar
+    // Revizyon 93: karakolun direnci. Cephe karakolun menziline girdiyse (sıradaki karo ya da son alınan karo menzilde) TÜM saldırı
+    // yarı hıza düşer; cephe menzilden çıkınca 1,5 sn sonra, karakol YIKILINCA hemen normale döner.
+    if (target !== OWNER.NONE) {
+      if (attack.heap.size > 0) {
+        const nt = attack.heap.peekVal();
+        if (defensePostMultiplierAt(this.map, nt, target) > 1) { attack.postTile = nt; attack.postUntil = this.time + cfg.defensePost.slowHoldMs; }
+      }
+      if (attack.postUntil > this.time && attack.postTile >= 0 && defensePostMultiplierAt(this.map, attack.postTile, target) > 1) {
+        speed *= cfg.defensePost.attackSpeedMultiplier;
+      }
     }
     attack.progress = Math.min(attack.progress + speed * dt, speed * 2 + 2);
 

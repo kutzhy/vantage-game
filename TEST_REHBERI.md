@@ -1770,3 +1770,14 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 ## Revizyon 92 testleri
 - c1/t137: InterstitialPolicy (3 maç, 90 sn, grace, oturum max, mağaza çıkışı yok), AgeGate, AdMobProvider (sahte eklenti: UMP -> ATT -> SDK sırası, SSV alanları, TEST birimleri), AdsService entegrasyonu.
 - s1/t136: SSV imza doğrulama (ECDSA), anahtar önbelleği, nonce / transaction_id / ihlal sınırı, Express işleyicisi, Destekçi $4.99 / 25 Jeton.
+
+
+## Revizyon 93 testleri
+
+- `c1/t138.mjs` — giriş pencerelerinde (metin, seçenek ızgarası, arama) düğmeler oluşur oluşmaz yerinde.
+- `c1/t139.mjs` — ana menü: teklif sütunu (çakışma yok, >= 48 px, satın alınan görünmez), DERECELİ aynı boyut, ilk giriş kilidi (örtü, geri tuşu, kilit kalkışı), taktik harita arka planı.
+- `c1/t91.mjs` — eğitim işareti hesap başına (aynı cihazda yeni hesap eğitime girer).
+- `c1/t101.mjs` — geri çek tek dokunuş; inşa kartında yalnızca ad / ücret / eksik.
+- `c1/t45.mjs` — tepki listesi açıkken düğme KAPAT.
+- `c1/t37.mjs` — saat sabitlenir (gece yarısı bağımlılığı yok).
+- `s1/t137.mjs` — karakol yavaşlatması (gerçek savaş motoru), karakolun yıkılması, yığın geliri (pasif, kamyon, gemi).

@@ -399,7 +399,6 @@ export class ClientWorld extends Emitter {
   }
 
   _applyWallet(w) {
-    if (w && w.hasCompletedTutorial === true) this.markTutorialDone();
     this.setProfile({
       // Komutan adı SUNUCUDA saklanır (Revizyon 35): kayıtlı ad varsa o geçerlidir, yoksa yerel ad kalır
       ...(typeof w.name === 'string' && w.name ? { name: w.name } : {}),
@@ -446,6 +445,7 @@ export class ClientWorld extends Emitter {
       offers: w.offers && typeof w.offers === 'object' ? w.offers : this.profile.offers,
       career: w.career && typeof w.career === 'object' ? w.career : this.profile.career,
     });
+    if (w && w.hasCompletedTutorial === true) this.markTutorialDone(); // hesap kimliği profile işlendikten SONRA (işaret hesap başına)
   }
 
   // ----- İlk maç eğitimi (Revizyon 28): ilerlemeyi sunucu bildirir (ÖDÜL YOK) -----
@@ -460,11 +460,20 @@ export class ClientWorld extends Emitter {
    * atılmasın diye yerel işaret de tutulur; lobiye girerken sunucuya bildirilir (sunucu bayrağı onarır). Eğitim ödül vermez.
    */
   tutorialDoneLocal() {
-    try { return typeof localStorage !== 'undefined' && localStorage.getItem(TUTORIAL_DONE_KEY) === '1'; } catch (e) { return false; }
+    // Revizyon 93: işaret HESAP başınadır (eskiden cihaz geneliydi: bir hesap eğitimi bitirince aynı cihazdaki YENİ hesap da
+    // "bitti" sayılıp eğitime hiç sokulmuyordu). Hesap kimliği henüz gelmediyse "bitmedi" kabul edilir; sunucu bayrağı asıl kaynaktır.
+    const k = this._tutKey();
+    try { return !!k && typeof localStorage !== 'undefined' && localStorage.getItem(k) === '1'; } catch (e) { return false; }
+  }
+
+  _tutKey() {
+    const id = this.profile && typeof this.profile.adUserId === 'string' ? this.profile.adUserId : '';
+    return id ? `${TUTORIAL_DONE_KEY}:${id}` : null;
   }
 
   markTutorialDone() {
-    try { if (typeof localStorage !== 'undefined') localStorage.setItem(TUTORIAL_DONE_KEY, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
+    const k = this._tutKey();
+    try { if (k && typeof localStorage !== 'undefined') localStorage.setItem(k, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
   }
 
   /** Eğitimi ATLA (Revizyon 57): sunucu bayrağı kapatır, ödül VERİLMEZ. */

@@ -84,6 +84,9 @@ function frame(scene, { pw, ph, heading, depth = DEPTH }) {
   state.addButton = (btn, dx, dy) => {
     parts.push(btn.bg, btn.txt);
     movers.push({ place: (x, y) => btn.setPos(x + dx, y + dy) });
+    // Revizyon 93: düğme oluşturulur oluşturulmaz yerine konur (eskiden yalnızca klavye/görünüm olayında yerleşiyor, o olay
+    // gelmeyince düğmeler sol üst köşede (0,0) kalıp "kayboluyordu").
+    btn.setPos(state.px + dx, state.py + dy);
     return btn;
   };
   state.relayout = (visibleBottom = visibleBottomOf(scene)) => {

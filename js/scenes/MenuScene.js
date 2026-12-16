@@ -33,8 +33,10 @@ import { ModalHost } from '../ui/Modal.js';
 import { NameEditor } from '../ui/NameEditor.js';
 import { fadeIn, fadeTo, openShutters } from '../utils/Transitions.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
-import { applySafeViewport } from '../ui/Layout.js';
+import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
+import { MenuBackdrop } from '../ui/MenuBackdrop.js';
+import { STORE_CONFIG } from '../config.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
@@ -106,6 +108,8 @@ export class MenuScene extends Phaser.Scene {
     this._buildProfileCard();
     this._buildTopBar();
     this._buildButtons();
+    this._buildOffers();
+    this._buildTutLock();
     this._buildMisc();
 
     this._layout();
@@ -148,6 +152,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.toasts) this.toasts.destroy();
     if (this.volPanel) this.volPanel.destroy();
     this.volPanel = null;
+    if (this.backdrop) { this.backdrop.destroy(); this.backdrop = null; }
   }
 
   // -------------------------------------------------------------------
@@ -156,6 +161,8 @@ export class MenuScene extends Phaser.Scene {
   _buildBackdrop() {
     this.bgRect = rect(this, 0, 0, this.w, this.h, COLORS.bg, 1, 0);
     this.bgGrid = this.add.graphics().setDepth(1);
+    // Revizyon 93: taktik harita arka planı (yavaş kayan sınır çizgileri + ara sıra birlik oku; Hareketi azalt'ta durağan)
+    this.backdrop = new MenuBackdrop(this, this.w, this.h, 1.5);
   }
 
   _drawGrid() {
@@ -250,8 +257,9 @@ export class MenuScene extends Phaser.Scene {
       fill: THEME.greenDeep, size: 24, audio: a, display: true,
     });
     this.startRing = this.add.graphics().setDepth(11);
-    this.rankedBtn = button(this, '', 200, 38, () => this._openRanked(), {
-      fill: SECTIONS.ranked.deep, size: 13, audio: a, icon: 'swords',
+    // Revizyon 93: DERECELİ, HIZLI MAÇ ile AYNI boyutta (rengi bölüm rengi: mat mor)
+    this.rankedBtn = button(this, '', 300, 64, () => this._openRanked(), {
+      fill: SECTIONS.ranked.deep, size: 20, audio: a, icon: 'swords', display: true,
     });
     const tab = (label, fill, cb, icon) => button(this, label, 80, 56, cb, {
       fill, size: 11, audio: a, iconTop: true, iconSize: 20, icon, display: true,
@@ -274,6 +282,128 @@ export class MenuScene extends Phaser.Scene {
     this.badgeGfx = this.add.graphics().setDepth(22);
     this.badgeTxt = {};
     for (const t of this.tabs) this.badgeTxt[t.key] = text(this, 0, 0, '', 11, '#14110a', true, 23).setOrigin(0.5);
+  }
+
+
+  // -------------------------------------------------------------------
+  // ÖZEL TEKLİF SÜTUNU (Revizyon 93): Reklamsız Paket / Başlangıç / Haftalık, sağ sütunda; dokununca Mağaza'da ilgili yere gider
+  // -------------------------------------------------------------------
+  _buildOffers() {
+    this.offerTitle = text(this, 0, 0, 'ÖZEL TEKLİF', 11, THEME_CSS.textDim, true, 12).setOrigin(0, 0);
+    const mk = (id, fill, tab) => {
+      const b = button(this, '', 170, 48, () => this._openStore(tab), { fill, size: 11, wrap: true, audio: this.audio, depth: 12 });
+      return { id, btn: b, tab, shown: false };
+    };
+    this.offerSlots = [
+      mk('removeAds', SECTIONS.store.deep, 'tokens'),
+      mk('starter', SECTIONS.season.deep, 'offers'),
+      mk('weekly', SECTIONS.quests.deep, 'offers'),
+    ];
+  }
+
+  /** Şu an gösterilecek teklifler (saf veri): [{ id, label }]. */
+  _offerList() {
+    const w = this.world;
+    const p = w.profile;
+    const out = [];
+    if (!p.adsRemoved) out.push({ id: 'removeAds', label: `REKLAMSIZ PAKET\n$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}  •  tek sefer` });
+    const o = typeof w.getOffers === 'function' ? w.getOffers() : null;
+    if (o && o.enabled) {
+      if (o.starter.available && !o.starter.bought) out.push({ id: 'starter', label: `BAŞLANGIÇ PAKETİ\n$${o.starter.priceUSD.toFixed(2)}  •  ${o.starter.daysLeft > 0 ? `${o.starter.daysLeft} gün` : 'sınırlı'}` });
+      if (o.weekly.available && !o.weekly.bought) out.push({ id: 'weekly', label: `HAFTALIK TEKLİF\n$${o.weekly.priceUSD.toFixed(2)}  •  bu hafta` });
+    }
+    return out;
+  }
+
+  _refreshOffers() {
+    if (!this.offerSlots) return;
+    const list = this._offerList();
+    this._offerIds = list.map((x) => x.id);
+    for (const sl of this.offerSlots) {
+      const it = list.find((x) => x.id === sl.id);
+      sl.want = !!it;
+      if (it) sl.btn.setLabel(it.label);
+    }
+    this._layoutOffers(this._tabTop);
+  }
+
+  _layoutOffers(tabY) {
+    if (!this.offerSlots) return;
+    const W = this.w;
+    const startW = this._bigRect ? this._bigRect.w : Math.min(360, W - 48);
+    const colW = Math.min(176, Math.floor((W - startW) / 2) - 14);
+    const top = 8 + 44 + 8;                      // üst çubuğun (jeton / ses / ayar) altı
+    const bottom = (tabY || this.h) - 24;        // sürüm yazısı ve sekmeler için pay
+    const ok = colW >= 120;
+    const cardH = TOUCH.min;
+    const gap = 6;
+    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (cardH + gap)));
+    let k = 0;
+    const x = W - 8 - colW;
+    for (const sl of this.offerSlots) {
+      const show = ok && sl.want === true && k < room;
+      sl.btn.setVisible(show);
+      if (show) {
+        sl.btn.resize(colW, cardH);
+        sl.btn.setPos(x, top + 16 + k * (cardH + gap));
+        k++;
+      }
+      sl.shown = show;
+    }
+    const any = k > 0;
+    this.offerTitle.setVisible(any);
+    if (any) this.offerTitle.setPosition(x, top);
+  }
+
+  // -------------------------------------------------------------------
+  // İLK GİRİŞ KİLİDİ (Revizyon 93): eğitim yapılmadıysa yalnızca EĞİTİMİ BAŞLAT dokunulabilir, kalan her şey karartılır
+  // -------------------------------------------------------------------
+  /** Eğitim sırası bu hesapta mı? (sunucu bildirir; bitti / atlandı / hak doldu ise kilit yok) */
+  _tutLocked() {
+    const w = this.world;
+    const p = w && w.profile;
+    if (!p) return false;
+    return p.tutorialDue === true && p.hasCompletedTutorial !== true && !(typeof w.tutorialDoneLocal === 'function' && w.tutorialDoneLocal());
+  }
+
+  /** Geri tuşu için: kilit açıkken ana menüde geri tuşu bir şey yapmaz. */
+  tutLocked() { return this._tutLockOn === true; }
+
+  _buildTutLock() {
+    this.tutVeil = [0, 1, 2, 3].map(() => {
+      const r = rect(this, 0, 0, 10, 10, THEME.shadow, 0.66, 40);
+      r.setInteractive();
+      return r;
+    });
+    this._tutLockOn = false;
+    for (const r of this.tutVeil) r.setVisible(false);
+  }
+
+  _layoutTutLock() {
+    if (!this.tutVeil || !this._bigRect) return;
+    const W = this.w; const H = this.h;
+    const b = this._bigRect;
+    const x0 = Math.max(0, b.x - 10); const x1 = Math.min(W, b.x + b.w + 10);
+    const y0 = 8 + 76 + 6;                      // başlık bandının üstü (profil kartının altı)
+    const y1 = Math.min(H, b.y + b.h + 10);
+    const rects = [[0, 0, W, y0], [0, y1, W, H - y1], [0, y0, x0, y1 - y0], [x1, y0, W - x1, y1 - y0]];
+    this.tutVeil.forEach((r, i) => {
+      const [x, y, w, h] = rects[i];
+      r.setPosition(x, y); this._resizeVeil(r, Math.max(1, w), Math.max(1, h));
+    });
+  }
+
+  _resizeVeil(r, w, h) {
+    r.setSize(w, h);
+    if (r.input && r.input.hitArea && r.input.hitArea.setSize) r.input.hitArea.setSize(w, h);
+  }
+
+  _applyTutLock() {
+    if (!this.tutVeil) return;
+    const on = this._tutLocked();
+    this._tutLockOn = on;
+    for (const r of this.tutVeil) r.setVisible(on);
+    if (this.rankedBtn) this.rankedBtn.bg.setAlpha(on ? 0.85 : 1);
   }
 
   _buildMisc() {
@@ -300,6 +430,7 @@ export class MenuScene extends Phaser.Scene {
     const H = this.h;
     this.bgRect.setSize(W, H);
     this._drawGrid();
+    if (this.backdrop && (this.backdrop.w !== W || this.backdrop.h !== H)) this.backdrop.rebuild(W, H);
 
     // --- Alt: 5'li sekme çubuğu
     const gap = 6;
@@ -314,19 +445,21 @@ export class MenuScene extends Phaser.Scene {
       t.btn.setPos(8 + i * (tabW + gap), tabY);
     });
 
-    // --- Orta: HIZLI MAÇ + DERECELİ
-    const rankedH = 38;
-    const startH = Math.max(54, Math.min(84, Math.round(H * 0.2)));
+    // --- Orta: HIZLI MAÇ + DERECELİ (aynı boyut)
+    const bigH = Math.max(46, Math.min(68, Math.round(H * 0.15)));
     const startW = Math.min(360, W - 48);
-    const rankedW = Math.round(startW * 0.7);
+    const rankedH = bigH;
+    const rankedW = startW;
     const rankedY = tabY - 10 - rankedH;
+    const startH = bigH;
     const startY = rankedY - 8 - startH;
     this.startBtn.resize(startW, startH);
-    this.startBtn.txt.setFontSize(Math.round(Math.min(30, 16 + startH * 0.14)));
+    this.startBtn.txt.setFontSize(Math.round(Math.min(26, 16 + startH * 0.14)));
     this.startBtn.setPos(Math.round((W - startW) / 2), startY);
     this.rankedBtn.resize(rankedW, rankedH);
-    this.rankedBtn.txt.setFontSize(13);
+    this.rankedBtn.txt.setFontSize(Math.round(Math.min(22, 14 + rankedH * 0.12)));
     this.rankedBtn.setPos(Math.round((W - rankedW) / 2), rankedY);
+    this._bigRect = { x: Math.round((W - startW) / 2), y: startY, w: startW, h: startH };
 
     // --- Başlık: kartın altı ile HIZLI MAÇ arasında
     const topFree = 8 + 76 + 6;
@@ -382,6 +515,8 @@ export class MenuScene extends Phaser.Scene {
 
     this.connText.setPosition(12, 8 + 76 + 4);
     this.version.setPosition(W - 10, tabY - 4);
+    this._layoutOffers(tabY);
+    this._layoutTutLock();
     this._drawBadges();
   }
 
@@ -468,7 +603,9 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.setFill(unlocked ? SECTIONS.ranked.deep : COLORS.btn);
     this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
 
-    this.startBtn.setLabel('HIZLI MAÇ');
+    this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    this._refreshOffers();
+    this._applyTutLock();
     // Günlük ödül / teklif hazırsa mağaza sekmesinde hediye simgesi
     const dailyReady = this.world.network && this.world.network.status === NET_STATUS.CONNECTED && !p.loginClaimedToday;
     const offerReady = this.world.getOfferBadge() > 0;
@@ -716,6 +853,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   update(time) {
+    if (this.backdrop) this.backdrop.update(time);
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();

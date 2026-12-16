@@ -39,6 +39,7 @@ export function decideBack(scenes, actions) {
     if (sc._busy) return 'busy'; // sunucu isteği sürüyor (silme, satın alma ...)
     if (SUB_SCENES.includes(key)) { actions.toMenu(sc); return 'menu'; }
     if (key === 'MenuScene') {
+      if (typeof sc.tutLocked === 'function' && sc.tutLocked()) return 'busy'; // Revizyon 93: ilk giriş kilidi: geri tuşu bir şey yapmaz
       // Revizyon 58: ana menüde ilk basış "Çıkmak için tekrar bas" bildirimi (2 sn); ikinci basış çıkar
       if (typeof sc.confirmExit === 'function' && !sc.confirmExit()) return 'toast';
       actions.exitApp();

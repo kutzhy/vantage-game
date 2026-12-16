@@ -79,13 +79,12 @@ const TOAST_COLORS = Object.freeze({
 const SIDE_BTN = 56; // Revizyon 76: ÜSSÜM / HARİTA sağ sütun düğmeleri
 export const HUD_PERCENTS = COMBAT_CONFIG.attackPercents;
 let ACT_H = 72; // BOMBA / İNŞA kare kenarı (ekran yüksekliğine göre 56-72)
-const RETREAT_ARM_MS = 2000;
 const TROOP_TWEEN_MS = 300; // asker sayısı yumuşak akış süresi
 const ALARM_HZ = 2;        // FÜZE GELİYOR nabzı (<= 3 Hz)
 const ALARM_MAX_S = 8;     // uyarı en fazla 8 sn önceden görünür
 const PROT_END_MS = 4000;  // 'KORUMA KALKTI' bandı
 const CONN_OK_MS = 1000;   // 'BAĞLANDI' bandı
-const CONN_FADE_MS = 250; // GERİ ÇEK: ikinci dokunuş bu süre içinde gelmezse onay kalkar
+const CONN_FADE_MS = 250; // bağlantı bandı solma süresi
 const BB_BAR_H = 18; // bomba kartında BEKLEME / SAM çubuk satırı
 const MENU_POP_MS = 120; // bina / bomba menüsü açılış süresi
 const DOCK_PAD = 8; // başparmak çubuğunun üst boşluğu (Revizyon 39: tek satır 8 + 56 + alt pay = 72 px; eskiden 128 px)
@@ -110,17 +109,6 @@ const MN_GAP_DANGER = 24; // OYUNDAN AYRIL, diğer düğmelerden en az bu kadar 
 const EL_DELAY_MS = 1500; // elendikten kısa süre sonra açılır (maç hemen bitiyorsa hiç görünmez)
 
 const BOMB_IDS = Object.keys(BOMBS);
-// Revizyon 45: kartta boyut ("5x5 karo") yerine binanın işe yaradığı tek kısa satır; oyuncu yerleşim ölçüsünü düşünmez
-const BUILD_BLURB = Object.freeze({
-  DEFENSE_POST: 'düşman kaybı x3',
-  FACTORY: '+12K altın / dk',
-  CITY: '+25K asker kapasitesi',
-  SAM: 'füze engeller',
-  PORT: 'çıkarma + 15K altın / dk',
-  MISSILE_SILO: 'bomba üssü',
-  WARSHIP: 'gümrük toplar',
-});
-
 const SEL_W = 236; // seçili karo kartı genişliği
 const SEL_PANEL_H = 140;
 const SEL_BTN_W = 160; // kartın yanındaki eylem düğmeleri
@@ -508,25 +496,18 @@ export class HUD {
     });
   }
 
-  /** GERİ ÇEK: ilk dokunuş "EMİN MİSİN?" (2 sn), ikinci dokunuş geri çeker. Onay penceresi / basılı tutma YOK. */
+  /** GERİ ÇEK (Revizyon 93): tek dokunuşta tüm saldırılar geri çekilir; onay sorusu YOK. */
   _retreatTap() {
-    const now = performance.now();
-    if (this._retreatArmUntil && now <= this._retreatArmUntil) {
-      this._retreatArmUntil = 0;
-      this.world.requestRetreatAll();
-      this._refreshRetreatLabel();
-      return;
-    }
-    this._retreatArmUntil = now + RETREAT_ARM_MS;
+    this._retreatArmUntil = 0;
+    this.world.requestRetreatAll();
     this._refreshRetreatLabel();
   }
 
   _refreshRetreatLabel() {
     const n = this.world.attacks.size;
-    const armed = this._retreatArmUntil && performance.now() <= this._retreatArmUntil;
-    if (!armed) this._retreatArmUntil = 0;
-    this.attackChip.setLabel(armed ? 'EMİN MİSİN?' : `GERİ ÇEK (${n})`);
-    this.attackChip.setFill(armed ? THEME.red : COLOR.btnDanger);
+    this._retreatArmUntil = 0;
+    this.attackChip.setLabel(`GERİ ÇEK (${n})`);
+    this.attackChip.setFill(COLOR.btnDanger);
   }
 
   /** Jeton "+": maç sırasında Mağaza'ya gitmek maçı bırakmak olur; bu yüzden yönlendirme bilgisi verilir. */
@@ -782,15 +763,13 @@ export class HUD {
     this.selTroops = this._text('', 13, THEME_CSS.text, true).setOrigin(0, 0.5);
     this.selLines = [this._text('', 12), this._text('', 12), this._text('', 10, PAL_CSS.dim)];
     this.selTags = this._text('', 12, THEME_CSS.redSoft, true);
-    this.selBtns = [0, 1, 2].map(() => this._button('', SEL_BTN_W, SEL_BTN_H, () => {}, { name: 'sel' }));
     this.selActions = [null, null, null];
-    this.selBtns.forEach((b, i) => {
-      b.bg.removeAllListeners('pointerdown');
-      b.bg.on('pointerdown', () => {
-        const a = this.selActions[i];
-        if (a && b.enabled) a();
-      });
-    });
+    // Revizyon 93: eskiden dinleyiciler silinip yenisi takılıyordu; bu da düğmenin ortak basış tepkisini (ses, titreşim, basılma
+    // hareketi) de siliyordu: SALDIR / İTTİFAK TEKLİF ET'e basınca hiçbir tepki yoktu. Şimdi eylem, ortak düğmenin kendi geri çağrısıdır.
+    this.selBtns = [0, 1, 2].map((i) => this._button('', SEL_BTN_W, SEL_BTN_H, () => {
+      const a = this.selActions[i];
+      if (a) a();
+    }, { name: 'sel' }));
     this._selExtras = [this.selBadge, this.selBadgeTxt, this.selBadgeIcon, this.selTroopsIc, this.selRank, this.selFlagG, this.selTroops];
   }
 
@@ -1101,7 +1080,7 @@ export class HUD {
     }
     const name = this._text(def.name, 14, THEME_CSS.text, true, 90).setOrigin(0, 0.5);
     const cost = this._text(formatNumber(def.goldCost), 15, PAL_CSS.gold, true, 90).setOrigin(0, 0.5);
-    const size = this._text(BUILD_BLURB[id] || '', 11, PAL_CSS.dim, false, 90).setOrigin(0, 0.5);
+    const size = this._text('', 11, PAL_CSS.danger, false, 90).setOrigin(0, 0.5); // Revizyon 93: açıklama yok; yalnızca "-9K eksik"
     const time = this._text('', 11, PAL_CSS.dim, false, 90).setOrigin(1, 0.5); // inşa süresi: fiyat satırının sağında
     const card = {
       id, bg, icon, name, cost, size, glow, time, lack: 0, affordable: true, w: BM_CARD_W, h: BM_CARD_H,
@@ -1115,21 +1094,29 @@ export class HUD {
         const tx = x + 58;
         name.setScale(1);
         if (name.width > cw - 64) name.setScale((cw - 64) / name.width);
-        name.setPosition(tx, y + Math.round(ch * 0.27));
-        cost.setPosition(tx, y + Math.round(ch * 0.53));
-        size.setPosition(tx, y + Math.round(ch * 0.78));
+        card._x = tx; card._y = y;
+        card.lay();
         time.setPosition(x + cw - 8, y + Math.round(ch * 0.53));
+      },
+      /** Ad + ücret; eksik varsa altında "-9K eksik" (yoksa ad / ücret kartın ortasına yayılır). */
+      lay: () => {
+        if (card._x === undefined) return;
+        const lack = card.lack > 0;
+        name.setPosition(card._x, card._y + Math.round(card.h * (lack ? 0.27 : 0.33)));
+        cost.setPosition(card._x, card._y + Math.round(card.h * (lack ? 0.53 : 0.68)));
+        size.setPosition(card._x, card._y + Math.round(card.h * 0.78));
       },
       /** Altın yetmiyorsa "-N eksik" (kırmızı); yetiyorsa bina özeti. */
       setLack: (n) => {
         if (card.lack === n) return;
         card.lack = n;
-        size.setText(n > 0 ? `-${formatNumber(n)} eksik` : (BUILD_BLURB[id] || ''));
-        size.setColor(n > 0 ? PAL_CSS.danger : PAL_CSS.dim);
+        size.setText(n > 0 ? `-${shortGold(n)} eksik` : '');
+        size.setColor(PAL_CSS.danger);
+        card.lay();
       },
       setVisible: (v) => {
         bg.setVisible(v); glow.setVisible(v); icon.setVisible(v);
-        name.setVisible(v); cost.setVisible(v); size.setVisible(v); time.setVisible(v);
+        name.setVisible(v); cost.setVisible(v); size.setVisible(v); time.setVisible(false); // süre yazısı kaldırıldı (R93)
       },
       setAffordable: (v) => {
         card.affordable = v;
@@ -1400,8 +1387,6 @@ export class HUD {
       }
       c.setAffordable(gold >= price && this._lockAllows(c.id));
       c.setLack(Math.max(0, price - gold));
-      const tl = `${this._buildSecs(c.id)} sn`;
-      if (c._timeLabel !== tl) { c._timeLabel = tl; c.time.setText(tl); }
     });
   }
 
@@ -1473,8 +1458,10 @@ export class HUD {
     this.homeIc.setVisible(v);
     this.mapBtn.setVisible(v);
     this.mapIc.setVisible(v);
-    this.emoteBtn.setVisible(v);
-    this.emoteIc.setVisible(v);
+    // Revizyon 93: tepki listesi açıkken TEPKİ düğmesi KAPAT olarak görünür kalır (eskiden gizlenip kapatma yolu kalmıyordu)
+    const vEm = playing && (clear || (this.emoteMenuOpen && !this.bombMenuOpen && !this.buildMenuOpen && !this.menuOpen && !this.leaveOpen && !this.placing && !this.mapOpen));
+    this.emoteBtn.setVisible(vEm);
+    this.emoteIc.setVisible(vEm);
   }
 
   _setBombMenuVisible(v) {
@@ -1764,7 +1751,7 @@ export class HUD {
   _refreshEmoteButton() {
     const w = this.world;
     const left = w.phase === 'playing' ? w.emoteCooldownLeftMs() : 0;
-    this.emoteBtn.setLabel(left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
+    this.emoteBtn.setLabel(this.emoteMenuOpen ? 'KAPAT' : left > 0 ? `${Math.ceil(left / 1000)} sn` : 'TEPKİ');
     this.emoteIc.setAlpha(left > 0 ? 0.35 : 1);
     this._refreshEmoteMenu();
   }
@@ -3547,6 +3534,8 @@ export class HUD {
     const w = this.world;
     const real = w.getDisplayTroops();
     const troops = this._shownTroops(real, now);
+    // Revizyon 93: haritadaki asker yazısı da AYNI sayıyı gösterir (iki ayrı hız yerine tek kaynak)
+    w.shownTroops = troops; w.shownTroopsAt = performance.now();
     const max = w.stats.max;
     this._setCached('troops', this.troopVal, `${formatNumber(troops)} / ${formatNumber(max)}`);
     // Şehir bitince asker sayısı kısa süre yeşil yanar (Revizyon 36: etkiyi hissettir)
