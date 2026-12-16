@@ -17,6 +17,8 @@ import { validateName } from '../js/data/names.js';
 import { nameOf } from './career.js';
 import { publicId, countryOf } from './leaderboard.js';
 import { CHAT_RULES, quickText, cleanChatText } from '../js/data/chat.js';
+import { clanLevelFor } from '../js/data/clanProgress.js';
+import * as CP from './clanProgress.js';
 
 export const REPORT_REASONS = Object.freeze({ cheat: 'Hile', abuse: 'Küfür', name: 'Uygunsuz isim', other: 'Diğer' });
 
@@ -221,6 +223,7 @@ export function purgeAccountTraces(store, clans, reports, id) {
     for (const c of [...clans.clans.values()]) {
       let touched = false;
       if (c.members && c.members[id]) { delete c.members[id]; touched = true; }
+      CP.purgeMember(c, id);
       if (Array.isArray(c.requests) && c.requests.includes(id)) { c.requests = c.requests.filter((x) => x !== id); touched = true; }
       if (Array.isArray(c.chat)) {
         const keep = c.chat.filter((m) => m.by !== id && m.pid !== pid);
@@ -406,7 +409,7 @@ export class ClanStore {
     try {
       const data = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
       for (const c of arr(data && data.clans)) {
-        if (c && typeof c.id === 'string' && typeof c.name === 'string' && c.members && typeof c.members === 'object') this.clans.set(c.id, c);
+        if (c && typeof c.id === 'string' && typeof c.name === 'string' && c.members && typeof c.members === 'object') this.clans.set(c.id, CP.ensureProgress(c));
       }
     } catch (_) { /* dosya yok / bozuk: boş başla (hesaplardaki clanId temizlenir) */ }
   }
@@ -440,8 +443,10 @@ export class ClanStore {
 
   _publicClan(c, forAcc = null) {
     const leader = this.store.get(c.leaderId);
+    const lv = clanLevelFor(c.kp);
     return {
       id: c.id, name: c.name, tag: c.tag, emblem: c.emblem, desc: c.desc, type: c.type, members: this._count(c), max: SOCIAL_RULES.clanMax,
+      level: lv.level, levelName: lv.name, kp: lv.kp, kpTo: lv.to, levelProgress: lv.progress,
       country: leader ? countryOf(leader) : null, mine: !!(forAcc && c.members[forAcc.id]),
       requested: !!(forAcc && arr(c.requests).includes(forAcc.id)),
     };
@@ -490,7 +495,7 @@ export class ClanStore {
     }
     if (!this.store.spendTokens(acc, SOCIAL_RULES.clanCost)) return { ok: false, reason: 'not_enough_tokens', cost: SOCIAL_RULES.clanCost };
     const id = randomBytes(6).toString('hex');
-    const c = { id, name: v.name, tag: t, emblem: em, desc: cleanDesc(desc), type: type === 'request' ? 'request' : 'open', createdAt: Date.now(), leaderId: acc.id, members: { [acc.id]: 'leader' }, requests: [] };
+    const c = CP.ensureProgress({ id, name: v.name, tag: t, emblem: em, desc: cleanDesc(desc), type: type === 'request' ? 'request' : 'open', createdAt: Date.now(), leaderId: acc.id, members: { [acc.id]: 'leader' }, requests: [] });
     this.clans.set(id, c);
     acc.clanId = id;
     this.store._markDirty();
@@ -526,6 +531,7 @@ export class ClanStore {
     const role = c.members[acc.id];
     if (action === 'leave') {
       delete c.members[acc.id];
+      CP.forgetMember(c, acc.id);
       acc.clanId = null;
       if (this._count(c) === 0) this.clans.delete(c.id);
       else if (c.leaderId === acc.id) {
@@ -558,6 +564,7 @@ export class ClanStore {
     if (action === 'kick') {
       if (ROLE_ORDER[trole] <= ROLE_ORDER[role]) return { ok: false, reason: 'no_permission' }; // kendi rütben ve üstünü atamazsın
       delete c.members[target.id]; target.clanId = null;
+      CP.forgetMember(c, target.id);
       this.store._markDirty(); this._dirty();
       return { ok: true, result: 'kicked' };
     }
@@ -643,6 +650,47 @@ export class ClanStore {
     this._dirty();
     const { by, ...pubMsg } = msg;
     return { ok: true, message: pubMsg };
+  }
+
+  // ---- KLAN İLERLEMESİ (Revizyon 95): klan puanı, seviye, haftalık görev + sandık, sıralama. Kurallar: server/clanProgress.js
+  /** Sayılan maçın KP'sini klana işler. Klansız hesap ya da özel / eğitim maçı için çağrılmaz (server.js). */
+  awardMatch(acc, sample, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return null;
+    const res = CP.awardMatch(c, acc, sample, now);
+    if (res.kp > 0) { this.store._markDirty(); this._dirty(); }
+    return res;
+  }
+
+  /** Aynı klandan, aynı lobiden (partyId) odadaki üyeler birlikte oynadı mı? Ölçüt: aynı klan kaydı. */
+  sameClan(a, b) {
+    const ca = this.of(a);
+    return !!(ca && ca === this.of(b));
+  }
+
+  weekView(acc, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return { ok: false, reason: 'not_in_clan' };
+    const w0 = c.wk ? c.wk.w : null;
+    const res = CP.weekView(c, acc, now);
+    if (!c.wk || c.wk.w !== w0) this._dirty(); // hafta yenilendi: kayıt değişti
+    return res;
+  }
+
+  claim(acc, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return { ok: false, reason: 'not_in_clan' };
+    const res = CP.claimChests(this.store, c, acc, now);
+    if (res.ok) this._dirty();
+    return res;
+  }
+
+  ranking(acc, q = {}, now = Date.now()) {
+    const c = this.of(acc);
+    const scope = q && q.scope === 'prev' ? 'prev' : 'week';
+    const league = Number.isInteger(q && q.league) ? q.league : -1;
+    const res = CP.rankingView([...this.clans.values()], c ? c.id : null, { scope, league }, now, (cl) => ({ type: cl.type, country: (() => { const l = this.store.get(cl.leaderId); return l ? countryOf(l) : null; })() }));
+    return res;
   }
 
   memberIds(acc) {

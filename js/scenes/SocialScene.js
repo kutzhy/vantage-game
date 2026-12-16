@@ -10,7 +10,7 @@
 // Kaydırma: parmakla sürükle (atalet var); kısa dokunuş: satır düğmeleri.
 // =====================================================================
 import Phaser from 'phaser';
-import { NET_EVENTS } from '../config.js';
+import { NET_EVENTS, PARTY_RULES, getRankedInfo } from '../config.js';
 import { applySafeViewport } from '../ui/Layout.js';
 import { COLORS, text, rect, button, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
@@ -19,7 +19,9 @@ import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { openTextInput, openChoiceGrid, openSearchInput, emblemItems } from '../ui/InputModal.js';
-import { shareText, shareToast, inviteShareText, clanShareText } from '../data/social.js';
+import { shareText, shareToast, inviteShareText, clanShareText, lobbyShareText } from '../data/social.js';
+import { PARTY_MODE_LABEL, partyReasonText, partyEventText } from '../data/party.js';
+import { CLAN_LEVELS, CLAN_LEAGUES, clanProgressReason } from '../data/clanProgress.js';
 import { agoText, rankLabel, clanEmblem, CLAN_EMBLEMS } from '../ui/SocialUi.js';
 
 const HEADER_H = 50;
@@ -28,7 +30,20 @@ const PAD = 12;
 const ROW_H = 44;
 const MAX_W = 760;
 const CLAN_COST = 100;
+
+/** 12345 -> "12.345" (Türkçe biçim; ortamdan bağımsız). */
+export const fmtNum = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/** Kalan süre: "3 g 4 sa" / "5 sa 10 dk" / "12 dk". */
+export function leftText(ms) {
+  const m = Math.max(0, Math.floor((Number(ms) || 0) / 60000));
+  const d = Math.floor(m / 1440); const h = Math.floor((m % 1440) / 60);
+  if (d > 0) return `${d} g ${h} sa`;
+  if (h > 0) return `${h} sa ${m % 60} dk`;
+  return `${Math.max(1, m)} dk`;
+}
 const TABS = Object.freeze([
+  Object.freeze({ id: 'lobby', label: 'LOBİ' }),
   Object.freeze({ id: 'friends', label: 'ARKADAŞLAR' }),
   Object.freeze({ id: 'clan', label: 'KLAN' }),
   Object.freeze({ id: 'invite', label: 'DAVET' }),
@@ -48,6 +63,19 @@ export const SOCIAL_REASONS = Object.freeze({
   error: 'Sunucu bağlantısı yok.', no_account: 'Hesap bulunamadı.',
 });
 export const reasonText = (r) => SOCIAL_REASONS[r] || 'İşlem yapılamadı.';
+export { PARTY_MODE_LABEL, partyReasonText, partyEventText };
+
+// ---- LOBİ (Revizyon 94)
+const PARTY_MODE_TEXT = Object.freeze({
+  casual: `HIZLI MAÇ (en çok ${PARTY_RULES.casualMax})`, ranked: `DERECELİ (en çok ${PARTY_RULES.rankedMax})`, custom: 'ÖZEL MAÇ',
+});
+const PARTY_AI_TEXT = Object.freeze({ full: 'TAM (60 oyuncuya kadar)', half: `YARIM (${PARTY_RULES.customHalfTarget} oyuncuya kadar)`, off: 'KAPALI (yalnız insanlar)' });
+const PARTY_MODE_NOTE = Object.freeze({
+  casual: `Aynı lobiden 2 ya da daha çok kişi aynı odada oynarsa XP %${Math.round(PARTY_RULES.casualXpBonus * 100)} artar. Doğuş normaldir, otomatik ittifak yoktur.`,
+  ranked: `Üyeler arasında en çok ${PARTY_RULES.rankedTierGap} kademe lig farkı olabilir. Grupla kazanılan LP kişi başı %${Math.round(PARTY_RULES.lpCutPerMate * 100)} kesilir (en çok %${Math.round(PARTY_RULES.lpCutMax * 100)}); kayıp aynıdır.`,
+  custom: 'Özel maçta XP, LP, görev ve klan puanı verilmez. Kapasiteyi ve yapay zekâ doldurmayı lider seçer.',
+});
+
 
 export class SocialScene extends Phaser.Scene {
   constructor() {
@@ -65,7 +93,11 @@ export class SocialScene extends Phaser.Scene {
     this._drag = null;
     this._hits = [];
     this._busy = false;
-    this._data = { friends: null, clan: null, invite: null, search: null };
+    this._data = { lobby: null, friends: null, clan: null, invite: null, search: null, week: null, rank: null };
+    this._lobbyTick = -1;
+    this._clanView = 'main';
+    this._cvReq = 0;
+    this._rank = { scope: 'week', league: -1 };
     this._search = { q: '', minMembers: 0, country: false };
     this._unsubs = [];
     this._contentH = 0;
@@ -82,6 +114,8 @@ export class SocialScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
+    this._unsubs.push(this.world.on('party', () => this._onPartyChanged()));
+    this._unsubs.push(this.world.on('partyEvent', (e) => { const t = partyEventText(e); if (t) this.toasts.show(t, 'info'); }));
     this._rebuild();
     this._load(this.tab);
   }
@@ -116,6 +150,7 @@ export class SocialScene extends Phaser.Scene {
     this.tabBtns.forEach((t, i) => {
       t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
       t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+      t.btn.setLabel(this._tabLabel(t));
     });
   }
 
@@ -131,6 +166,13 @@ export class SocialScene extends Phaser.Scene {
   // ---------------------------------------------------------------- veri
   async _load(tab = this.tab) {
     const id = ++this._reqId;
+    if (tab === 'lobby') { // Revizyon 94: lobi durumu (anlık itilir) + davet edilebilecek arkadaşlar
+      const [, fr] = await Promise.all([this.world.partySync(), this.world.social(NET_EVENTS.SOCIAL_FRIENDS, {})]);
+      if (id !== this._reqId) return;
+      this._data.lobby = fr && fr.ok ? { ok: true, friends: fr.friends || [] } : (fr || { ok: false, reason: 'error' });
+      this._rebuild();
+      return;
+    }
     const ev = { friends: NET_EVENTS.SOCIAL_FRIENDS, clan: NET_EVENTS.SOCIAL_CLAN_MINE, invite: NET_EVENTS.SOCIAL_INVITE, blocked: NET_EVENTS.SOCIAL_BLOCKED }[tab];
     const res = await this.world.social(ev, {});
     if (id !== this._reqId) return;
@@ -141,6 +183,7 @@ export class SocialScene extends Phaser.Scene {
       this._data.search = sr;
     }
     this._rebuild();
+    if (tab === 'clan' && this._clanView !== 'main') this._loadClanView(); // HAFTA / SIRALAMA açıkken veri de tazelenir
   }
 
   _searchArgs() {
@@ -187,12 +230,13 @@ export class SocialScene extends Phaser.Scene {
     let y = 8;
     if (!d) { this._add(text(this, this._cols().left + 8, y + 12, 'Yükleniyor…', 14, THEME_CSS.textSoft, false, 6)); y += 44; }
     else if (!d.ok) { this._add(text(this, this._cols().left + 8, y + 12, reasonText(d.reason), 14, THEME_CSS.textSoft, false, 6)); y += 44; }
+    else if (this.tab === 'lobby') y = this._buildLobby(d, y);
     else if (this.tab === 'friends') y = this._buildFriends(d, y);
     else if (this.tab === 'clan') y = this._buildClan(d, y);
     else if (this.tab === 'blocked') y = this._buildBlocked(d, y);
     else y = this._buildInvite(d, y);
     this._contentH = y + 12;
-    this.sub.setText({ friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
+    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
     this._applyScroll();
   }
 
@@ -200,7 +244,7 @@ export class SocialScene extends Phaser.Scene {
     const fill = tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
     this._add(rect(this, x, y, w, h, fill, 1, 5, THEME.line));
     this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5));
-    this._hits.push({ x, y, w, h, fn });
+    if (fn) this._hits.push({ x, y, w, h, fn });
   }
 
   _section(label, c, y) {
@@ -223,6 +267,165 @@ export class SocialScene extends Phaser.Scene {
       rx -= 6;
     }
     return y + ROW_H;
+  }
+
+
+  // ---- LOBİ (Revizyon 94): birlikte oyun. Kurallar SUNUCUDA (server/party.js); burası gösterir ve ister.
+  /** Lobi işlemi: sonuç iletisi + yeniden çizim. */
+  async _party(payload, okMsg) {
+    if (this._busy) return null;
+    this._busy = true;
+    const res = await this.world.partyAct(payload);
+    this._busy = false;
+    if (res.ok) { if (okMsg) this.toasts.show(typeof okMsg === 'function' ? okMsg(res) : okMsg, 'info'); }
+    else this.toasts.show(partyReasonText(res), 'info');
+    this._rebuild();
+    return res;
+  }
+
+  _onPartyChanged() {
+    if (this.tab === 'lobby') { this._rebuild(); this.world.nextInvitePrompt(); return; }
+    const iv = this.world.nextInvitePrompt();
+    if (iv) this.toasts.show(`${iv.fromName} lobiye çağırıyor. LOBİ sekmesinden yanıtlanır.`, 'info');
+    this._layoutHeader();
+  }
+
+  _tabLabel(t) {
+    if (t.id !== 'lobby') return t.label;
+    const n = this.world.partyInvites.filter((iv) => iv.expiresAt > Date.now()).length;
+    return n ? `${t.label} (${n})` : t.label;
+  }
+
+  _lobbyInviteRow(iv, c, y) {
+    return this._personRow({ name: iv.fromName, rankIndex: iv.fromRankIndex, online: true, flag: null, lastSeenAt: 0 }, c, y, [
+      { label: 'KABUL', tone: 'good', fn: () => this._party({ action: 'respond', partyId: iv.partyId, accept: true }, 'Lobiye katılındı.') },
+      { label: 'RED', fn: () => this._party({ action: 'respond', partyId: iv.partyId, accept: false }, 'Davet reddedildi.') },
+    ], `${PARTY_MODE_LABEL[iv.mode] || 'LOBİ'}  •  ${iv.members} / ${iv.cap} kişi`);
+  }
+
+  _joinCode() {
+    openTextInput(this, {
+      title: 'KODLA KATIL', hint: 'Lider tarafından paylaşılan 5 haneli lobi kodu.', placeholder: 'ABC23', max: PARTY_RULES.codeLength, min: PARTY_RULES.codeLength, audio: this.audio, confirmLabel: 'KATIL',
+      validate: (v) => (new RegExp(`^[A-Za-z0-9]{${PARTY_RULES.codeLength}}$`).test(v) ? null : `${PARTY_RULES.codeLength} harf ya da rakam olmalı.`),
+      onSubmit: (v) => this._party({ action: 'join_code', code: v.toUpperCase() }, 'Lobiye katılındı.'),
+    });
+  }
+
+  _confirmMakeLeader(m) {
+    this.modal.confirm({
+      title: 'LİDERLİĞİ DEVRET', body: `${m.name} lobinin lideri olacak. Başlatma ve ayar yetkisi ona geçer.`, yesLabel: 'DEVRET', noLabel: 'VAZGEÇ',
+      onYes: () => this._party({ action: 'leader', key: m.pid }, `${m.name} lider oldu.`),
+    });
+  }
+
+  _confirmKickMember(m) {
+    this.modal.confirm({
+      title: 'ÜYEYİ ÇIKAR', body: `${m.name} lobiden çıkarılacak.`, yesLabel: 'ÇIKAR', noLabel: 'VAZGEÇ', danger: true,
+      onYes: () => this._party({ action: 'kick', key: m.pid }, `${m.name} lobiden çıkarıldı.`),
+    });
+  }
+
+  _confirmLeaveLobby(pt) {
+    this.modal.confirm({
+      title: 'LOBİDEN AYRIL',
+      body: pt.members.length > 1 ? (pt.leader ? 'Liderlik başka bir üyeye geçer.' : 'Lobiden çıkılır; yeniden davet ya da kod gerekir.') : 'Lobi dağılır.',
+      yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true,
+      onYes: () => this._party({ action: 'leave' }, 'Lobiden ayrılındı.'),
+    });
+  }
+
+  _buildLobby(d, y) {
+    const c = this._cols();
+    const w = this.world;
+    const pt = w.party;
+    const live = w.partyInvites.filter((iv) => iv.expiresAt > Date.now());
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    const note = (msg, yy, h = 30) => { this._add(text(this, c.left + 4, yy, msg, 11, soft, false, 6).setWordWrapWidth(c.total - 8)); return yy + h; };
+    if (!pt) {
+      this._add(text(this, c.left + 4, y + 2, 'Arkadaşlarla aynı odaya birlikte girilir.', 13, THEME_CSS.text, true, 6)); y += 24;
+      y = note(`Hızlı maçta en çok ${PARTY_RULES.casualMax}, Dereceli'de en çok ${PARTY_RULES.rankedMax} kişi. Lobi üyeleri müttefik sayılmaz; ittifak maçta teklif edilir.`, y, 38);
+      this._btn(c.left, y, c.total, 40, 'LOBİ KUR', () => this._party({ action: 'create' }), 'good'); y += 50;
+      this._btn(c.left, y, c.total, 34, 'KODLA KATIL', () => this._joinCode()); y += 46;
+      if (live.length) {
+        y = this._section(`GELEN DAVETLER (${live.length})`, c, y);
+        for (const iv of live) y = this._lobbyInviteRow(iv, c, y);
+      } else y = note('Bekleyen davet yok.', y, 24);
+      return y;
+    }
+    const leader = pt.leader;
+    // kod kartı
+    this._add(rect(this, c.left, y, c.total, 64, THEME.card, 1, 5, THEME.gold));
+    this._add(text(this, c.left + 14, y + 8, 'LOBİ KODU', 11, dim, true, 6));
+    this._add(text(this, c.left + 14, y + 24, pt.code, 28, THEME_CSS.goldSoft, true, 6));
+    this._btn(c.left + c.total - 150, y + 14, 138, 36, 'KODU PAYLAŞ', () => this._shareOut(lobbyShareText(pt.code)), 'good');
+    y += 74;
+    // mod
+    y = this._section(leader ? 'MOD' : `MOD: ${PARTY_MODE_LABEL[pt.mode]} (lider seçer)`, c, y);
+    const mw = (c.total - 12) / 3;
+    ['casual', 'ranked', 'custom'].forEach((m, i) => {
+      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null, pt.mode === m ? 'good' : undefined);
+    });
+    y += 44;
+    if (pt.mode === 'custom') {
+      this._add(text(this, c.left + 4, y + 8, `KAPASİTE: ${pt.custom.capacity} kişi`, 12, THEME_CSS.text, true, 6));
+      if (leader) {
+        const set = (n) => (pt.state === 'idle' ? () => this._party({ action: 'custom', capacity: n }) : null);
+        this._btn(c.left + c.total - 100, y, 46, 30, '-', set(pt.custom.capacity - 1));
+        this._btn(c.left + c.total - 50, y, 46, 30, '+', set(pt.custom.capacity + 1));
+      }
+      y += 38;
+      this._add(text(this, c.left + 4, y + 8, 'YAPAY ZEKÂ DOLDURMA', 12, THEME_CSS.text, true, 6));
+      y += 30;
+      const aw = (c.total - 12) / 3;
+      ['full', 'half', 'off'].forEach((a, i) => {
+        this._btn(c.left + i * (aw + 6), y, aw, 32, PARTY_AI_TEXT[a], leader && pt.state === 'idle' ? () => this._party({ action: 'custom', ai: a }) : null, pt.custom.ai === a ? 'good' : undefined);
+      });
+      y += 42;
+    }
+    y = note(PARTY_MODE_NOTE[pt.mode], y, 36);
+    // üyeler
+    y = this._section(`ÜYELER (${pt.members.length} / ${pt.cap})`, c, y);
+    for (const m of pt.members) {
+      const lg = pt.mode === 'ranked' ? getRankedInfo(m.lp).label : rankLabel(m.rankIndex);
+      const status = m.leader ? 'LİDER' : (m.online ? (m.ready ? 'HAZIR' : 'bekliyor') : 'çevrimdışı');
+      const btns = [];
+      if (leader && !m.you && pt.state === 'idle') {
+        btns.push({ label: 'LİDER YAP', fn: () => this._confirmMakeLeader(m) });
+        btns.push({ label: 'ÇIKAR', tone: 'danger', fn: () => this._confirmKickMember(m) });
+      }
+      y = this._personRow({ name: m.you ? `${m.name} (sen)` : m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0 }, c, y, btns, `${lg}  •  ${status}`);
+    }
+    if (pt.pending.length) {
+      y = this._section(`BEKLEYEN DAVETLER (${pt.pending.length})`, c, y);
+      for (const p of pt.pending) y = this._personRow({ name: p.name, rankIndex: 0, online: true, flag: null, lastSeenAt: 0 }, c, y, [], 'Yanıt bekleniyor');
+    }
+    // arkadaş davet (yalnız lider, yer varsa)
+    if (leader && pt.state === 'idle' && pt.members.length + pt.pending.length < pt.cap) {
+      const inParty = new Set(pt.members.map((m) => m.pid));
+      const pend = new Set(pt.pending.map((p) => p.pid));
+      const cands = ((d && d.friends) || []).filter((f) => f.online && !inParty.has(f.pid) && !pend.has(f.pid));
+      y = this._section(`ARKADAŞ DAVET ET (${cands.length} çevrimiçi)`, c, y);
+      this._btn(c.left, y, c.total, 28, 'LİSTEYİ YENİLE', () => this._load('lobby')); y += 36;
+      if (!cands.length) y = note('Çevrimiçi ve davet edilebilir arkadaş yok.', y, 24);
+      for (const f of cands) y = this._personRow(f, c, y, [{ label: 'DAVET ET', tone: 'good', fn: () => this._party({ action: 'invite', key: f.pid }, `${f.name} davet edildi.`) }]);
+    }
+    // alt eylemler
+    y += 8;
+    if (leader) {
+      if (pt.state === 'idle') this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      else if (pt.state === 'check') {
+        const left = Math.max(0, Math.ceil((pt.checkLeftMs - (w._clockMs() - w.partyAt)) / 1000));
+        this._btn(c.left, y, c.total, 44, `HAZIR ONAYI BEKLENİYOR (${left})`, null);
+      } else this._btn(c.left, y, c.total, 44, 'MAÇA GİRİLİYOR', null);
+    } else {
+      const me = pt.members.find((m) => m.you);
+      const ready = !!(me && me.ready);
+      this._btn(c.left, y, c.total, 44, ready ? 'HAZIRIM (GERİ AL)' : 'HAZIRIM', pt.state === 'go' ? null : () => this._party({ action: 'ready', ready: !ready }), ready ? 'good' : undefined);
+    }
+    y += 54;
+    if (!leader && pt.state === 'check') y = note('Lider başlatmak istiyor: HAZIRIM düğmesine basılmalı.', y - 4, 28);
+    this._btn(c.left, y, c.total, 34, 'LOBİDEN AYRIL', () => this._confirmLeaveLobby(pt), 'danger');
+    return y + 44;
   }
 
   // ---- ARKADAŞLAR
@@ -279,14 +482,22 @@ export class SocialScene extends Phaser.Scene {
 
   _buildClan(d, y) {
     const c = this._cols();
-    if (!d.clan) return this._buildClanFinder(c, y);
+    const member = !!d.clan;
+    if (!member && this._clanView === 'week') this._clanView = 'main'; // klandan çıkıldı: HAFTA görünümü yok
+    y = this._clanTabs(member, c, y);
+    if (this._clanView === 'rank') return this._buildClanRank(c, y);
+    if (!member) return this._buildClanFinder(c, y);
+    if (this._clanView === 'week') return this._buildClanWeek(c, y);
     const cl = d.clan;
-    this._add(rect(this, c.left, y, c.total, 70, THEME.card, 1, 5, THEME.gold));
+    this._add(rect(this, c.left, y, c.total, 98, THEME.card, 1, 5, THEME.gold));
     this._emblemBox(c.left + 10, y + 10, 50, cl.emblem);
     this._add(text(this, c.left + 70, y + 10, `${cl.name}  [${cl.tag}]`, 17, THEME_CSS.text, true, 6));
     this._add(text(this, c.left + 70, y + 34, cl.desc || 'Açıklama yok.', 11, THEME_CSS.textSoft, false, 6));
-    this._add(text(this, c.left + 70, y + 51, `${cl.members} / ${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}  •  Rütben: ${{ leader: 'Lider', officer: 'Subay', member: 'Er' }[d.role]}`, 10, THEME_CSS.textDim, false, 6));
-    y += 80;
+    this._add(text(this, c.left + 70, y + 51, `${cl.members} / ${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}  •  Rütben: ${{ leader: 'Lider', officer: 'Subay', member: 'Er' }[d.role]}`, 11, THEME_CSS.textDim, false, 6));
+    this._add(text(this, c.left + 10, y + 70, `${cl.levelName}  •  SEVİYE ${cl.level}`, 11, THEME_CSS.goldSoft, true, 6));
+    this._add(text(this, c.left + c.total - 10, y + 70, cl.kpTo === null ? `${fmtNum(cl.kp)} puan` : `${fmtNum(cl.kp)} / ${fmtNum(cl.kpTo)} puan`, 11, THEME_CSS.textDim, false, 6).setOrigin(1, 0));
+    this._bar(c.left + 10, y + 86, c.total - 20, 6, cl.levelProgress, THEME.gold);
+    y += 108;
     if (d.requests && d.requests.length) {
       y = this._section(`BAŞVURULAR (${d.requests.length})`, c, y);
       for (const p of d.requests) {
@@ -409,6 +620,153 @@ export class SocialScene extends Phaser.Scene {
   }
 
 
+
+  // ---- KLAN İLERLEMESİ (Revizyon 95): HAFTA (seviye, görev, sandık) ve SIRALAMA görünümleri. Kurallar SUNUCUDA.
+  _clanTabs(member, c, y) {
+    const views = member ? [['main', 'KLANIM'], ['week', 'HAFTA'], ['rank', 'SIRALAMA']] : [['main', 'KLAN ARA'], ['rank', 'SIRALAMA']];
+    const gap = 6; const w = Math.floor((c.total - gap * (views.length - 1)) / views.length);
+    views.forEach(([id, label], i) => this._btn(c.left + i * (w + gap), y, w, 32, label, id === this._clanView ? null : () => this._setClanView(id), id === this._clanView ? 'good' : undefined));
+    return y + 42;
+  }
+
+  _setClanView(v) {
+    if (this._clanView === v) return;
+    this._clanView = v;
+    this.scroll = 0;
+    this._rebuild();
+    this._loadClanView();
+  }
+
+  /** HAFTA / SIRALAMA verisini çeker (önceki veri ekranda kalır; yanıp sönme yok). */
+  async _loadClanView() {
+    const id = ++this._cvReq;
+    const v = this._clanView;
+    if (v === 'week') {
+      const r = await this.world.social(NET_EVENTS.SOCIAL_CLAN_WEEK, {});
+      if (id !== this._cvReq) return;
+      this._data.week = r;
+    } else if (v === 'rank') {
+      const r = await this.world.social(NET_EVENTS.SOCIAL_CLAN_RANK, { scope: this._rank.scope, league: this._rank.league });
+      if (id !== this._cvReq) return;
+      this._data.rank = r;
+    } else return;
+    this._rebuild();
+  }
+
+  _bar(x, y, w, h, ratio, color) {
+    this._add(rect(this, x, y, w, h, THEME.line, 1, 3));
+    const fw = Math.max(0, Math.min(1, ratio)) * w;
+    if (fw > 0) this._add(rect(this, x, y, Math.max(3, fw), h, color, 1, 3));
+  }
+
+  _buildClanWeek(c, y) {
+    const w = this._data.week;
+    if (!w) { this._add(text(this, c.left + 8, y + 4, 'Yükleniyor…', 14, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    if (!w.ok) { this._add(text(this, c.left + 8, y + 4, clanProgressReason(w.reason), 14, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    // seviye
+    this._add(rect(this, c.left, y, c.total, 74, THEME.card, 1, 5, THEME.gold));
+    this._add(text(this, c.left + 12, y + 8, `${w.level.name}  •  SEVİYE ${w.level.level} / ${CLAN_LEVELS.length}`, 15, THEME_CSS.goldSoft, true, 6));
+    this._add(text(this, c.left + 12, y + 30, w.level.to === null ? `${fmtNum(w.kp)} klan puanı  •  son seviyeye ulaşıldı` : `${fmtNum(w.kp)} / ${fmtNum(w.level.to)} klan puanı  •  sıradaki: ${w.level.nextName}`, 11, soft, false, 6));
+    this._bar(c.left + 12, y + 52, c.total - 24, 8, w.level.progress, THEME.gold);
+    y += 84;
+    // bu hafta
+    const wk = w.week;
+    y = this._section(`BU HAFTA  •  ${w.league.name} LİGİ  •  ${fmtNum(wk.kp)} PUAN  •  SIFIRLANMAYA ${leftText(wk.endsAt - Date.now())}`, c, y);
+    for (const m of w.missions) {
+      this._add(rect(this, c.left, y, c.total, 62, THEME.card, 1, 5, m.done ? THEME.green : THEME.line));
+      this._add(text(this, c.left + 12, y + 7, m.title, 12, THEME_CSS.text, true, 6));
+      this._add(text(this, c.left + c.total - 12, y + 7, m.done ? 'TAMAMLANDI' : `${m.value} / ${m.target}`, 12, m.done ? PAL_CSS.ok : THEME_CSS.text, true, 6).setOrigin(1, 0));
+      this._add(text(this, c.left + 12, y + 25, m.text, 11, soft, false, 6).setWordWrapWidth(c.total - 24));
+      this._bar(c.left + 12, y + 48, c.total - 24, 6, m.target > 0 ? m.value / m.target : 0, m.done ? THEME.green : THEME.gold);
+      y += 70;
+    }
+    y += 4;
+    // sandıklar
+    y = this._section('HAFTALIK SANDIKLAR', c, y);
+    const gap = 6; const cw = Math.floor((c.total - gap * 2) / 3);
+    w.chests.forEach((ch, i) => {
+      const x = c.left + i * (cw + gap);
+      const state = ch.claimed ? 'ALINDI' : ch.unlocked ? (w.eligible ? 'AÇIK' : 'AÇIK, KATKI GEREKLİ') : 'KİLİTLİ';
+      this._add(rect(this, x, y, cw, 84, THEME.card, 1, 5, ch.unlocked && !ch.claimed ? THEME.gold : THEME.line));
+      this._add(text(this, x + cw / 2, y + 8, `${ch.tier} GÖREV`, 11, dim, true, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 26, `${ch.jeton} Jeton`, 15, THEME_CSS.text, true, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 46, ch.cosmetic ? '+ temel kozmetik' : ' ', 11, soft, false, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 64, state, 11, ch.claimed ? dim : ch.unlocked ? PAL_CSS.ok : dim, true, 6).setOrigin(0.5, 0));
+    });
+    y += 94;
+    const total = w.claimable + w.prevClaimable;
+    if (total > 0) this._btn(c.left, y, c.total, 40, `SANDIKLARI AL (${total})`, () => this._claimChests(), 'good');
+    else this._btn(c.left, y, c.total, 40, w.chests.some((x) => x.unlocked && !x.claimed) ? 'SANDIK İÇİN KATKI GEREKLİ' : 'ALINACAK SANDIK YOK', null);
+    y += 48;
+    if (w.prevClaimable > 0) { this._add(text(this, c.left + 4, y, `Geçen haftadan ${w.prevClaimable} sandık bu hafta sonuna kadar alınabilir.`, 11, soft, false, 6)); y += 20; }
+    // katkım
+    y = this._section('KATKIM', c, y + 2);
+    this._add(text(this, c.left + 4, y, `${fmtNum(wk.myKp)} puan  •  ${wk.myMatches} maç  •  haftalık tavandan kalan: ${fmtNum(wk.capLeft)} / ${fmtNum(wk.cap)}`, 12, THEME_CSS.text, false, 6));
+    y += 20;
+    this._add(text(this, c.left + 4, y, `Sandık için bu hafta klan adına en az ${wk.minClaimMatches} maç sayılmalı. Klan: ${wk.contributors} üye puan getirdi, ${wk.matches} maç sayıldı.`, 11, soft, false, 6).setWordWrapWidth(c.total - 8));
+    y += 34;
+    this._add(text(this, c.left + 4, y, 'Puan katılım, sıralama ve bölgeye göre verilir; galibiyet şart değil. Özel maç puan vermez. Ödüller maç içi güç sağlamaz.', 11, dim, false, 6).setWordWrapWidth(c.total - 8));
+    return y + 40;
+  }
+
+  async _claimChests() {
+    if (this._busy) return;
+    this._busy = true;
+    const res = await this.world.social(NET_EVENTS.SOCIAL_CLAN_CLAIM, {});
+    this._busy = false;
+    if (res.ok) {
+      const cos = res.cosmetics && res.cosmetics.length ? `  •  Kozmetik: ${res.cosmetics.map((x) => x.name).join(', ')}` : '';
+      this.toasts.show(`Sandıklar alındı: +${res.jeton} Jeton${cos}`, 'good');
+    } else this.toasts.show(clanProgressReason(res.reason), 'info');
+    this._loadClanView();
+  }
+
+  _buildClanRank(c, y) {
+    const r = this._data.rank;
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    // süzgeçler: hafta + lig
+    const half = Math.floor((c.total - 6) / 2);
+    [['week', 'BU HAFTA'], ['prev', 'GEÇEN HAFTA']].forEach(([id, label], i) => this._btn(c.left + i * (half + 6), y, half, 30, label, this._rank.scope === id ? null : () => this._setRank({ scope: id }), this._rank.scope === id ? 'good' : undefined));
+    y += 38;
+    const lgs = [[-1, 'HEPSİ'], ...CLAN_LEAGUES.map((l) => [l.index, l.name])];
+    const lw = Math.floor((c.total - 6 * (lgs.length - 1)) / lgs.length);
+    lgs.forEach(([id, label], i) => this._btn(c.left + i * (lw + 6), y, lw, 28, label, this._rank.league === id ? null : () => this._setRank({ league: id }), this._rank.league === id ? 'good' : undefined));
+    y += 38;
+    if (!r) { this._add(text(this, c.left + 8, y + 4, 'Yükleniyor…', 14, soft, false, 6)); return y + 36; }
+    if (!r.ok) { this._add(text(this, c.left + 8, y + 4, clanProgressReason(r.reason), 14, soft, false, 6)); return y + 36; }
+    if (r.mine) {
+      this._add(rect(this, c.left, y, c.total, 40, THEME.card, 1, 5, THEME.gold));
+      this._add(text(this, c.left + 12, y + 7, `KLANIN: #${r.mine.rank} / ${r.total}`, 13, THEME_CSS.goldSoft, true, 6));
+      this._add(text(this, c.left + 12, y + 24, `${fmtNum(r.mine.kp)} puan  •  ${r.mine.leagueName} LİGİ`, 11, soft, false, 6));
+      y += 48;
+    }
+    y = this._section(`${this._rank.scope === 'prev' ? 'GEÇEN HAFTA' : 'BU HAFTA'}  •  ${r.total} KLAN${r.scope === 'week' ? `  •  SIFIRLANMAYA ${leftText(r.endsAt - Date.now())}` : ''}`, c, y);
+    if (!r.rows.length) {
+      this._add(text(this, c.left + 8, y + 4, this._rank.scope === 'prev' ? 'Geçen hafta puan alan klan yok.' : 'Bu hafta henüz puan alan klan yok.', 13, soft, false, 6));
+      return y + 36;
+    }
+    for (const row of r.rows) {
+      this._add(rect(this, c.left, y, c.total, ROW_H, THEME.card, 1, 5, row.mine ? THEME.gold : THEME.line));
+      this._add(text(this, c.left + 10, y + 12, `#${row.rank}`, 13, row.rank <= 3 ? THEME_CSS.goldSoft : THEME_CSS.text, true, 6));
+      this._emblemBox(c.left + 52, y + 5, 32, row.emblem);
+      this._add(text(this, c.left + 94, y + 5, `${row.name}  [${row.tag}]`, 13, THEME_CSS.text, true, 6));
+      this._add(text(this, c.left + 94, y + 24, `${row.levelName}  •  ${row.members} üye  •  ${row.leagueName}`, 11, dim, false, 6));
+      this._add(text(this, c.left + c.total - 12, y + 14, `${fmtNum(row.kp)} P`, 13, THEME_CSS.text, true, 6).setOrigin(1, 0));
+      y += ROW_H + 4;
+    }
+    y += 6;
+    this._add(text(this, c.left + 4, y, `Sıralama haftalık puana göredir; lig kademeleri: ${CLAN_LEAGUES.map((l) => `${l.name} ${fmtNum(l.from)}+`).join(', ')}. Hafta Pazartesi 00:00'da (Türkiye saati) yenilenir.`, 11, dim, false, 6).setWordWrapWidth(c.total - 8));
+    return y + 44;
+  }
+
+  _setRank(patch) {
+    this._rank = { ...this._rank, ...patch };
+    this._data.rank = null;
+    this._rebuild();
+    this._loadClanView();
+  }
+
   // ---- ENGELLENENLER
   _buildBlocked(d, y) {
     const c = this._cols();
@@ -510,6 +868,10 @@ export class SocialScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    if (this.tab === 'lobby' && this.world.party && this.world.party.state === 'check') { // hazır onayı sayacı
+      const s = Math.floor(time / 500);
+      if (s !== this._lobbyTick) { this._lobbyTick = s; this._rebuild(); }
+    }
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scroll += this.vel * (delta / 16);
       this.vel *= 0.92;

@@ -2075,7 +2075,7 @@ export class HUD {
       fill: THEME.goldDeep,
       size: 13,
     });
-    this.enBtn = this._button('YENİDEN OYNA', EN_BTN_W, 48, () => this.world.joinLobby(), {
+    this.enBtn = this._button(this._againLabel(), EN_BTN_W, 48, () => (this.scene.partyId ? this.scene.returnToParty() : this.world.joinLobby()), {
       depth: 72,
       fill: COLOR.btnActive,
       size: 14,
@@ -2275,7 +2275,14 @@ export class HUD {
 
     // Ücretsiz Jeton: maç ödülü + tek seferlik hediyeler
     const bits = [];
+    if (rw && rw.custom) bits.push('Özel maç: XP, LP, Jeton ve klan puanı verilmez');
     if (rw && rw.matchTokens > 0) bits.push(`+${rw.matchTokens} Jeton (maç)`);
+    if (rw && rw.partyBonus > 0) bits.push(`Grup bonusu +${rw.partyBonus} XP`);
+    if (rw && rw.clan && rw.clan.kp === 0 && rw.clan.capped) bits.push('Klan puanı: haftalık tavan doldu');
+    if (rw && rw.clan && rw.clan.kp > 0) {
+      const miss = Array.isArray(rw.clan.missions) && rw.clan.missions.length ? '  (klan görevi tamamlandı)' : '';
+      bits.push(`Klan puanı +${rw.clan.kp}${rw.clan.levelUp ? '  (klan seviyesi arttı)' : miss}`);
+    }
     const gf = rw && rw.gifts;
     if (gf) {
       if (gf.level > 0) bits.push(`Seviye +${gf.level}`);
@@ -2298,7 +2305,8 @@ export class HUD {
       const after = getRankedInfo(rk.lp);
       this.enRank.setText(rk.left ? 'MAÇTAN AYRILDIN' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
       const d = rk.delta;
-      this.enLp.setText(d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP');
+      const cutTxt = rk.partyCut > 0 ? `  (grup kesintisi -${rk.partyCut})` : '';
+      this.enLp.setText((d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP') + cutTxt);
       this.enLp.setColor(d > 0 ? PAL_CSS.ok : d < 0 ? PAL_CSS.danger : PAL_CSS.dim);
       if (after.index > before.index) {
         this.enLeague.setText(`TERFİ: ${before.label}  >>  ${after.label}`);
@@ -2477,14 +2485,14 @@ export class HUD {
     const bw = Math.floor((EL_W - 16 * 2 - 8 * 2) / 3);
     this._elBtnW = bw;
     this.elWatch = this._button('İZLE', bw, 48, () => this._startSpectate(), { depth: 92, fill: COLOR.btn, size: 14 });
-    this.elAgain = this._button('YENİDEN OYNA', bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
+    this.elAgain = this._button(this._againLabel(), bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
     this.elExit = this._button('ÇIK', bw, 48, () => this._elExit(), { depth: 92, fill: COLOR.btnDanger, size: 14 });
     // izleme çubuğu (üstte, haritayı kapatmaz)
     this.spBar = this._rect(10, 52, COLOR.panel, 0.94, 60, null);
     this.spIc = this._icon('eye', 16, THEME.gold, 61);
     this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
     this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
-    this.spAgain = this._button('YENİDEN OYNA', 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
+    this.spAgain = this._button(this._againLabel(), 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
     this.spExit = this._button('ÇIK', 60, 44, () => this._elExit(), { depth: 61, fill: COLOR.btnDanger, size: 12 });
     this._setElimView('none');
     this._unsubs.push(
@@ -2535,6 +2543,11 @@ export class HUD {
 
   _startSpectate() {
     if (this.elState === 'modal') this._setElimView('spectate');
+  }
+
+  /** Maça lobiden girildiyse tekrar oyna düğmeleri LOBİYE DÖN yazar (Revizyon 94). */
+  _againLabel() {
+    return this.scene && typeof this.scene.againLabel === 'function' ? this.scene.againLabel() : 'YENİDEN OYNA';
   }
 
   _elRejoin() {

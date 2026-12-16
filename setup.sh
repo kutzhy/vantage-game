@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (143 dosya)"
+echo "VANTAGE kurulumu başlıyor... (148 dosya)"
 
 # Revizyon 50: R49 ile eklenen Vitrin.js kaldirildi (varsa sil)
 rm -f js/ui/Vitrin.js
@@ -2220,6 +2220,33 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 - `c1/t45.mjs` — tepki listesi açıkken düğme KAPAT.
 - `c1/t37.mjs` — saat sabitlenir (gece yarısı bağımlılığı yok).
 - `s1/t137.mjs` — karakol yavaşlatması (gerçek savaş motoru), karakolun yıkılması, yığın geliri (pasif, kamyon, gemi).
+- `c1/t140.mjs` — eğitimde ATLA yok, 11 adım sunucu listesiyle aynı, takılma güvenlik ağları.
+- `c1/t98.mjs` — eğitim istemci akışı (ATLA'sız): brifing, 11 adım sırayla, zafer, bitiş kartı.
+
+
+## Revizyon 94 testleri
+
+- `s1/t138.mjs` — lobi sunucusu (114 kontrol): `PartyStore` kuralları (davet, kod, hazır onayı, lider devri, mod sınırları, lig farkı), 10 / 5 üye sınırı, yer ayırma ve aynı odaya atomik giriş, yabancıların girememesi, ittifak yok, Hızlı XP bonusu, Dereceli LP kesintisi, özel maç (ödülsüz, anında başlama, yapay zekâ doldurma), çevrimdışı / çıkış, kaynak korumaları.
+- `c1/t141.mjs` — lobi istemcisi (~100 kontrol): sebep / olay metinleri, `ClientWorld` durumu ve `joinLobby` yükü, `PartyRouter`, `GameScene.init`, Sosyal > LOBİ sekmesi (kurma, kodla katılma, davet, mod, özel maç ayarı, hazır onayı, onaylı çıkarma / devir / ayrılma, davet satırları), Menü LOBİ düğmesi ve davet penceresi.
+- `c1/t115.mjs` — Sosyal sekme sayısı 5 (LOBİ eklendi).
+- Sunucu paketi beklenen sonuç: 68 dosya `code=0`; istemci paketi: 104 grup, 6879 kontrol, 0 hata.
+
+
+## Revizyon 95 testleri
+
+Sunucu paketi (`/tmp/s1`): `s1/t139.mjs` (119 kontrol): klan veri tabloları (seviye, KP formülü, hedef ölçekleme, sandık tablosu, lig), `server/clanProgress.js` birim testleri (KP yazımı, görev kalıcılığı, "birlikte" tekilleştirme, sandık alma + sıralı kozmetik + yedek Jeton, hafta dönüşü + geçen hafta toleransı, kişi başı tavan, seviye atlama, sıralama: lig süzgeci / geçen hafta / ilk 20 + kendi sıran), `ClanStore` kalıcılığı (eski kayıt yükleme, ayrılma / silme), soket akışları (hafta, alma, sıralama), gerçek lobi maçı (2 klan üyesi -> `reward.clan`, birlikte = 1), özel maç ve AFK maç KP vermez, hız sınırı, kaynak korumaları. `s1/t47.mjs`: `addTokens(` izin listesine `clanProgress.js` eklendi.
+
+İstemci paketi (`/tmp/c1`): `c1/t142.mjs` (86 kontrol): `fmtNum` / `leftText`; sebep metinleri; Sosyal > KLAN: `KLANIM | HAFTA | SIRALAMA` (klansızda `KLAN ARA | SIRALAMA`), seviye kartı, 3 görev, 3 sandık ve durumları, SANDIKLARI AL (toast: Jeton + kozmetik adı, red mesajı, pasif düğmeler, geçen hafta sandığı), SIRALAMA (yük, süzgeçler, boş durum, hata, eski cevabın yeni süzgeci ezmemesi), emoji / ünlem / TAMAM / İPTAL yok, en küçük yazı 11 px; R94 mükemmelleştirme: `returnToParty` / `againLabel` / `rejoinLobby`, Menü `_partyRedirect`, `HUD._refreshEnd` ile uçtan uca maç sonu satırları (özel maç, grup bonusu, klan KP / seviye / görev / tavan, LP kesintisi).
+
+Çalıştırma: `cd /tmp && bash runall.sh c1` -> `DIR=c1 suites=105 checks=6965 fails=0`; sunucu: 69 dosya, hepsi `code=0`. Not: `t46` / `t48` işlemci yüküne duyarlıdır; paralel çalışırken seyrek zaman aşımı verirse tek başına yeniden çalıştırın (`node t48.mjs`).
+
+Cihazda elle deneme listesi (R95):
+1. Klan sekmesi: KLANIM / HAFTA / SIRALAMA geçişleri; HAFTA'da yükleme sonrası görev ve sandıklar.
+2. Klan üyesi maç oyna (en az 2 sayılan maç): maç sonu kartında "Klan puanı +N"; HAFTA'da puanın arttığı.
+3. SANDIKLARI AL: Jeton cüzdana düşer, aynı sandık ikinci kez alınamaz.
+4. SIRALAMA: GEÇEN HAFTA ve lig süzgeçleri; kendi klan satırı vurgulu.
+5. Lobiden maça gir: bitişte düğme LOBİYE DÖN; dolu lobideyken HIZLI MAÇ -> LOBİ yönlendirmesi.
+
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2869,6 +2896,29 @@ export const DIPLOMACY = Object.freeze({
 });
 
 // ---------------------------------------------------------------------
+// LOBİ / BİRLİKTE OYUN (Revizyon 94): sunucu (server/party.js) ve istemci (SocialScene LOBİ sekmesi) ortak sayılar
+// ---------------------------------------------------------------------
+export const PARTY_RULES = Object.freeze({
+  casualMax: 10,          // Hızlı maç: lobide en çok 10 arkadaş
+  rankedMax: 5,           // Dereceli: en çok 5
+  customMax: 20,          // Özel maç: kurucunun seçebileceği en yüksek kapasite
+  customMin: 2,
+  customDefault: 10,
+  customAi: Object.freeze(['full', 'half', 'off']), // yapay zekâ doldurma: 60'a kadar / 30'a kadar / kapalı (yalnız insanlar)
+  customHalfTarget: 30,
+  inviteTtlMs: 60000,     // davet süresi
+  readyTtlMs: 30000,      // hazır onayı penceresi
+  reserveTtlMs: 20000,    // oda yeri ayırma süresi (üyelerin girişi için)
+  offlineGraceMs: 60000,  // çevrimdışı üye bu süre sonra lobiden düşer
+  maxPendingInvites: 8,   // bir oyuncuya aynı anda bekleyen davet
+  codeLength: 5,
+  rankedTierGap: 3,       // Dereceli lobide en çok 3 kademe lig farkı
+  lpCutPerMate: 0.05,     // grupla kazanılan LP'den kişi başı kesinti
+  lpCutMax: 0.20,
+  casualXpBonus: 0.10,    // Hızlı maçta 2+ lobi üyesi aynı odadaysa XP bonusu
+});
+
+// ---------------------------------------------------------------------
 // 7) LOBİ & MAÇ DÜZENİ (sunucu tarafından kullanılır)
 // ---------------------------------------------------------------------
 export const LOBBY = Object.freeze({
@@ -3272,14 +3322,17 @@ export function rankedLpDelta(placement, total = LOBBY.maxPlayers, lp = 0) {
 // ---------------------------------------------------------------------
 export const NET_EVENTS = Object.freeze({
   // İstemci -> Sunucu
-  LOBBY_JOIN: 'lobby:join',         // { name, mode: 'casual'|'ranked' }
+  LOBBY_JOIN: 'lobby:join',         // { name, mode: 'casual'|'ranked'|'custom', partyId? }
   LOBBY_LEAVE: 'lobby:leave',
+  PARTY_ACT: 'party:act',           // { action:'sync'|'create'|'invite'|'respond'|'join_code'|'leave'|'kick'|'leader'|'mode'|'custom'|'ready'|'start', ... } -> { ok, reason?, party, invites }
 
   // Sunucu -> İstemci
   LOBBY_JOINED: 'lobby:joined',
   LOBBY_UPDATE: 'lobby:update',
   LOBBY_TICK: 'lobby:tick',
   LOBBY_ERROR: 'lobby:error',
+  PARTY_STATE: 'party:state',       // { party|null, invites[] } (lobi durumu değişince)
+  PARTY_GO: 'party:go',             // { partyId, mode } (lider başlattı: lobiye gir)
   MATCH_START: 'match:start',
   MATCH_SUDDEN_DEATH: 'match:suddenDeath',
   MATCH_END: 'match:end',
@@ -3325,6 +3378,9 @@ export const NET_EVENTS = Object.freeze({
   SOCIAL_CLAN_CREATE: 'social:clan_create',// { name, tag, emblem, desc, type } -> { ok, clan } (100 Jeton)
   SOCIAL_CLAN_JOIN: 'social:clan_join',    // { id }
   SOCIAL_CLAN_ACT: 'social:clan_act',      // { action:'leave'|'accept'|'decline'|'promote'|'demote'|'kick', key }
+  SOCIAL_CLAN_WEEK: 'social:clan_week',    // () -> { ok, level, kp, week, league, missions, chests, claimable }  (Revizyon 95)
+  SOCIAL_CLAN_CLAIM: 'social:clan_claim',  // () -> { ok, jeton, cosmetics, tiers }  haftalık sandıkları al
+  SOCIAL_CLAN_RANK: 'social:clan_rank',    // { scope:'week'|'prev', league:-1..3 } -> { ok, rows, mine, total }
   SOCIAL_CHAT_LIST: 'social:chat_list',    // { since } -> { ok, messages:[{id,t,pid,name,text,quick?}], role }
   SOCIAL_CHAT_SEND: 'social:chat_send',    // { text } | { quick:id } -> { ok, message }
   SOCIAL_BLOCK: 'social:block',            // { action:'block'|'unblock'|'mute'|'unmute', key:pid }
@@ -5146,6 +5202,7 @@ import { Haptics } from './utils/Haptics.js';
 import { GameSettings } from './systems/GameSettings.js';
 import { loadFonts } from './ui/Theme.js';
 import { installBackButton } from './utils/BackButton.js';
+import { installPartyRouter } from './utils/PartyRouter.js';
 import { fadeTo } from './utils/Transitions.js';
 import { AgeGate } from './systems/AgeGate.js';
 
@@ -5251,6 +5308,7 @@ async function boot() {
   game = new Phaser.Game(config);
   window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
   installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
+  installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
   // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
   setTimeout(hideBootScreen, 6000);
   applyOrientationState();
@@ -5503,6 +5561,9 @@ export class GameScene extends Phaser.Scene {
   /** MenuScene'den { mode: 'casual' | 'ranked' } gelir. */
   init(data) {
     this.matchMode = data && data.mode === 'ranked' ? 'ranked' : 'casual';
+    // Revizyon 94: lobiden gelen giriş (aynı odaya birlikte) ve ÖZEL MAÇ (ödülsüz)
+    this.partyId = data && typeof data.partyId === 'string' ? data.partyId : null;
+    this.matchCustom = !!(data && data.custom === true && this.partyId);
   }
 
   // -------------------------------------------------------------------
@@ -5606,7 +5667,7 @@ export class GameScene extends Phaser.Scene {
 
     // Bağlan ve lobiye gir (Ranked / Casual)
     this.network.connect();
-    this.world.joinLobby(this.matchMode || 'casual');
+    this.world.joinLobby(this.matchCustom ? 'custom' : (this.matchMode || 'casual'), { partyId: this.partyId });
     // Revizyon 56: yükleme ekranı (ilerleme çubuğu + ipuçları) bu sahnenin ÜSTÜNE biner; bağlantı / lobi hazır olunca kendini kapatır
     if (this.scene && typeof this.scene.launch === 'function') {
       this.scene.launch('LoadingScene');
@@ -7638,11 +7699,30 @@ export class GameScene extends Phaser.Scene {
     fadeTo(this, 'MenuScene');
   }
 
-  /** Elendikten sonra "YENİDEN OYNA": çık ve aynı modda yeni lobiye gir (sahne değişmez). */
+  /**
+   * Elendikten / maç bittikten sonra "YENİDEN OYNA": çık ve aynı modda yeni lobiye gir (sahne değişmez).
+   * Revizyon 94: maça LOBİDEN girildiyse (partyId) herkes lobiye döner; BAŞLAT'ı lider yeniden basar.
+   * Özel maç hiçbir zaman herkese açık odaya düşmez: lobi dağılmışsa ana menüye dönülür.
+   */
   rejoinLobby() {
     this.cancelBombTargeting();
     this.cancelBuildDrag();
+    if (this.partyId) { this.returnToParty(); return; }
     this.world.leaveAndRejoin();
+  }
+
+  /** Lobiye dön (lobi hâlâ varsa Sosyal > LOBİ, yoksa ana menü). */
+  returnToParty() {
+    this.cancelBombTargeting();
+    this.cancelBuildDrag();
+    this.world.leaveToMenu();
+    if (this.world.party) fadeTo(this, 'SocialScene', { tab: 'lobby' });
+    else fadeTo(this, 'MenuScene');
+  }
+
+  /** Maç sonu kartındaki düğme etiketi: lobiden girildiyse LOBİYE DÖN. */
+  againLabel() {
+    return this.partyId ? 'LOBİYE DÖN' : 'YENİDEN OYNA';
   }
 
   /** Fare ile hedefleme: kilitlenmediyse imleç fareyi izler. */
@@ -8328,6 +8408,7 @@ import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
 import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
+import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
 import { STORE_CONFIG } from '../config.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
@@ -8416,6 +8497,8 @@ export class MenuScene extends Phaser.Scene {
     this.network.refreshAccount(); // maçtan dönünce güncel Jeton / XP (sunucu cüzdanı)
 
     this._unsubs.push(this.world.on('profile', () => { this._refresh(); this._watchUnlocks(); }));
+    this._partyDirty = true;
+    this._unsubs.push(this.world.on('party', () => { this._partyDirty = true; this._refreshLobbyBtn(); })); // R94: gelen davet penceresi
     this._watchUnlocks();
     this._unsubs.push(this.network.on('status', () => this._refreshConnection()));
     if (this.audio) this._unsubs.push(this.audio.on('change', () => this._refreshSound()));
@@ -8561,6 +8644,8 @@ export class MenuScene extends Phaser.Scene {
     this.invBtn = tab(SECTIONS.inventory.label, SECTIONS.inventory.deep, () => this._openInventory(), 'flag');
     this.questBtn = tab('GÖREVLER', SECTIONS.quests.deep, () => this._openQuests(), 'target');
     this.leaderBtn = tab(SECTIONS.leaderboard.label, SECTIONS.leaderboard.deep, () => this._openLeaderboard(), 'star');
+    // Revizyon 94: LOBİ (birlikte oyun) - HIZLI MAÇ'ın solunda; yer yoksa gizlenir (Sosyal > LOBİ her zaman açıktır)
+    this.lobbyBtn = button(this, 'LOBİ', 140, 64, () => this._openLobby(), { fill: SECTIONS.social.deep, size: 14, audio: a, display: true, wrap: true });
     this.socialBtn = tab(SECTIONS.social.label, SECTIONS.social.deep, () => this._openSocial(), 'star');
     this.tabs = [
       { key: 'season', btn: this.seasonBtn },
@@ -8752,6 +8837,10 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.txt.setFontSize(Math.round(Math.min(22, 14 + rankedH * 0.12)));
     this.rankedBtn.setPos(Math.round((W - rankedW) / 2), rankedY);
     this._bigRect = { x: Math.round((W - startW) / 2), y: startY, w: startW, h: startH };
+    const lbW = Math.min(150, this._bigRect.x - 16);
+    const lbShow = lbW >= 96;
+    this.lobbyBtn.setVisible(lbShow);
+    if (lbShow) { this.lobbyBtn.resize(lbW, startH); this.lobbyBtn.setPos(this._bigRect.x - 8 - lbW, startY); }
 
     // --- Başlık: kartın altı ile HIZLI MAÇ arasında
     const topFree = 8 + 76 + 6;
@@ -8896,6 +8985,7 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
 
     this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    this._refreshLobbyBtn();
     this._refreshOffers();
     this._applyTutLock();
     // Günlük ödül / teklif hazırsa mağaza sekmesinde hediye simgesi
@@ -9022,7 +9112,55 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _start() {
     if (this._busy) return;
+    if (this._partyRedirect()) return;
     fadeTo(this, 'GameScene', { mode: 'casual' }); // GameScene lobiye girer
+  }
+
+  /** Başkalarıyla dolu bir lobideyken tek başına kuyruğa girilmez: maç lobiden başlatılır (lobiden ayrılmak serbest). */
+  _partyRedirect() {
+    const pt = this.world.party;
+    if (!pt || pt.members.length < 2) return false;
+    this.toasts.show('Lobideyken maç Sosyal > LOBİ ekranından başlatılır.', 'info');
+    this._openLobby();
+    return true;
+  }
+
+  // ---- LOBİ (Revizyon 94)
+  _openLobby() {
+    if (this._busy || this._tutLocked() || (this.modal && this.modal.isOpen)) return;
+    fadeTo(this, 'SocialScene', { tab: 'lobby' });
+  }
+
+  /** LOBİ düğmesi etiketi: lobideyken üye sayısı, davet varken DAVET (n). */
+  _refreshLobbyBtn() {
+    if (!this.lobbyBtn) return;
+    const w = this.world;
+    const live = w.partyInvites.filter((iv) => iv.expiresAt > Date.now()).length;
+    let label = 'LOBİ';
+    if (w.party) label = `LOBİ ${w.party.members.length} / ${w.party.cap}`;
+    else if (live) label = `DAVET (${live})`;
+    this.lobbyBtn.setLabel(label);
+    this.lobbyBtn.setFill(w.party || live ? THEME.greenDeep : SECTIONS.social.deep);
+  }
+
+  /** Gelen lobi davetini sor (her davet bir kez): KATIL -> lobiye geçilir, REDDET -> reddedilir. */
+  _promptInvite() {
+    if (this.world.party) return; // zaten bir lobide: yeni davet Sosyal > LOBİ'de beklemez, sorulmaz
+    const iv = this.world.nextInvitePrompt();
+    if (!iv) return;
+    const again = () => { this._partyDirty = true; };
+    this.modal.confirm({
+      title: 'LOBİ DAVETİ',
+      body: `${iv.fromName} lobiye çağırıyor.\n${PARTY_MODE_LABEL[iv.mode] || 'LOBİ'}  •  ${iv.members} / ${iv.cap} kişi`,
+      yesLabel: 'KATIL', noLabel: 'REDDET',
+      onYes: async () => {
+        const res = await this.world.partyAct({ action: 'respond', partyId: iv.partyId, accept: true });
+        if (!this._alive) return;
+        if (res.ok) fadeTo(this, 'SocialScene', { tab: 'lobby' });
+        else { this.toasts.show(partyReasonText(res), 'info'); again(); }
+      },
+      onNo: async () => { await this.world.partyAct({ action: 'respond', partyId: iv.partyId, accept: false }); again(); },
+    });
   }
 
   _openRanked() {
@@ -9032,6 +9170,7 @@ export class MenuScene extends Phaser.Scene {
 
   _startRanked() {
     if (this._busy) return;
+    if (this._partyRedirect()) return;
     const w = this.world;
     if (!w.isRankedUnlocked()) {
       const left = Math.max(1, RANKED.unlockLevel - w.getLevel());
@@ -9149,6 +9288,7 @@ export class MenuScene extends Phaser.Scene {
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
+    if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {
       this.nameFlame.clear();
     } else {
@@ -13042,6 +13182,12 @@ export class ClientWorld extends Emitter {
     this.map = GameMap.createWorld();
 
     this.phase = 'idle';
+    this.party = null;          // Revizyon 94: lobi (birlikte oyun) görünümü: sunucudan gelir
+    this.partyInvites = [];     // bana gelen lobi davetleri
+    this.partyAt = 0;           // son lobi güncellemesinin yerel zamanı (hazır onayı sayacı için)
+    this._partyEvtAt = 0;
+    this._partySynced = false;
+    this._promptedInvites = new Set();
     this.roomId = null;
     this.youOwner = 0; // 0 = henüz bilinmiyor
     this.lastLostTile = new Int32Array(256).fill(-1); // sahip -> kaybettiği son karo
@@ -13141,6 +13287,7 @@ export class ClientWorld extends Emitter {
   // Jeton / XP / bayrak değerleri SUNUCUDA tutulur. Yerel profil yalnızca sunucudan
   // gelen account:state ile güncellenir; istemci hiçbir bakiyeyi kendisi değiştirmez.
   _onAccountState(p) {
+    if (p && p.ok && !this._partySynced && this.network && this.network.connected) this.partySync(); // Revizyon 94: lobi durumu (varsa) yeniden alınır
     // Revizyon 86: sunucu bu sürümü artık kabul etmiyor -> sakin "GÜNCELLEME GEREKLİ" kartı (sahneler 'updateRequired' dinler)
     if (p && p.ok === false && p.reason === 'update_required') {
       this.updateRequired = { minVersion: typeof p.minVersion === 'string' ? p.minVersion.slice(0, 16) : '' };
@@ -13701,7 +13848,10 @@ export class ClientWorld extends Emitter {
   // -------------------------------------------------------------------
   _bindNetwork() {
     const n = this.network;
-    n.on('status', (status, info) => this.emit('connection', status, info));
+    n.on('status', (status, info) => {
+      if (status !== 'connected') this._partySynced = false; // bağlantı yenilenince lobi durumu yeniden istenir
+      this.emit('connection', status, info);
+    });
     n.on('sessionLost', () => {
       this._setPhase('idle');
       this.emit('toast', { text: 'Bağlantı oturumu kaybedildi. Lobiye dönülüyor…', kind: 'warn' });
@@ -13735,7 +13885,50 @@ export class ClientWorld extends Emitter {
     n.on(NET_EVENTS.TUTORIAL_PROGRESS, (p) => this._onTutorialProgress(p));
     n.on(NET_EVENTS.TUTORIAL_COMPLETE, (p) => this._onTutorialComplete(p));
     n.on(NET_EVENTS.ACCOUNT_STATE, (p) => this._onAccountState(p));
+    n.on(NET_EVENTS.PARTY_STATE, (p) => this._onPartyState(p));
+    n.on(NET_EVENTS.PARTY_GO, (p) => this.emit('partyGo', p && typeof p === 'object' ? p : {}));
     n.on(NET_EVENTS.SESSION_RESUMED, () => this.emit('toast', { text: 'Bağlantı yeniden kuruldu.', kind: 'good' }));
+  }
+
+  // -------------------------------------------------------------------
+  // LOBİ / BİRLİKTE OYUN (Revizyon 94): kurallar sunucuda (server/party.js); burası durumu tutar ve olay yayar
+  // -------------------------------------------------------------------
+  _onPartyState(p) {
+    const pr = p && typeof p === 'object' ? p : {};
+    this.party = pr.party && typeof pr.party === 'object' ? pr.party : null;
+    this.partyInvites = Array.isArray(pr.invites) ? pr.invites : [];
+    this.partyAt = this._clockMs();
+    const e = this.party && this.party.evt;
+    if (e && e.at !== this._partyEvtAt) { this._partyEvtAt = e.at; this.emit('partyEvent', e); }
+    this.emit('party');
+  }
+
+  /** Lobi işlemi (party:act). Cevap sunucu durumunu da taşır; ağ yoksa { ok:false, reason:'no_connection' }. */
+  async partyAct(payload) {
+    let res;
+    try {
+      res = await this.network.request(NET_EVENTS.PARTY_ACT, payload);
+    } catch (_) { res = null; }
+    if (!res || typeof res !== 'object') return { ok: false, reason: 'no_connection' };
+    if (res.reason === 'offline' && !('party' in res)) return { ok: false, reason: 'no_connection' }; // ağ katmanı: bağlı değil
+    if ('party' in res) this._onPartyState(res);
+    return res;
+  }
+
+  partySync() {
+    this._partySynced = true;
+    return this.partyAct({ action: 'sync' });
+  }
+
+  /** Henüz sorulmamış ilk lobi davetini döndürür (her davet bir kez sorulur). */
+  nextInvitePrompt() {
+    for (const iv of this.partyInvites) {
+      if (iv.expiresAt <= Date.now()) continue;
+      if (this._promptedInvites.has(iv.partyId)) continue;
+      this._promptedInvites.add(iv.partyId);
+      return iv;
+    }
+    return null;
   }
 
   _setPhase(phase) {
@@ -13751,7 +13944,9 @@ export class ClientWorld extends Emitter {
    * Lobiye gir (profildeki isim ile). mode: 'casual' | 'ranked'.
    * Verilmezse son seçilen mod kullanılır ("YENİDEN OYNA" aynı modda devam eder).
    */
-  joinLobby(mode = this.mode || 'casual') {
+  joinLobby(mode = this.mode || 'casual', opts = {}) {
+    // Revizyon 94: 'custom' (özel maç) ve partyId (lobi üyesi girişi) yalnızca sunucuya gider; oyun içi mod 'casual' kalır
+    const wire = mode === 'custom' ? 'custom' : (mode === 'ranked' ? 'ranked' : 'casual');
     this.mode = mode === 'ranked' ? 'ranked' : 'casual';
     // Önceki maçtan kalan kimlik temizlenir: sunucu lobiyi reddederse (LOBBY_ERROR) takılı kalma
     this.you = null;
@@ -13770,7 +13965,8 @@ export class ClientWorld extends Emitter {
       name: this.profile.name,
       rankIndex: this.getRank().rankIndex,
       flag: this.profile.equippedFlag, // bilgi amaçlı: sunucu kendi hesabındaki bayrağı kullanır
-      mode: this.mode,
+      mode: wire,
+      partyId: opts && typeof opts.partyId === 'string' ? opts.partyId : undefined,
       tutorialDone: this.profile.hasCompletedTutorial === true || this.tutorialDoneLocal(), // Revizyon 53: bir kez bitirilen eğitim bir daha açılmaz
       tutorialReplay: this._tutorialReplay === true, // Revizyon 57: Eğitimi Tekrarla
     });
@@ -18238,6 +18434,8 @@ const FORWARDED_EVENTS = [
   NET_EVENTS.SESSION_RESUMED,
   NET_EVENTS.SESSION_REJECTED,
   NET_EVENTS.ACCOUNT_STATE,
+  NET_EVENTS.PARTY_STATE,
+  NET_EVENTS.PARTY_GO,
 ];
 
 const ACCOUNT_KEY = 'vantage_account_v1';
@@ -22808,7 +23006,7 @@ export class HUD {
       fill: THEME.goldDeep,
       size: 13,
     });
-    this.enBtn = this._button('YENİDEN OYNA', EN_BTN_W, 48, () => this.world.joinLobby(), {
+    this.enBtn = this._button(this._againLabel(), EN_BTN_W, 48, () => (this.scene.partyId ? this.scene.returnToParty() : this.world.joinLobby()), {
       depth: 72,
       fill: COLOR.btnActive,
       size: 14,
@@ -23008,7 +23206,14 @@ export class HUD {
 
     // Ücretsiz Jeton: maç ödülü + tek seferlik hediyeler
     const bits = [];
+    if (rw && rw.custom) bits.push('Özel maç: XP, LP, Jeton ve klan puanı verilmez');
     if (rw && rw.matchTokens > 0) bits.push(`+${rw.matchTokens} Jeton (maç)`);
+    if (rw && rw.partyBonus > 0) bits.push(`Grup bonusu +${rw.partyBonus} XP`);
+    if (rw && rw.clan && rw.clan.kp === 0 && rw.clan.capped) bits.push('Klan puanı: haftalık tavan doldu');
+    if (rw && rw.clan && rw.clan.kp > 0) {
+      const miss = Array.isArray(rw.clan.missions) && rw.clan.missions.length ? '  (klan görevi tamamlandı)' : '';
+      bits.push(`Klan puanı +${rw.clan.kp}${rw.clan.levelUp ? '  (klan seviyesi arttı)' : miss}`);
+    }
     const gf = rw && rw.gifts;
     if (gf) {
       if (gf.level > 0) bits.push(`Seviye +${gf.level}`);
@@ -23031,7 +23236,8 @@ export class HUD {
       const after = getRankedInfo(rk.lp);
       this.enRank.setText(rk.left ? 'MAÇTAN AYRILDIN' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
       const d = rk.delta;
-      this.enLp.setText(d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP');
+      const cutTxt = rk.partyCut > 0 ? `  (grup kesintisi -${rk.partyCut})` : '';
+      this.enLp.setText((d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP') + cutTxt);
       this.enLp.setColor(d > 0 ? PAL_CSS.ok : d < 0 ? PAL_CSS.danger : PAL_CSS.dim);
       if (after.index > before.index) {
         this.enLeague.setText(`TERFİ: ${before.label}  >>  ${after.label}`);
@@ -23210,14 +23416,14 @@ export class HUD {
     const bw = Math.floor((EL_W - 16 * 2 - 8 * 2) / 3);
     this._elBtnW = bw;
     this.elWatch = this._button('İZLE', bw, 48, () => this._startSpectate(), { depth: 92, fill: COLOR.btn, size: 14 });
-    this.elAgain = this._button('YENİDEN OYNA', bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
+    this.elAgain = this._button(this._againLabel(), bw, 48, () => this._elRejoin(), { depth: 92, fill: COLOR.btnGood, size: 12 });
     this.elExit = this._button('ÇIK', bw, 48, () => this._elExit(), { depth: 92, fill: COLOR.btnDanger, size: 14 });
     // izleme çubuğu (üstte, haritayı kapatmaz)
     this.spBar = this._rect(10, 52, COLOR.panel, 0.94, 60, null);
     this.spIc = this._icon('eye', 16, THEME.gold, 61);
     this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
     this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
-    this.spAgain = this._button('YENİDEN OYNA', 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
+    this.spAgain = this._button(this._againLabel(), 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
     this.spExit = this._button('ÇIK', 60, 44, () => this._elExit(), { depth: 61, fill: COLOR.btnDanger, size: 12 });
     this._setElimView('none');
     this._unsubs.push(
@@ -23268,6 +23474,11 @@ export class HUD {
 
   _startSpectate() {
     if (this.elState === 'modal') this._setElimView('spectate');
+  }
+
+  /** Maça lobiden girildiyse tekrar oyna düğmeleri LOBİYE DÖN yazar (Revizyon 94). */
+  _againLabel() {
+    return this.scene && typeof this.scene.againLabel === 'function' ? this.scene.againLabel() : 'YENİDEN OYNA';
   }
 
   _elRejoin() {
@@ -26320,7 +26531,7 @@ cat > "js/ui/Tutorial.js" << '__VANTAGE_EOF__'
 //   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
-//   6) ATLA (9A): her adımda küçük ATLA düğmesi. Atlayan eğitim ödülünü (Jeton + XP) KAYBEDER (sunucu bayrağı kapatır, ödül vermez); onay istenir.
+//   6) ATLA YOK (Revizyon 93): eğitimde atlama düğmesi bulunmaz; her adım, istenen iş yapılınca kendiliğinden bir sonrakine geçer.
 // Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
 // İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
@@ -26406,7 +26617,7 @@ export class Tutorial {
     this.mode = mode;
     // wait | brief | run | celebrate | victory | card | off
     this.state = mode === 'casual' ? 'wait' : 'off';
-    this.card = null;          // bitiş kartı / ATLA onayı (ModalHost)
+    this.card = null;          // bitiş kartı (ModalHost)
     this.modals = null;
     this.step = 0;
     this.objs = [];
@@ -26427,13 +26638,12 @@ export class Tutorial {
     this._vicShown = false;
     this._attackEnded = false;
     this._rewardable = true;   // bu maçta ödül verilir mi (bayrak zaten kapalıysa: tekrar eğitimi / atlanmış, ödül yok)
-    this._skipped = false;
     this.learned = [];         // yapılan görevlerin kısa adları (bitiş özeti)
   }
 
   get active() { return this.state === 'brief' || this.state === 'run' || this.state === 'celebrate' || this.state === 'victory' || this.state === 'card'; }
 
-  /** Bitiş kartı ya da ATLA onayı açık mı? (HUD haritaya dokunuşu engeller) */
+  /** Bitiş kartı açık mı? (HUD haritaya dokunuşu engeller) */
   get cardOpen() { return !!this.card && this.card.isOpen; }
 
   // -------------------------------------------------------------------
@@ -26517,7 +26727,6 @@ export class Tutorial {
     this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
     this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
-    this.skipBtn = h._button('ATLA', 64, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1 });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
     // 3B: kısa metin balonu
     this.bBg = this._own(h._rect(120, 24, THEME.panel, 0.96, 96, null));
@@ -26543,7 +26752,6 @@ export class Tutorial {
     this._brShown(false);
     this._vicShow(false);
     this.showBtn.setVisible(false);
-    this.skipBtn.setVisible(false);
   }
 
   _boxWidth() {
@@ -26572,7 +26780,6 @@ export class Tutorial {
     this._barW = bw;
     this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
-    this.skipBtn.setPos(x + bw - 64 - 10, y + bh - BTN_H - 8);
     this._layoutBrief();
     this._layoutVictory();
   }
@@ -26600,12 +26807,11 @@ export class Tutorial {
     this._setBox(`GÖREV ${step + 1}/${TOTAL}`, s.title, this._far && s.bodyFar ? s.bodyFar : s.body, PAL.ok);
   }
 
-  /** Görev kutusunu (ve ATLA düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
+  /** Görev kutusunu göster / gizle; yalnızca durum değişince dokunulur. */
   _boxShown(v) {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
     [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
-    this.skipBtn.setVisible(v);
   }
 
   _bubbleShown(v) {
@@ -26625,8 +26831,6 @@ export class Tutorial {
     this._relayout();
     this._brShown(true);
     this._boxShown(false);
-    this.skipBtn.setVisible(true); // ATLA brifingde de var
-    this.skipBtn.setPos(this.hud.w - 64 - 10, TOP_H + 8);
     if (!this._brTap) {
       this._brTap = true;
       this.brDim.setInteractive();
@@ -26665,7 +26869,7 @@ export class Tutorial {
 
   _tickBrief(delta) {
     if (this.hud.w !== this._lw || this.hud.h !== this._lh) this._relayout();
-    if (this.cardOpen) return; // ATLA onayı açıkken süre durur
+    if (this.cardOpen) return; // kart açıkken süre durur
     this._briefLeft -= delta;
     if (this._briefLeft <= 0) { this._beginRun(); return; }
     this.hud._resizeRect(this.brBar, Math.max(1, Math.round((this._brBarW || 0) * (this._briefLeft / BRIEF_MS))), 4);
@@ -26775,7 +26979,6 @@ export class Tutorial {
     this._boxShown(false);
     this._bubbleShown(false);
     this.showBtn.setVisible(false);
-    this.skipBtn.setVisible(false);
     this.g.clear();
     this._releaseLock(); // zafer anında oyuncu serbest
     this.hud.tutLock = null;
@@ -26824,9 +27027,6 @@ export class Tutorial {
     this.vSub.setPosition(x + 18, y + 12 + this.vTxt.height + 4);
   }
 
-  // -------------------------------------------------------------------
-  // 9A: ATLA (ödül kaybı; onay ister)
-  // -------------------------------------------------------------------
   _ensureModals() {
     if (!this.card) this.card = new ModalHost(this.scene, { audio: this.hud.audio, depth: 100 });
     if (!this.modals) this.modals = new TutorialModals(this.scene, this.card, { audio: this.hud.audio });
@@ -26834,29 +27034,6 @@ export class Tutorial {
 
   _rewardText() {
     return `+${TUTORIAL.rewardTokens} Jeton, +${TUTORIAL.rewardXp} XP`;
-  }
-
-  _askSkip() {
-    if (this.state === 'off' || this.state === 'card' || this.cardOpen) return;
-    this._ensureModals();
-    const body = this._rewardable
-      ? `Eğitimi atlarsan eğitim ödülünü (${this._rewardText()}) KAYBEDERSİN. Bu ödül bir daha verilmez.\n\nYine de atlamak istiyor musun?`
-      : 'Eğitimi bırakmak istiyor musun? (Bu tekrar eğitimi ödül vermez.)';
-    this.card.confirm({
-      title: 'EĞİTİMİ ATLA?',
-      body,
-      yesLabel: 'ATLA',
-      noLabel: 'DEVAM ET',
-      danger: true,
-      onYes: () => this._doSkip(),
-      onNo: () => {},
-    });
-  }
-
-  _doSkip() {
-    this._skipped = true;
-    if (this._rewardable && typeof this.world.skipTutorial === 'function') this.world.skipTutorial();
-    this._showEndCard();
   }
 
   // -------------------------------------------------------------------
@@ -26873,7 +27050,7 @@ export class Tutorial {
     this._cardAge = 0;
     this._ensureModals();
     this.modals.endCard({
-      title: this._skipped ? 'EĞİTİM ATLANDI' : 'EĞİTİM TAMAM',
+      title: 'EĞİTİM TAMAM',
       body: this._cardBody(),
       onPlay: () => this._cardPlay(),
       onMenu: () => this._cardMenu(),
@@ -26882,10 +27059,9 @@ export class Tutorial {
   }
 
   _cardBody() {
-    const did = !this._skipped && this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
+    const did = this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
     let reward;
-    if (this._skipped) reward = this._rewardable ? 'Eğitim atlandı: ödül verilmedi.' : 'Eğitim bırakıldı.';
-    else if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
+    if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
     else {
       const r = this.world.tutorialReward;
       reward = r ? `Ödül: +${r.tokens} Jeton, +${r.xp} XP` : `Ödül: ${this._rewardText()}`;
@@ -26933,7 +27109,6 @@ export class Tutorial {
     this._boxShown(false);
     this._bubbleShown(false);
     if (this.showBtn) this.showBtn.setVisible(false);
-    if (this.skipBtn) this.skipBtn.setVisible(false);
   }
 
   // -------------------------------------------------------------------
@@ -31995,6 +32170,7 @@ import {
   getModeRules,
   dayKey,
   TUTORIAL,
+  PARTY_RULES,
 } from '../js/config.js';
 import {
   GameMap,
@@ -32021,10 +32197,11 @@ import { AccountStore } from './database.js';
 import { MatchLedger, applyMatch as applyMatchProgress } from './progress.js';
 import { awardMatchSeasonXp } from './season.js';
 import { ReportLedger, buildMatchReport, reportFor, mvpCategoriesOf } from './matchReport.js';
-import { applyCareer, recordName } from './career.js';
-import { Leaderboard } from './leaderboard.js';
+import { applyCareer, recordName, nameOf } from './career.js';
+import { Leaderboard, publicId } from './leaderboard.js';
+import { PartyStore, partyXp, applyPartyLp } from './party.js';
 import {
-  ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount,
+  ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount, relationOf, isBlockedBetween,
 } from './social.js';
 import { TutorialTracker, stepForAttack } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
@@ -32165,6 +32342,9 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.SOCIAL_CLAN_CREATE]: { scope: 'account', max: 6, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CLAN_JOIN]: { scope: 'account', max: 15, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CLAN_ACT]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_WEEK]: { scope: 'account', max: 40, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_CLAIM]: { scope: 'account', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_RANK]: { scope: 'account', max: 30, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CHAT_LIST]: { scope: 'account', max: 60, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CHAT_SEND]: { scope: 'account', max: 30, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_BLOCK]: { scope: 'account', max: 30, windowMs: 60_000 },
@@ -32173,6 +32353,7 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.SOCIAL_INVITE]: { scope: 'account', max: 20, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_INVITE_REDEEM]: { scope: 'account', max: 8, windowMs: 60_000 },
   [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.PARTY_ACT]: { scope: 'account', max: 90, windowMs: 60_000 },
   [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.NET_PING]: { scope: 'socket', max: 30, windowMs: 60_000 }, // ön plana dönüş canlılık sorgusu (zombi soket)
 });
@@ -32248,13 +32429,16 @@ const rooms = new Map();
  * @property {Game|null} game
  */
 
-function createRoom(mode = 'casual', { tutorial = false, replay = false } = {}) {
+function createRoom(mode = 'casual', { tutorial = false, replay = false, custom = null } = {}) {
   /** @type {Room} */
   const room = {
     id: `room_${randomUUID().slice(0, 8)}`,
     mode, // 'casual' | 'ranked'
     tutorial: tutorial ? new TutorialTracker() : null, // İlk maç eğitimi odası (Revizyon 28): özel, botlara karşı, güvenli
     tutorialReplay: !!(tutorial && replay), // Revizyon 57: "Eğitimi Tekrarla": ödül ve XP YOK (tekrarla ödül avlanamaz)
+    custom: custom || null, // Revizyon 94: ÖZEL MAÇ (özel oda; XP / LP / görev / klan puanı YOK): { capacity, ai }
+    expect: null,           // özel maçta beklenen hesaplar: hepsi girince maç hemen başlar
+    reserved: new Map(),    // Revizyon 94: lobi üyeleri için ayrılan yerler (partyId -> { n, until })
     placements: new Map(), // ownerId -> sıra (ranked)
     state: 'lobby',
     players: new Map(),
@@ -32267,9 +32451,20 @@ function createRoom(mode = 'casual', { tutorial = false, replay = false } = {}) 
   return room;
 }
 
-function findOpenLobby(mode = 'casual') {
+/** Odada lobi üyeleri için ayrılmış (henüz girmemiş) yer sayısı; süresi dolan ayırmalar silinir. */
+function reservedIn(room, now = Date.now()) {
+  let n = 0;
+  for (const [k, r] of room.reserved) {
+    if (r.until <= now) { room.reserved.delete(k); continue; }
+    n += r.n;
+  }
+  return n;
+}
+
+function findOpenLobby(mode = 'casual', need = 1) {
   for (const room of rooms.values()) {
-    if (room.state === 'lobby' && !room.tutorial && room.mode === mode && room.players.size < LOBBY.maxPlayers) {
+    if (room.state === 'lobby' && !room.tutorial && !room.custom && room.mode === mode
+      && room.players.size + reservedIn(room) + need <= LOBBY.maxPlayers) {
       return room;
     }
   }
@@ -32314,6 +32509,7 @@ function serializeRoom(room) {
     roomId: room.id,
     mode: room.mode,
     tutorial: !!room.tutorial,
+    custom: !!room.custom,
     state: room.state,
     maxPlayers: room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers,
     countdown: room.countdown,
@@ -32363,7 +32559,12 @@ function stopLobbyCountdown(room) {
 // MAÇ KURULUMU: boş slotları Aktif AI Komutanlarla doldur
 // ---------------------------------------------------------------------
 function fillWithAI(room) {
-  const target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  let target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  if (room.custom) { // Revizyon 94: özel maçta kurucu yapay zekâ doldurmayı seçer (kapalı: yalnız insanlar; tek insan kaldıysa yarım)
+    const humans = humanCount(room);
+    if (room.custom.ai === 'off') target = humans >= 2 ? room.players.size : PARTY_RULES.customHalfTarget;
+    else if (room.custom.ai === 'half') target = Math.max(humans, PARTY_RULES.customHalfTarget);
+  }
   // Revizyon 48: her maçta rastgele, birbirinden FARKLI ve insan adlarıyla çakışmayan botlar (js/data/botNames.js)
   const names = pickBotNames(Math.max(0, target - room.players.size), [...room.players.values()].map((p) => p.name));
   let nameIdx = 0;
@@ -32841,7 +33042,12 @@ function grantMatchReward(room, p, acc, won, mvpCats = []) {
   p.rewarded = true;
   if (room.tutorialReplay) return { xp: 0, rankIndex: getRankFromXP(acc.xp).rankIndex, won: false, matchTokens: 0, xpBonus: 0 }; // Revizyon 57: tekrar eğitimi ödülsüz
   const aliveMs = p.eliminatedAtMs != null ? Math.min(p.eliminatedAtMs, g.elapsedMs) : g.elapsedMs;
-  const xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
+  let xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
+  let partyBonus = 0;
+  if (!room.tutorial && !room.custom && room.mode === 'casual') { // Revizyon 94: Hızlı maçta aynı lobiden 2+ kişi: %10 XP
+    const bx = partyXp(xp, partyMatesOf(room, p));
+    partyBonus = bx - xp; xp = bx;
+  }
   store.addXp(acc, xp);
   if (room.tutorial) {
     // Eğitim maçı (botlara karşı, güvenli): yalnızca katılım XP'si + maç sayacı. Zafer, kariyer, günlük Jeton ve XP x2 YOK.
@@ -32855,7 +33061,7 @@ function grantMatchReward(room, p, acc, won, mvpCats = []) {
   const perks = store.settleMatchPerks(acc, { xp, elapsedMs: aliveMs });
   return {
     xp: xp + perks.xpBonus, rankIndex: getRankFromXP(acc.xp).rankIndex, won,
-    matchTokens: perks.matchTokens, xpBonus: perks.xpBonus,
+    matchTokens: perks.matchTokens, xpBonus: perks.xpBonus, partyBonus,
   };
 }
 
@@ -32881,6 +33087,40 @@ function recordMatchProgress(room, p, acc, won) {
   // Sezon XP'si (Revizyon 25): yalnızca SAYILAN maçlardan; normal XP'den bağımsız
   if (res.counted) res.season = awardMatchSeasonXp(store, acc, { won, percent: sample.percent }, dayKey());
   return res;
+}
+
+/** Maç sırası: ranked'de kesinleşmiş sıra; aksi halde hayatta olanlar (kazanan, sonra toprak) ve geç elenenler önde. */
+function placementOf(room, p, winnerId) {
+  const known = room.placements && room.placements.get(p.ownerId);
+  if (Number.isInteger(known) && known >= 1) return known;
+  const g = room.game;
+  const key = (q) => {
+    const alive = g.troops.isAlive(q.ownerId);
+    const elim = q.eliminatedAtMs != null ? q.eliminatedAtMs : g.report.eliminatedAt(q.ownerId);
+    const ms = elim != null ? Math.min(elim, g.elapsedMs) : g.elapsedMs;
+    return [alive ? 1 : 0, q.ownerId === winnerId ? 1 : 0, alive ? (g.map.tileCount[q.ownerId] || 0) : 0, ms];
+  };
+  const better = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+  const mine = key(p);
+  let rank = 1;
+  for (const q of room.players.values()) if (q !== p && better(key(q), mine)) rank++;
+  return rank;
+}
+
+/** Klan puanı (Revizyon 95). Aynı lobiden (partyId) aynı klandan biri odadaysa "birlikte oynandı". */
+function awardClanForMatch(room, p, acc, winnerId) {
+  if (room.custom || room.tutorial || room.tutorialReplay || !clans.of(acc)) return null;
+  const g = room.game;
+  let together = false;
+  if (p.partyId) {
+    for (const q of room.players.values()) {
+      if (q === p || q.isAI || q.left || q.partyId !== p.partyId) continue;
+      const qa = store.get(q.accountId);
+      if (qa && clans.sameClan(acc, qa)) { together = true; break; }
+    }
+  }
+  const res = clans.awardMatch(acc, { percent: g.map.getConquestPercent(p.ownerId), placement: placementOf(room, p, winnerId), together, roomId: room.id });
+  return res ? { kp: res.kp, capped: res.capped, level: res.level, levelUp: res.levelUp, missions: res.missionsDone } : null;
 }
 
 function pushAccount(socketOrId, acc) {
@@ -32975,10 +33215,10 @@ function settleMatch(room, winnerId, reason, notified) {
   for (const p of room.players.values()) {
     if (p.isAI) continue;
     let acc = null;
-    let reward = { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null };
+    let reward = { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null, custom: !!room.custom };
     try {
       acc = store.get(p.accountId);
-      if (acc && g && !p.left && !p.adopted && !p.rewarded && longEnough && reason !== 'abandoned') {
+      if (acc && g && !room.custom && !p.left && !p.adopted && !p.rewarded && longEnough && reason !== 'abandoned') { // özel maç ödülsüz
         const won = winnerId !== null && winnerId === p.ownerId;
         reward = { ...reward, ...grantMatchReward(room, p, acc, won, report ? mvpCategoriesOf(report, p.ownerId) : []) };
       }
@@ -32993,9 +33233,11 @@ function settleMatch(room, winnerId, reason, notified) {
         if (gifts.total > 0) reward.gifts = gifts;
       }
       // Günlük görev + başarım sayaçları: ayrılan / AI'ya devredilen / terk edilen maçta işlenmez
-      if (acc && g && !room.tutorial && !p.left && !p.adopted && !p.progressed && reason !== 'abandoned') {
+      if (acc && g && !room.tutorial && !room.custom && !p.left && !p.adopted && !p.progressed && reason !== 'abandoned') {
         p.progressed = true;
         reward.progress = recordMatchProgress(room, p, acc, winnerId !== null && winnerId === p.ownerId);
+        // Revizyon 95: SAYILAN maç klan puanı getirir (katılım + sıra + bölge; galibiyet şart değil). Özel maç / eğitim yukarıda elenir.
+        if (reward.progress && reward.progress.counted) { const cr = awardClanForMatch(room, p, acc, winnerId); if (cr) reward.clan = cr; }
       }
     } catch (err) {
       console.error(`[${room.id}] oyuncu ödülü işlenemedi (diğer oyuncular etkilenmez):`, err);
@@ -33073,15 +33315,18 @@ function settleRanked(room, player, { leaving = false } = {}) {
   if (!acc) return null;
   const placement = room.placements.get(player.ownerId) ?? null;
   let want;
+  let partyCut = 0;
   if (placement === null) {
     if (!leaving) return null; // sıra henüz belli değil
     want = rankedLeavePenalty(acc.lp || 0);
   } else {
-    want = rankedLpDelta(placement, LOBBY.maxPlayers, acc.lp || 0);
+    const base = rankedLpDelta(placement, LOBBY.maxPlayers, acc.lp || 0);
+    want = applyPartyLp(base, partyMatesOf(room, player)); // Revizyon 94: grupla kazanılan LP kesilir (kayıp aynı)
+    partyCut = base - want;
   }
   player.rankedSettled = true;
   const r = store.applyLp(acc, want, { won: placement === 1 });
-  const res = { placement, delta: r.delta, lp: r.after, lpBefore: r.before, left: placement === null };
+  const res = { placement, delta: r.delta, lp: r.after, lpBefore: r.before, left: placement === null, partyCut };
   player.rankedResult = res;
   return res;
 }
@@ -33139,7 +33384,7 @@ function sweepRooms() {
     const zombie =
       room.state === 'ended' ||
       (room.state === 'playing' && !room.game) ||
-      (room.state === 'lobby' && humanCount(room) === 0);
+      (room.state === 'lobby' && humanCount(room) === 0 && reservedIn(room) === 0);
     if (!zombie) continue;
     console.warn(`[${room.id}] zombi oda temizleniyor (durum: ${room.state}).`);
     try {
@@ -33217,7 +33462,15 @@ function joinLobby(socket, rawPayload) {
     return;
   }
 
-  const mode = payload && payload.mode === 'ranked' ? 'ranked' : 'casual';
+  const wantCustom = payload.mode === 'custom';
+  const mode = payload.mode === 'ranked' ? 'ranked' : 'casual';
+  // Revizyon 94: lobi (birlikte oyun) girişi: yalnızca lider başlattıysa ve bu hesap beklenen üye ise geçerli
+  const partyRoute = typeof payload.partyId === 'string' ? parties.routeFor(acc.id, payload.partyId) : null;
+  const route = partyRoute && partyRoute.mode === (wantCustom ? 'custom' : mode) ? partyRoute : null;
+  if (wantCustom && !route) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'party_invalid', message: 'Lobi daveti geçersiz ya da süresi dolmuş.' });
+    return;
+  }
   if (LIVE.isMaintenance()) {
     socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'maintenance', message: LIVE.message });
     return;
@@ -33240,9 +33493,18 @@ function joinLobby(socket, rawPayload) {
   // İlk normal maç: eğitim tamamlanmadıysa tek insanlı, botlara karşı özel oda (Revizyon 28)
   const due = store.tutorialDue(acc);
   const replay = !due && payload.tutorialReplay === true; // Revizyon 57: bitirmiş / atlamış oyuncu eğitimi isteyerek tekrar oynar (ödülsüz)
-  const tutorialRoom = TUTORIAL_ENABLED && mode === 'casual' && (due || replay);
-  let room = tutorialRoom ? null : findOpenLobby(mode);
-  if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+  const tutorialRoom = !route && TUTORIAL_ENABLED && mode === 'casual' && (due || replay);
+  let room = null;
+  if (route) {
+    room = rooms.get(route.roomId) || null;
+    if (!room || room.state !== 'lobby') {
+      socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'party_invalid', message: 'Lobi odası artık yok, lider yeniden başlatmalı.' });
+      return;
+    }
+  } else {
+    room = tutorialRoom ? null : findOpenLobby(mode);
+    if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+  }
 
   const slot = freeSlot(room);
   if (slot === -1) {
@@ -33266,6 +33528,7 @@ function joinLobby(socket, rawPayload) {
     rankedSettled: false,
     rankedResult: null,
     accountId: acc.id,
+    partyId: route ? payload.partyId : null, // Revizyon 94: aynı lobiden gelenler (XP bonusu / Dereceli LP kesintisi)
     sessionId: randomUUID(),   // yeniden bağlanma anahtarı (= resumeToken)
     graceTimer: null,
     adopted: false,            // AI devraldı mı?
@@ -33278,6 +33541,11 @@ function joinLobby(socket, rawPayload) {
   accountRoom.set(acc.id, room.id);
   socket.join(room.id);
   socket.data.roomId = room.id;
+  if (route) { // ayrılan yer tüketildi; lobiye "girdi" bildirilir
+    const rs = room.reserved.get(payload.partyId);
+    if (rs) { rs.n -= 1; if (rs.n <= 0) room.reserved.delete(payload.partyId); }
+    try { pushParty(parties.markJoined(acc.id).touched); } catch (err) { console.error('[lobi] giriş bildirimi hatası:', err); }
+  }
 
   socket.emit(NET_EVENTS.LOBBY_JOINED, {
     you: serializePlayer(player),
@@ -33291,6 +33559,12 @@ function joinLobby(socket, rawPayload) {
 
   // İlk oyuncu girince 20 sn sayaç başlar.
   startLobbyCountdown(room);
+
+  // Özel maç: beklenen herkes girdiyse sayacı beklemeden başlat
+  if (room.custom && room.expect) {
+    room.expect.delete(acc.id);
+    if (room.expect.size === 0 && room.state === 'lobby') { startMatch(room); return; }
+  }
 
   // Tüm slotlar insanlarla dolduysa beklemeden başlat.
   if (!room.tutorial && room.players.size >= LOBBY.maxPlayers) {
@@ -33380,7 +33654,7 @@ function leaveRoom(socket, { explicit = false } = {}) {
         // Zaten ELENMİŞ oyuncu maçtan çıkarsa cezasızdır ve ödülü (XP / Jeton) yine işlenir.
         const eliminated = room.game && !room.game.troops.isAlive(player.ownerId);
         let rewarded = false;
-        if (eliminated && accLeft && !player.rewarded && room.game.elapsedMs >= PROGRESSION.minMatchSeconds * 1000) {
+        if (eliminated && accLeft && !room.custom && !player.rewarded && room.game.elapsedMs >= PROGRESSION.minMatchSeconds * 1000) {
           if (player.eliminatedAtMs == null) player.eliminatedAtMs = room.game.elapsedMs;
           grantMatchReward(room, player, accLeft, false);
           store.syncMilestones(accLeft);
@@ -33613,6 +33887,7 @@ function handleAccountLogout(socket, p, ack) {
   if (id) {
     if (socket.data.roomId) leaveRoom(socket, { explicit: true });
     else evictAccount(id, socket);
+    leavePartySafe(id); // Revizyon 94: çıkış yapan hesap lobiden de ayrılır
   }
   socket.data.accountId = null;
   done({ ok: true });
@@ -33636,6 +33911,7 @@ function handleAccountDelete(socket, p, ack) {
   }
   if (socket.data.roomId && socket.data.accountId === id) leaveRoom(socket, { explicit: true });
   evictAccount(id, socket);
+  leavePartySafe(id); // Revizyon 94: silinen hesap lobiden düşer
   const res = store.deleteAccount(id);
   if (!res.ok) return done({ ok: false, reason: res.reason });
   // Revizyon 84 (10-A): klan / sohbet / şikayet / arkadaş izleri de silinir; hesap dosyası iki kez yazılır (.bak da temiz kalsın).
@@ -33724,6 +34000,10 @@ const handleClanSearch = socialHandler((acc, q) => clans.search(acc, q));
 const handleClanCreate = socialHandler((acc, q) => clans.create(acc, q));
 const handleClanJoin = socialHandler((acc, q) => clans.join(acc, String(q.id || '')));
 const handleClanAct = socialHandler((acc, q) => clans.act(acc, String(q.action || ''), q.key));
+// Revizyon 95: klan haftası (görev / sandık / seviye), sandık alma, haftalık sıralama
+const handleClanWeek = socialHandler((acc) => clans.weekView(acc));
+const handleClanClaim = socialHandler((acc) => clans.claim(acc));
+const handleClanRank = socialHandler((acc, q) => clans.ranking(acc, q));
 /** Hafif sosyal işleyici: cüzdan eklemez, hesap durumu yaymaz (sohbet yoklaması 3 sn'de bir gelir). */
 function lightHandler(fn) {
   return (socket, p, ack) => {
@@ -34099,6 +34379,137 @@ function handleBomb(socket, p) {
 }
 
 // ---------------------------------------------------------------------
+// LOBİ / BİRLİKTE OYUN (Revizyon 94): mantık server/party.js; burası soket köprüsü + oda yeri ayırma.
+//   Lider BAŞLAT -> sunucu odada üyeler için yer AYIRIR (rezervasyon) -> üyelere PARTY_GO -> üyeler normal LOBBY_JOIN ile (partyId) girer.
+//   Otomatik ittifak YOK, doğuş normal. Özel maç: ödülsüz özel oda (XP / LP / görev / klan puanı yok).
+// ---------------------------------------------------------------------
+const parties = new PartyStore({
+  info: (id) => {
+    const a = store.get(id);
+    if (!a) return null;
+    return {
+      pid: publicId(a), name: nameOf(a), rankIndex: getRankFromXP(Number(a.xp) || 0).rankIndex, lp: Number(a.lp) || 0,
+      ranked: rankedAccess(a), tutorialDue: TUTORIAL_ENABLED && !!store.tutorialDue(a),
+    };
+  },
+  isOnline,
+  inRoom: (id) => accountRoom.has(id),
+  areFriends: (x, y) => { const a = store.get(x); const b = store.get(y); return !!a && !!b && relationOf(a, b) === 'friend'; },
+  blocked: (x, y) => { const a = store.get(x); const b = store.get(y); return !!a && !!b && isBlockedBetween(a, b); },
+});
+
+/** Aynı lobiden bu odada kaç insan var (kendisi dahil); lobi dışı oyuncu için 0. */
+function partyMatesOf(room, p) {
+  if (!p || !p.partyId) return 0;
+  let n = 0;
+  for (const q of room.players.values()) if (!q.isAI && q.partyId === p.partyId) n++;
+  return n;
+}
+
+/** Hesapların bağlı soketlerine güncel lobi görünümünü yollar. */
+function pushParty(ids) {
+  const want = new Set(ids || []);
+  if (want.size === 0) return;
+  for (const s of io.sockets.sockets.values()) {
+    const id = s.data && s.data.accountId;
+    if (id && want.has(id)) s.emit(NET_EVENTS.PARTY_STATE, parties.viewFor(id));
+  }
+}
+
+function leavePartySafe(id) {
+  try { pushParty(parties.leave(id).touched.concat([id])); } catch (err) { console.error('[lobi] ayrılma hatası:', err); }
+}
+
+/** Ayırma süresi dolan / iptal olan oda yerini bırakır; kimse girmemiş boş oda silinir. */
+function releaseReservation({ partyId, roomId }) {
+  const room = roomId ? rooms.get(roomId) : null;
+  if (!room) return;
+  room.reserved.delete(partyId);
+  if (room.state === 'lobby' && humanCount(room) === 0 && reservedIn(room) === 0) destroyRoom(room);
+}
+
+/** Bakım / kapalı özellik: lobiden de başlatılamaz. */
+function partyLiveBlock(party) {
+  if (!party) return null;
+  if (LIVE.isMaintenance()) return 'maintenance';
+  if (party.mode === 'ranked' && !LIVE.isOn('ranked')) return 'feature_disabled';
+  return null;
+}
+
+/** Lider başlattı: oda seç / kur, yer ayır, üyelere PARTY_GO yolla. */
+function launchParty(go) {
+  const n = go.members.length;
+  const room = go.mode === 'custom'
+    ? createRoom('casual', { custom: { ...go.custom } })
+    : (findOpenLobby(go.mode, n) || createRoom(go.mode));
+  room.reserved.set(go.partyId, { n, until: Date.now() + PARTY_RULES.reserveTtlMs });
+  if (room.custom) room.expect = new Set(go.members);
+  parties.setRoom(go.partyId, room.id);
+  const want = new Set(go.members);
+  for (const s of io.sockets.sockets.values()) {
+    const id = s.data && s.data.accountId;
+    if (id && want.has(id)) s.emit(NET_EVENTS.PARTY_GO, { partyId: go.partyId, mode: go.mode });
+  }
+}
+
+/** party:act { action, ... } (ack): lobi işlemleri. Cevap: { ok, reason?, names?, max?, excess?, party, invites }. */
+function handleParty(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const acc = store.get(socket.data.accountId);
+  if (!acc) return done({ ok: false, reason: 'no_account', party: null, invites: [] });
+  const q = p && typeof p === 'object' ? p : {};
+  const action = typeof q.action === 'string' ? q.action : '';
+  const target = () => { const t = typeof q.key === 'string' ? findAccount(store, q.key) : null; return t ? t.id : null; };
+  const wasOffline = parties.setOnline(acc.id, true);
+  let res;
+  switch (action) {
+    case 'sync': res = { ok: true, touched: [] }; break;
+    case 'create': res = parties.create(acc.id); break;
+    case 'invite': { const t = target(); res = t ? parties.invite(acc.id, t) : { ok: false, reason: 'not_found', touched: [] }; break; }
+    case 'respond': res = parties.respond(acc.id, String(q.partyId || ''), q.accept === true); break;
+    case 'join_code':
+      res = limiter.hit(`party_code|a:${acc.id}`, 10, 60_000, Date.now())
+        ? parties.joinCode(acc.id, q.code) : { ok: false, reason: 'rate_limited', touched: [] };
+      break;
+    case 'leave': res = parties.leave(acc.id); break;
+    case 'kick': { const t = target(); res = t ? parties.kick(acc.id, t) : { ok: false, reason: 'not_member', touched: [] }; break; }
+    case 'leader': { const t = target(); res = t ? parties.makeLeader(acc.id, t) : { ok: false, reason: 'not_member', touched: [] }; break; }
+    case 'mode': res = parties.setMode(acc.id, String(q.mode || '')); break;
+    case 'custom': res = parties.setCustom(acc.id, { capacity: q.capacity, ai: q.ai }); break;
+    case 'ready': case 'start': {
+      const cur = parties.partyOf(acc.id);
+      const blk = action === 'start' || (cur && cur.state === 'check') ? partyLiveBlock(cur) : null;
+      if (blk) { res = { ok: false, reason: blk, touched: [] }; break; }
+      res = action === 'start' ? parties.start(acc.id) : parties.setReady(acc.id, q.ready === true);
+      break;
+    }
+    default: res = { ok: false, reason: 'bad_action', touched: [] };
+  }
+  if (res.go) {
+    try { launchParty(res.go); } catch (err) {
+      console.error('[lobi] başlatma hatası:', err);
+      res = { ok: false, reason: 'start_failed', touched: res.touched };
+    }
+  }
+  pushParty([...(res.touched || []), ...(wasOffline.touched || [])]);
+  return done({
+    ok: !!res.ok, reason: res.reason, names: res.names, max: res.max, excess: res.excess,
+    ...parties.viewFor(acc.id),
+  });
+}
+
+// Lobi süreleri (davet, hazır onayı, yer ayırma, çevrimdışı üye): saniyede bir
+setInterval(() => {
+  try {
+    const r = parties.tick();
+    for (const rel of r.releases) releaseReservation(rel);
+    if (r.touched.length) pushParty(r.touched);
+  } catch (err) {
+    console.error('[lobi] süre işleme hatası:', err);
+  }
+}, 1000).unref?.();
+
+// ---------------------------------------------------------------------
 // SOCKET BAĞLANTILARI
 // ---------------------------------------------------------------------
 /** Hız sınırına takılan isteğe, olay türüne uygun bir ret yanıtı döner. */
@@ -34185,6 +34596,9 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.SOCIAL_CLAN_CREATE, (p, ack) => handleClanCreate(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CLAN_JOIN, (p, ack) => handleClanJoin(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CLAN_ACT, (p, ack) => handleClanAct(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_WEEK, (p, ack) => handleClanWeek(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_CLAIM, (p, ack) => handleClanClaim(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_RANK, (p, ack) => handleClanRank(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CHAT_LIST, (p, ack) => handleChatList(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CHAT_SEND, (p, ack) => handleChatSend(socket, p, ack));
   on(NET_EVENTS.SOCIAL_BLOCK, (p, ack) => handleBlock(socket, p, ack));
@@ -34192,6 +34606,7 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.SOCIAL_REPORT, (p, ack) => handleReport(socket, p, ack));
   on(NET_EVENTS.SOCIAL_INVITE, (p, ack) => handleInvite(socket, p, ack));
   on(NET_EVENTS.SOCIAL_INVITE_REDEEM, (p, ack) => handleInviteRedeem(socket, p, ack));
+  on(NET_EVENTS.PARTY_ACT, (p, ack) => handleParty(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_RENAME, (p, ack) => handleRename(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_BUY_FLAG, (p, ack) => handleBuyFlag(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_EQUIP_FLAG, (p, ack) => handleEquipFlag(socket, p, ack));
@@ -34226,7 +34641,7 @@ io.on('connection', (socket) => {
         // Susturmalar OTURUMLUKTUR: hesabın son bağlantısı kopunca silinir
         let other = false;
         for (const s of io.sockets.sockets.values()) if (s !== socket && s.data && s.data.accountId === la.id) other = true;
-        if (!other) clans.clearMutes(la.id);
+        if (!other) { clans.clearMutes(la.id); pushParty(parties.setOnline(la.id, false).touched); } // Revizyon 94: lobi üyesi çevrimdışı (60 sn sonra düşer)
       }
     } catch (_) { /* son görülme süs */ }
     try {
@@ -34384,6 +34799,9 @@ export const _persistSnapshots = persistSnapshots;
 export const _crashGuard = crashGuard;
 export const _sweepRooms = sweepRooms;
 export const _accountRoom = accountRoom;
+export const _clans = clans;
+export const _parties = parties;
+export const _settleMatch = settleMatch;
 export const _destroyRoom = destroyRoom;
 export const _fillWithAI = fillWithAI;
 export const _restoreRooms = restoreRooms;
@@ -38941,6 +39359,11 @@ const cleanShare = (v, max) => String(v === undefined || v === null ? '' : v).re
 /** Davet paylaşımı (tek yer: kod burada). */
 export function inviteShareText(code) {
   return `VANTAGE: World PvP'ye davet. Davet kodu: ${cleanShare(code, 6)}`;
+}
+
+/** Lobi kodu paylaşımı (Revizyon 94). */
+export function lobbyShareText(code) {
+  return `VANTAGE: World PvP lobisine katıl. Lobi kodu: ${cleanShare(code, 5)}`;
 }
 
 /** Maç sonu paylaşımı: "500 karo, 3 bomba, 2. sıra — VANTAGE: World PvP". Sıra yoksa o parça atlanır (uydurulmaz). */
@@ -55292,7 +55715,7 @@ cat > "js/scenes/SocialScene.js" << '__VANTAGE_EOF__'
 // Kaydırma: parmakla sürükle (atalet var); kısa dokunuş: satır düğmeleri.
 // =====================================================================
 import Phaser from 'phaser';
-import { NET_EVENTS } from '../config.js';
+import { NET_EVENTS, PARTY_RULES, getRankedInfo } from '../config.js';
 import { applySafeViewport } from '../ui/Layout.js';
 import { COLORS, text, rect, button, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
@@ -55301,7 +55724,9 @@ import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
 import { ModalHost } from '../ui/Modal.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 import { openTextInput, openChoiceGrid, openSearchInput, emblemItems } from '../ui/InputModal.js';
-import { shareText, shareToast, inviteShareText, clanShareText } from '../data/social.js';
+import { shareText, shareToast, inviteShareText, clanShareText, lobbyShareText } from '../data/social.js';
+import { PARTY_MODE_LABEL, partyReasonText, partyEventText } from '../data/party.js';
+import { CLAN_LEVELS, CLAN_LEAGUES, clanProgressReason } from '../data/clanProgress.js';
 import { agoText, rankLabel, clanEmblem, CLAN_EMBLEMS } from '../ui/SocialUi.js';
 
 const HEADER_H = 50;
@@ -55310,7 +55735,20 @@ const PAD = 12;
 const ROW_H = 44;
 const MAX_W = 760;
 const CLAN_COST = 100;
+
+/** 12345 -> "12.345" (Türkçe biçim; ortamdan bağımsız). */
+export const fmtNum = (n) => String(Math.max(0, Math.floor(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/** Kalan süre: "3 g 4 sa" / "5 sa 10 dk" / "12 dk". */
+export function leftText(ms) {
+  const m = Math.max(0, Math.floor((Number(ms) || 0) / 60000));
+  const d = Math.floor(m / 1440); const h = Math.floor((m % 1440) / 60);
+  if (d > 0) return `${d} g ${h} sa`;
+  if (h > 0) return `${h} sa ${m % 60} dk`;
+  return `${Math.max(1, m)} dk`;
+}
 const TABS = Object.freeze([
+  Object.freeze({ id: 'lobby', label: 'LOBİ' }),
   Object.freeze({ id: 'friends', label: 'ARKADAŞLAR' }),
   Object.freeze({ id: 'clan', label: 'KLAN' }),
   Object.freeze({ id: 'invite', label: 'DAVET' }),
@@ -55330,6 +55768,19 @@ export const SOCIAL_REASONS = Object.freeze({
   error: 'Sunucu bağlantısı yok.', no_account: 'Hesap bulunamadı.',
 });
 export const reasonText = (r) => SOCIAL_REASONS[r] || 'İşlem yapılamadı.';
+export { PARTY_MODE_LABEL, partyReasonText, partyEventText };
+
+// ---- LOBİ (Revizyon 94)
+const PARTY_MODE_TEXT = Object.freeze({
+  casual: `HIZLI MAÇ (en çok ${PARTY_RULES.casualMax})`, ranked: `DERECELİ (en çok ${PARTY_RULES.rankedMax})`, custom: 'ÖZEL MAÇ',
+});
+const PARTY_AI_TEXT = Object.freeze({ full: 'TAM (60 oyuncuya kadar)', half: `YARIM (${PARTY_RULES.customHalfTarget} oyuncuya kadar)`, off: 'KAPALI (yalnız insanlar)' });
+const PARTY_MODE_NOTE = Object.freeze({
+  casual: `Aynı lobiden 2 ya da daha çok kişi aynı odada oynarsa XP %${Math.round(PARTY_RULES.casualXpBonus * 100)} artar. Doğuş normaldir, otomatik ittifak yoktur.`,
+  ranked: `Üyeler arasında en çok ${PARTY_RULES.rankedTierGap} kademe lig farkı olabilir. Grupla kazanılan LP kişi başı %${Math.round(PARTY_RULES.lpCutPerMate * 100)} kesilir (en çok %${Math.round(PARTY_RULES.lpCutMax * 100)}); kayıp aynıdır.`,
+  custom: 'Özel maçta XP, LP, görev ve klan puanı verilmez. Kapasiteyi ve yapay zekâ doldurmayı lider seçer.',
+});
+
 
 export class SocialScene extends Phaser.Scene {
   constructor() {
@@ -55347,7 +55798,11 @@ export class SocialScene extends Phaser.Scene {
     this._drag = null;
     this._hits = [];
     this._busy = false;
-    this._data = { friends: null, clan: null, invite: null, search: null };
+    this._data = { lobby: null, friends: null, clan: null, invite: null, search: null, week: null, rank: null };
+    this._lobbyTick = -1;
+    this._clanView = 'main';
+    this._cvReq = 0;
+    this._rank = { scope: 'week', league: -1 };
     this._search = { q: '', minMembers: 0, country: false };
     this._unsubs = [];
     this._contentH = 0;
@@ -55364,6 +55819,8 @@ export class SocialScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
+    this._unsubs.push(this.world.on('party', () => this._onPartyChanged()));
+    this._unsubs.push(this.world.on('partyEvent', (e) => { const t = partyEventText(e); if (t) this.toasts.show(t, 'info'); }));
     this._rebuild();
     this._load(this.tab);
   }
@@ -55398,6 +55855,7 @@ export class SocialScene extends Phaser.Scene {
     this.tabBtns.forEach((t, i) => {
       t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
       t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+      t.btn.setLabel(this._tabLabel(t));
     });
   }
 
@@ -55413,6 +55871,13 @@ export class SocialScene extends Phaser.Scene {
   // ---------------------------------------------------------------- veri
   async _load(tab = this.tab) {
     const id = ++this._reqId;
+    if (tab === 'lobby') { // Revizyon 94: lobi durumu (anlık itilir) + davet edilebilecek arkadaşlar
+      const [, fr] = await Promise.all([this.world.partySync(), this.world.social(NET_EVENTS.SOCIAL_FRIENDS, {})]);
+      if (id !== this._reqId) return;
+      this._data.lobby = fr && fr.ok ? { ok: true, friends: fr.friends || [] } : (fr || { ok: false, reason: 'error' });
+      this._rebuild();
+      return;
+    }
     const ev = { friends: NET_EVENTS.SOCIAL_FRIENDS, clan: NET_EVENTS.SOCIAL_CLAN_MINE, invite: NET_EVENTS.SOCIAL_INVITE, blocked: NET_EVENTS.SOCIAL_BLOCKED }[tab];
     const res = await this.world.social(ev, {});
     if (id !== this._reqId) return;
@@ -55423,6 +55888,7 @@ export class SocialScene extends Phaser.Scene {
       this._data.search = sr;
     }
     this._rebuild();
+    if (tab === 'clan' && this._clanView !== 'main') this._loadClanView(); // HAFTA / SIRALAMA açıkken veri de tazelenir
   }
 
   _searchArgs() {
@@ -55469,12 +55935,13 @@ export class SocialScene extends Phaser.Scene {
     let y = 8;
     if (!d) { this._add(text(this, this._cols().left + 8, y + 12, 'Yükleniyor…', 14, THEME_CSS.textSoft, false, 6)); y += 44; }
     else if (!d.ok) { this._add(text(this, this._cols().left + 8, y + 12, reasonText(d.reason), 14, THEME_CSS.textSoft, false, 6)); y += 44; }
+    else if (this.tab === 'lobby') y = this._buildLobby(d, y);
     else if (this.tab === 'friends') y = this._buildFriends(d, y);
     else if (this.tab === 'clan') y = this._buildClan(d, y);
     else if (this.tab === 'blocked') y = this._buildBlocked(d, y);
     else y = this._buildInvite(d, y);
     this._contentH = y + 12;
-    this.sub.setText({ friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
+    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
     this._applyScroll();
   }
 
@@ -55482,7 +55949,7 @@ export class SocialScene extends Phaser.Scene {
     const fill = tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
     this._add(rect(this, x, y, w, h, fill, 1, 5, THEME.line));
     this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5));
-    this._hits.push({ x, y, w, h, fn });
+    if (fn) this._hits.push({ x, y, w, h, fn });
   }
 
   _section(label, c, y) {
@@ -55505,6 +55972,165 @@ export class SocialScene extends Phaser.Scene {
       rx -= 6;
     }
     return y + ROW_H;
+  }
+
+
+  // ---- LOBİ (Revizyon 94): birlikte oyun. Kurallar SUNUCUDA (server/party.js); burası gösterir ve ister.
+  /** Lobi işlemi: sonuç iletisi + yeniden çizim. */
+  async _party(payload, okMsg) {
+    if (this._busy) return null;
+    this._busy = true;
+    const res = await this.world.partyAct(payload);
+    this._busy = false;
+    if (res.ok) { if (okMsg) this.toasts.show(typeof okMsg === 'function' ? okMsg(res) : okMsg, 'info'); }
+    else this.toasts.show(partyReasonText(res), 'info');
+    this._rebuild();
+    return res;
+  }
+
+  _onPartyChanged() {
+    if (this.tab === 'lobby') { this._rebuild(); this.world.nextInvitePrompt(); return; }
+    const iv = this.world.nextInvitePrompt();
+    if (iv) this.toasts.show(`${iv.fromName} lobiye çağırıyor. LOBİ sekmesinden yanıtlanır.`, 'info');
+    this._layoutHeader();
+  }
+
+  _tabLabel(t) {
+    if (t.id !== 'lobby') return t.label;
+    const n = this.world.partyInvites.filter((iv) => iv.expiresAt > Date.now()).length;
+    return n ? `${t.label} (${n})` : t.label;
+  }
+
+  _lobbyInviteRow(iv, c, y) {
+    return this._personRow({ name: iv.fromName, rankIndex: iv.fromRankIndex, online: true, flag: null, lastSeenAt: 0 }, c, y, [
+      { label: 'KABUL', tone: 'good', fn: () => this._party({ action: 'respond', partyId: iv.partyId, accept: true }, 'Lobiye katılındı.') },
+      { label: 'RED', fn: () => this._party({ action: 'respond', partyId: iv.partyId, accept: false }, 'Davet reddedildi.') },
+    ], `${PARTY_MODE_LABEL[iv.mode] || 'LOBİ'}  •  ${iv.members} / ${iv.cap} kişi`);
+  }
+
+  _joinCode() {
+    openTextInput(this, {
+      title: 'KODLA KATIL', hint: 'Lider tarafından paylaşılan 5 haneli lobi kodu.', placeholder: 'ABC23', max: PARTY_RULES.codeLength, min: PARTY_RULES.codeLength, audio: this.audio, confirmLabel: 'KATIL',
+      validate: (v) => (new RegExp(`^[A-Za-z0-9]{${PARTY_RULES.codeLength}}$`).test(v) ? null : `${PARTY_RULES.codeLength} harf ya da rakam olmalı.`),
+      onSubmit: (v) => this._party({ action: 'join_code', code: v.toUpperCase() }, 'Lobiye katılındı.'),
+    });
+  }
+
+  _confirmMakeLeader(m) {
+    this.modal.confirm({
+      title: 'LİDERLİĞİ DEVRET', body: `${m.name} lobinin lideri olacak. Başlatma ve ayar yetkisi ona geçer.`, yesLabel: 'DEVRET', noLabel: 'VAZGEÇ',
+      onYes: () => this._party({ action: 'leader', key: m.pid }, `${m.name} lider oldu.`),
+    });
+  }
+
+  _confirmKickMember(m) {
+    this.modal.confirm({
+      title: 'ÜYEYİ ÇIKAR', body: `${m.name} lobiden çıkarılacak.`, yesLabel: 'ÇIKAR', noLabel: 'VAZGEÇ', danger: true,
+      onYes: () => this._party({ action: 'kick', key: m.pid }, `${m.name} lobiden çıkarıldı.`),
+    });
+  }
+
+  _confirmLeaveLobby(pt) {
+    this.modal.confirm({
+      title: 'LOBİDEN AYRIL',
+      body: pt.members.length > 1 ? (pt.leader ? 'Liderlik başka bir üyeye geçer.' : 'Lobiden çıkılır; yeniden davet ya da kod gerekir.') : 'Lobi dağılır.',
+      yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true,
+      onYes: () => this._party({ action: 'leave' }, 'Lobiden ayrılındı.'),
+    });
+  }
+
+  _buildLobby(d, y) {
+    const c = this._cols();
+    const w = this.world;
+    const pt = w.party;
+    const live = w.partyInvites.filter((iv) => iv.expiresAt > Date.now());
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    const note = (msg, yy, h = 30) => { this._add(text(this, c.left + 4, yy, msg, 11, soft, false, 6).setWordWrapWidth(c.total - 8)); return yy + h; };
+    if (!pt) {
+      this._add(text(this, c.left + 4, y + 2, 'Arkadaşlarla aynı odaya birlikte girilir.', 13, THEME_CSS.text, true, 6)); y += 24;
+      y = note(`Hızlı maçta en çok ${PARTY_RULES.casualMax}, Dereceli'de en çok ${PARTY_RULES.rankedMax} kişi. Lobi üyeleri müttefik sayılmaz; ittifak maçta teklif edilir.`, y, 38);
+      this._btn(c.left, y, c.total, 40, 'LOBİ KUR', () => this._party({ action: 'create' }), 'good'); y += 50;
+      this._btn(c.left, y, c.total, 34, 'KODLA KATIL', () => this._joinCode()); y += 46;
+      if (live.length) {
+        y = this._section(`GELEN DAVETLER (${live.length})`, c, y);
+        for (const iv of live) y = this._lobbyInviteRow(iv, c, y);
+      } else y = note('Bekleyen davet yok.', y, 24);
+      return y;
+    }
+    const leader = pt.leader;
+    // kod kartı
+    this._add(rect(this, c.left, y, c.total, 64, THEME.card, 1, 5, THEME.gold));
+    this._add(text(this, c.left + 14, y + 8, 'LOBİ KODU', 11, dim, true, 6));
+    this._add(text(this, c.left + 14, y + 24, pt.code, 28, THEME_CSS.goldSoft, true, 6));
+    this._btn(c.left + c.total - 150, y + 14, 138, 36, 'KODU PAYLAŞ', () => this._shareOut(lobbyShareText(pt.code)), 'good');
+    y += 74;
+    // mod
+    y = this._section(leader ? 'MOD' : `MOD: ${PARTY_MODE_LABEL[pt.mode]} (lider seçer)`, c, y);
+    const mw = (c.total - 12) / 3;
+    ['casual', 'ranked', 'custom'].forEach((m, i) => {
+      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null, pt.mode === m ? 'good' : undefined);
+    });
+    y += 44;
+    if (pt.mode === 'custom') {
+      this._add(text(this, c.left + 4, y + 8, `KAPASİTE: ${pt.custom.capacity} kişi`, 12, THEME_CSS.text, true, 6));
+      if (leader) {
+        const set = (n) => (pt.state === 'idle' ? () => this._party({ action: 'custom', capacity: n }) : null);
+        this._btn(c.left + c.total - 100, y, 46, 30, '-', set(pt.custom.capacity - 1));
+        this._btn(c.left + c.total - 50, y, 46, 30, '+', set(pt.custom.capacity + 1));
+      }
+      y += 38;
+      this._add(text(this, c.left + 4, y + 8, 'YAPAY ZEKÂ DOLDURMA', 12, THEME_CSS.text, true, 6));
+      y += 30;
+      const aw = (c.total - 12) / 3;
+      ['full', 'half', 'off'].forEach((a, i) => {
+        this._btn(c.left + i * (aw + 6), y, aw, 32, PARTY_AI_TEXT[a], leader && pt.state === 'idle' ? () => this._party({ action: 'custom', ai: a }) : null, pt.custom.ai === a ? 'good' : undefined);
+      });
+      y += 42;
+    }
+    y = note(PARTY_MODE_NOTE[pt.mode], y, 36);
+    // üyeler
+    y = this._section(`ÜYELER (${pt.members.length} / ${pt.cap})`, c, y);
+    for (const m of pt.members) {
+      const lg = pt.mode === 'ranked' ? getRankedInfo(m.lp).label : rankLabel(m.rankIndex);
+      const status = m.leader ? 'LİDER' : (m.online ? (m.ready ? 'HAZIR' : 'bekliyor') : 'çevrimdışı');
+      const btns = [];
+      if (leader && !m.you && pt.state === 'idle') {
+        btns.push({ label: 'LİDER YAP', fn: () => this._confirmMakeLeader(m) });
+        btns.push({ label: 'ÇIKAR', tone: 'danger', fn: () => this._confirmKickMember(m) });
+      }
+      y = this._personRow({ name: m.you ? `${m.name} (sen)` : m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0 }, c, y, btns, `${lg}  •  ${status}`);
+    }
+    if (pt.pending.length) {
+      y = this._section(`BEKLEYEN DAVETLER (${pt.pending.length})`, c, y);
+      for (const p of pt.pending) y = this._personRow({ name: p.name, rankIndex: 0, online: true, flag: null, lastSeenAt: 0 }, c, y, [], 'Yanıt bekleniyor');
+    }
+    // arkadaş davet (yalnız lider, yer varsa)
+    if (leader && pt.state === 'idle' && pt.members.length + pt.pending.length < pt.cap) {
+      const inParty = new Set(pt.members.map((m) => m.pid));
+      const pend = new Set(pt.pending.map((p) => p.pid));
+      const cands = ((d && d.friends) || []).filter((f) => f.online && !inParty.has(f.pid) && !pend.has(f.pid));
+      y = this._section(`ARKADAŞ DAVET ET (${cands.length} çevrimiçi)`, c, y);
+      this._btn(c.left, y, c.total, 28, 'LİSTEYİ YENİLE', () => this._load('lobby')); y += 36;
+      if (!cands.length) y = note('Çevrimiçi ve davet edilebilir arkadaş yok.', y, 24);
+      for (const f of cands) y = this._personRow(f, c, y, [{ label: 'DAVET ET', tone: 'good', fn: () => this._party({ action: 'invite', key: f.pid }, `${f.name} davet edildi.`) }]);
+    }
+    // alt eylemler
+    y += 8;
+    if (leader) {
+      if (pt.state === 'idle') this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      else if (pt.state === 'check') {
+        const left = Math.max(0, Math.ceil((pt.checkLeftMs - (w._clockMs() - w.partyAt)) / 1000));
+        this._btn(c.left, y, c.total, 44, `HAZIR ONAYI BEKLENİYOR (${left})`, null);
+      } else this._btn(c.left, y, c.total, 44, 'MAÇA GİRİLİYOR', null);
+    } else {
+      const me = pt.members.find((m) => m.you);
+      const ready = !!(me && me.ready);
+      this._btn(c.left, y, c.total, 44, ready ? 'HAZIRIM (GERİ AL)' : 'HAZIRIM', pt.state === 'go' ? null : () => this._party({ action: 'ready', ready: !ready }), ready ? 'good' : undefined);
+    }
+    y += 54;
+    if (!leader && pt.state === 'check') y = note('Lider başlatmak istiyor: HAZIRIM düğmesine basılmalı.', y - 4, 28);
+    this._btn(c.left, y, c.total, 34, 'LOBİDEN AYRIL', () => this._confirmLeaveLobby(pt), 'danger');
+    return y + 44;
   }
 
   // ---- ARKADAŞLAR
@@ -55561,14 +56187,22 @@ export class SocialScene extends Phaser.Scene {
 
   _buildClan(d, y) {
     const c = this._cols();
-    if (!d.clan) return this._buildClanFinder(c, y);
+    const member = !!d.clan;
+    if (!member && this._clanView === 'week') this._clanView = 'main'; // klandan çıkıldı: HAFTA görünümü yok
+    y = this._clanTabs(member, c, y);
+    if (this._clanView === 'rank') return this._buildClanRank(c, y);
+    if (!member) return this._buildClanFinder(c, y);
+    if (this._clanView === 'week') return this._buildClanWeek(c, y);
     const cl = d.clan;
-    this._add(rect(this, c.left, y, c.total, 70, THEME.card, 1, 5, THEME.gold));
+    this._add(rect(this, c.left, y, c.total, 98, THEME.card, 1, 5, THEME.gold));
     this._emblemBox(c.left + 10, y + 10, 50, cl.emblem);
     this._add(text(this, c.left + 70, y + 10, `${cl.name}  [${cl.tag}]`, 17, THEME_CSS.text, true, 6));
     this._add(text(this, c.left + 70, y + 34, cl.desc || 'Açıklama yok.', 11, THEME_CSS.textSoft, false, 6));
-    this._add(text(this, c.left + 70, y + 51, `${cl.members} / ${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}  •  Rütben: ${{ leader: 'Lider', officer: 'Subay', member: 'Er' }[d.role]}`, 10, THEME_CSS.textDim, false, 6));
-    y += 80;
+    this._add(text(this, c.left + 70, y + 51, `${cl.members} / ${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}  •  Rütben: ${{ leader: 'Lider', officer: 'Subay', member: 'Er' }[d.role]}`, 11, THEME_CSS.textDim, false, 6));
+    this._add(text(this, c.left + 10, y + 70, `${cl.levelName}  •  SEVİYE ${cl.level}`, 11, THEME_CSS.goldSoft, true, 6));
+    this._add(text(this, c.left + c.total - 10, y + 70, cl.kpTo === null ? `${fmtNum(cl.kp)} puan` : `${fmtNum(cl.kp)} / ${fmtNum(cl.kpTo)} puan`, 11, THEME_CSS.textDim, false, 6).setOrigin(1, 0));
+    this._bar(c.left + 10, y + 86, c.total - 20, 6, cl.levelProgress, THEME.gold);
+    y += 108;
     if (d.requests && d.requests.length) {
       y = this._section(`BAŞVURULAR (${d.requests.length})`, c, y);
       for (const p of d.requests) {
@@ -55691,6 +56325,153 @@ export class SocialScene extends Phaser.Scene {
   }
 
 
+
+  // ---- KLAN İLERLEMESİ (Revizyon 95): HAFTA (seviye, görev, sandık) ve SIRALAMA görünümleri. Kurallar SUNUCUDA.
+  _clanTabs(member, c, y) {
+    const views = member ? [['main', 'KLANIM'], ['week', 'HAFTA'], ['rank', 'SIRALAMA']] : [['main', 'KLAN ARA'], ['rank', 'SIRALAMA']];
+    const gap = 6; const w = Math.floor((c.total - gap * (views.length - 1)) / views.length);
+    views.forEach(([id, label], i) => this._btn(c.left + i * (w + gap), y, w, 32, label, id === this._clanView ? null : () => this._setClanView(id), id === this._clanView ? 'good' : undefined));
+    return y + 42;
+  }
+
+  _setClanView(v) {
+    if (this._clanView === v) return;
+    this._clanView = v;
+    this.scroll = 0;
+    this._rebuild();
+    this._loadClanView();
+  }
+
+  /** HAFTA / SIRALAMA verisini çeker (önceki veri ekranda kalır; yanıp sönme yok). */
+  async _loadClanView() {
+    const id = ++this._cvReq;
+    const v = this._clanView;
+    if (v === 'week') {
+      const r = await this.world.social(NET_EVENTS.SOCIAL_CLAN_WEEK, {});
+      if (id !== this._cvReq) return;
+      this._data.week = r;
+    } else if (v === 'rank') {
+      const r = await this.world.social(NET_EVENTS.SOCIAL_CLAN_RANK, { scope: this._rank.scope, league: this._rank.league });
+      if (id !== this._cvReq) return;
+      this._data.rank = r;
+    } else return;
+    this._rebuild();
+  }
+
+  _bar(x, y, w, h, ratio, color) {
+    this._add(rect(this, x, y, w, h, THEME.line, 1, 3));
+    const fw = Math.max(0, Math.min(1, ratio)) * w;
+    if (fw > 0) this._add(rect(this, x, y, Math.max(3, fw), h, color, 1, 3));
+  }
+
+  _buildClanWeek(c, y) {
+    const w = this._data.week;
+    if (!w) { this._add(text(this, c.left + 8, y + 4, 'Yükleniyor…', 14, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    if (!w.ok) { this._add(text(this, c.left + 8, y + 4, clanProgressReason(w.reason), 14, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    // seviye
+    this._add(rect(this, c.left, y, c.total, 74, THEME.card, 1, 5, THEME.gold));
+    this._add(text(this, c.left + 12, y + 8, `${w.level.name}  •  SEVİYE ${w.level.level} / ${CLAN_LEVELS.length}`, 15, THEME_CSS.goldSoft, true, 6));
+    this._add(text(this, c.left + 12, y + 30, w.level.to === null ? `${fmtNum(w.kp)} klan puanı  •  son seviyeye ulaşıldı` : `${fmtNum(w.kp)} / ${fmtNum(w.level.to)} klan puanı  •  sıradaki: ${w.level.nextName}`, 11, soft, false, 6));
+    this._bar(c.left + 12, y + 52, c.total - 24, 8, w.level.progress, THEME.gold);
+    y += 84;
+    // bu hafta
+    const wk = w.week;
+    y = this._section(`BU HAFTA  •  ${w.league.name} LİGİ  •  ${fmtNum(wk.kp)} PUAN  •  SIFIRLANMAYA ${leftText(wk.endsAt - Date.now())}`, c, y);
+    for (const m of w.missions) {
+      this._add(rect(this, c.left, y, c.total, 62, THEME.card, 1, 5, m.done ? THEME.green : THEME.line));
+      this._add(text(this, c.left + 12, y + 7, m.title, 12, THEME_CSS.text, true, 6));
+      this._add(text(this, c.left + c.total - 12, y + 7, m.done ? 'TAMAMLANDI' : `${m.value} / ${m.target}`, 12, m.done ? PAL_CSS.ok : THEME_CSS.text, true, 6).setOrigin(1, 0));
+      this._add(text(this, c.left + 12, y + 25, m.text, 11, soft, false, 6).setWordWrapWidth(c.total - 24));
+      this._bar(c.left + 12, y + 48, c.total - 24, 6, m.target > 0 ? m.value / m.target : 0, m.done ? THEME.green : THEME.gold);
+      y += 70;
+    }
+    y += 4;
+    // sandıklar
+    y = this._section('HAFTALIK SANDIKLAR', c, y);
+    const gap = 6; const cw = Math.floor((c.total - gap * 2) / 3);
+    w.chests.forEach((ch, i) => {
+      const x = c.left + i * (cw + gap);
+      const state = ch.claimed ? 'ALINDI' : ch.unlocked ? (w.eligible ? 'AÇIK' : 'AÇIK, KATKI GEREKLİ') : 'KİLİTLİ';
+      this._add(rect(this, x, y, cw, 84, THEME.card, 1, 5, ch.unlocked && !ch.claimed ? THEME.gold : THEME.line));
+      this._add(text(this, x + cw / 2, y + 8, `${ch.tier} GÖREV`, 11, dim, true, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 26, `${ch.jeton} Jeton`, 15, THEME_CSS.text, true, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 46, ch.cosmetic ? '+ temel kozmetik' : ' ', 11, soft, false, 6).setOrigin(0.5, 0));
+      this._add(text(this, x + cw / 2, y + 64, state, 11, ch.claimed ? dim : ch.unlocked ? PAL_CSS.ok : dim, true, 6).setOrigin(0.5, 0));
+    });
+    y += 94;
+    const total = w.claimable + w.prevClaimable;
+    if (total > 0) this._btn(c.left, y, c.total, 40, `SANDIKLARI AL (${total})`, () => this._claimChests(), 'good');
+    else this._btn(c.left, y, c.total, 40, w.chests.some((x) => x.unlocked && !x.claimed) ? 'SANDIK İÇİN KATKI GEREKLİ' : 'ALINACAK SANDIK YOK', null);
+    y += 48;
+    if (w.prevClaimable > 0) { this._add(text(this, c.left + 4, y, `Geçen haftadan ${w.prevClaimable} sandık bu hafta sonuna kadar alınabilir.`, 11, soft, false, 6)); y += 20; }
+    // katkım
+    y = this._section('KATKIM', c, y + 2);
+    this._add(text(this, c.left + 4, y, `${fmtNum(wk.myKp)} puan  •  ${wk.myMatches} maç  •  haftalık tavandan kalan: ${fmtNum(wk.capLeft)} / ${fmtNum(wk.cap)}`, 12, THEME_CSS.text, false, 6));
+    y += 20;
+    this._add(text(this, c.left + 4, y, `Sandık için bu hafta klan adına en az ${wk.minClaimMatches} maç sayılmalı. Klan: ${wk.contributors} üye puan getirdi, ${wk.matches} maç sayıldı.`, 11, soft, false, 6).setWordWrapWidth(c.total - 8));
+    y += 34;
+    this._add(text(this, c.left + 4, y, 'Puan katılım, sıralama ve bölgeye göre verilir; galibiyet şart değil. Özel maç puan vermez. Ödüller maç içi güç sağlamaz.', 11, dim, false, 6).setWordWrapWidth(c.total - 8));
+    return y + 40;
+  }
+
+  async _claimChests() {
+    if (this._busy) return;
+    this._busy = true;
+    const res = await this.world.social(NET_EVENTS.SOCIAL_CLAN_CLAIM, {});
+    this._busy = false;
+    if (res.ok) {
+      const cos = res.cosmetics && res.cosmetics.length ? `  •  Kozmetik: ${res.cosmetics.map((x) => x.name).join(', ')}` : '';
+      this.toasts.show(`Sandıklar alındı: +${res.jeton} Jeton${cos}`, 'good');
+    } else this.toasts.show(clanProgressReason(res.reason), 'info');
+    this._loadClanView();
+  }
+
+  _buildClanRank(c, y) {
+    const r = this._data.rank;
+    const dim = THEME_CSS.textDim; const soft = THEME_CSS.textSoft;
+    // süzgeçler: hafta + lig
+    const half = Math.floor((c.total - 6) / 2);
+    [['week', 'BU HAFTA'], ['prev', 'GEÇEN HAFTA']].forEach(([id, label], i) => this._btn(c.left + i * (half + 6), y, half, 30, label, this._rank.scope === id ? null : () => this._setRank({ scope: id }), this._rank.scope === id ? 'good' : undefined));
+    y += 38;
+    const lgs = [[-1, 'HEPSİ'], ...CLAN_LEAGUES.map((l) => [l.index, l.name])];
+    const lw = Math.floor((c.total - 6 * (lgs.length - 1)) / lgs.length);
+    lgs.forEach(([id, label], i) => this._btn(c.left + i * (lw + 6), y, lw, 28, label, this._rank.league === id ? null : () => this._setRank({ league: id }), this._rank.league === id ? 'good' : undefined));
+    y += 38;
+    if (!r) { this._add(text(this, c.left + 8, y + 4, 'Yükleniyor…', 14, soft, false, 6)); return y + 36; }
+    if (!r.ok) { this._add(text(this, c.left + 8, y + 4, clanProgressReason(r.reason), 14, soft, false, 6)); return y + 36; }
+    if (r.mine) {
+      this._add(rect(this, c.left, y, c.total, 40, THEME.card, 1, 5, THEME.gold));
+      this._add(text(this, c.left + 12, y + 7, `KLANIN: #${r.mine.rank} / ${r.total}`, 13, THEME_CSS.goldSoft, true, 6));
+      this._add(text(this, c.left + 12, y + 24, `${fmtNum(r.mine.kp)} puan  •  ${r.mine.leagueName} LİGİ`, 11, soft, false, 6));
+      y += 48;
+    }
+    y = this._section(`${this._rank.scope === 'prev' ? 'GEÇEN HAFTA' : 'BU HAFTA'}  •  ${r.total} KLAN${r.scope === 'week' ? `  •  SIFIRLANMAYA ${leftText(r.endsAt - Date.now())}` : ''}`, c, y);
+    if (!r.rows.length) {
+      this._add(text(this, c.left + 8, y + 4, this._rank.scope === 'prev' ? 'Geçen hafta puan alan klan yok.' : 'Bu hafta henüz puan alan klan yok.', 13, soft, false, 6));
+      return y + 36;
+    }
+    for (const row of r.rows) {
+      this._add(rect(this, c.left, y, c.total, ROW_H, THEME.card, 1, 5, row.mine ? THEME.gold : THEME.line));
+      this._add(text(this, c.left + 10, y + 12, `#${row.rank}`, 13, row.rank <= 3 ? THEME_CSS.goldSoft : THEME_CSS.text, true, 6));
+      this._emblemBox(c.left + 52, y + 5, 32, row.emblem);
+      this._add(text(this, c.left + 94, y + 5, `${row.name}  [${row.tag}]`, 13, THEME_CSS.text, true, 6));
+      this._add(text(this, c.left + 94, y + 24, `${row.levelName}  •  ${row.members} üye  •  ${row.leagueName}`, 11, dim, false, 6));
+      this._add(text(this, c.left + c.total - 12, y + 14, `${fmtNum(row.kp)} P`, 13, THEME_CSS.text, true, 6).setOrigin(1, 0));
+      y += ROW_H + 4;
+    }
+    y += 6;
+    this._add(text(this, c.left + 4, y, `Sıralama haftalık puana göredir; lig kademeleri: ${CLAN_LEAGUES.map((l) => `${l.name} ${fmtNum(l.from)}+`).join(', ')}. Hafta Pazartesi 00:00'da (Türkiye saati) yenilenir.`, 11, dim, false, 6).setWordWrapWidth(c.total - 8));
+    return y + 44;
+  }
+
+  _setRank(patch) {
+    this._rank = { ...this._rank, ...patch };
+    this._data.rank = null;
+    this._rebuild();
+    this._loadClanView();
+  }
+
   // ---- ENGELLENENLER
   _buildBlocked(d, y) {
     const c = this._cols();
@@ -55792,6 +56573,10 @@ export class SocialScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    if (this.tab === 'lobby' && this.world.party && this.world.party.state === 'check') { // hazır onayı sayacı
+      const s = Math.floor(time / 500);
+      if (s !== this._lobbyTick) { this._lobbyTick = s; this._rebuild(); }
+    }
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scroll += this.vel * (delta / 16);
       this.vel *= 0.92;
@@ -55824,6 +56609,8 @@ import { validateName } from '../js/data/names.js';
 import { nameOf } from './career.js';
 import { publicId, countryOf } from './leaderboard.js';
 import { CHAT_RULES, quickText, cleanChatText } from '../js/data/chat.js';
+import { clanLevelFor } from '../js/data/clanProgress.js';
+import * as CP from './clanProgress.js';
 
 export const REPORT_REASONS = Object.freeze({ cheat: 'Hile', abuse: 'Küfür', name: 'Uygunsuz isim', other: 'Diğer' });
 
@@ -56028,6 +56815,7 @@ export function purgeAccountTraces(store, clans, reports, id) {
     for (const c of [...clans.clans.values()]) {
       let touched = false;
       if (c.members && c.members[id]) { delete c.members[id]; touched = true; }
+      CP.purgeMember(c, id);
       if (Array.isArray(c.requests) && c.requests.includes(id)) { c.requests = c.requests.filter((x) => x !== id); touched = true; }
       if (Array.isArray(c.chat)) {
         const keep = c.chat.filter((m) => m.by !== id && m.pid !== pid);
@@ -56213,7 +57001,7 @@ export class ClanStore {
     try {
       const data = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
       for (const c of arr(data && data.clans)) {
-        if (c && typeof c.id === 'string' && typeof c.name === 'string' && c.members && typeof c.members === 'object') this.clans.set(c.id, c);
+        if (c && typeof c.id === 'string' && typeof c.name === 'string' && c.members && typeof c.members === 'object') this.clans.set(c.id, CP.ensureProgress(c));
       }
     } catch (_) { /* dosya yok / bozuk: boş başla (hesaplardaki clanId temizlenir) */ }
   }
@@ -56247,8 +57035,10 @@ export class ClanStore {
 
   _publicClan(c, forAcc = null) {
     const leader = this.store.get(c.leaderId);
+    const lv = clanLevelFor(c.kp);
     return {
       id: c.id, name: c.name, tag: c.tag, emblem: c.emblem, desc: c.desc, type: c.type, members: this._count(c), max: SOCIAL_RULES.clanMax,
+      level: lv.level, levelName: lv.name, kp: lv.kp, kpTo: lv.to, levelProgress: lv.progress,
       country: leader ? countryOf(leader) : null, mine: !!(forAcc && c.members[forAcc.id]),
       requested: !!(forAcc && arr(c.requests).includes(forAcc.id)),
     };
@@ -56297,7 +57087,7 @@ export class ClanStore {
     }
     if (!this.store.spendTokens(acc, SOCIAL_RULES.clanCost)) return { ok: false, reason: 'not_enough_tokens', cost: SOCIAL_RULES.clanCost };
     const id = randomBytes(6).toString('hex');
-    const c = { id, name: v.name, tag: t, emblem: em, desc: cleanDesc(desc), type: type === 'request' ? 'request' : 'open', createdAt: Date.now(), leaderId: acc.id, members: { [acc.id]: 'leader' }, requests: [] };
+    const c = CP.ensureProgress({ id, name: v.name, tag: t, emblem: em, desc: cleanDesc(desc), type: type === 'request' ? 'request' : 'open', createdAt: Date.now(), leaderId: acc.id, members: { [acc.id]: 'leader' }, requests: [] });
     this.clans.set(id, c);
     acc.clanId = id;
     this.store._markDirty();
@@ -56333,6 +57123,7 @@ export class ClanStore {
     const role = c.members[acc.id];
     if (action === 'leave') {
       delete c.members[acc.id];
+      CP.forgetMember(c, acc.id);
       acc.clanId = null;
       if (this._count(c) === 0) this.clans.delete(c.id);
       else if (c.leaderId === acc.id) {
@@ -56365,6 +57156,7 @@ export class ClanStore {
     if (action === 'kick') {
       if (ROLE_ORDER[trole] <= ROLE_ORDER[role]) return { ok: false, reason: 'no_permission' }; // kendi rütben ve üstünü atamazsın
       delete c.members[target.id]; target.clanId = null;
+      CP.forgetMember(c, target.id);
       this.store._markDirty(); this._dirty();
       return { ok: true, result: 'kicked' };
     }
@@ -56450,6 +57242,47 @@ export class ClanStore {
     this._dirty();
     const { by, ...pubMsg } = msg;
     return { ok: true, message: pubMsg };
+  }
+
+  // ---- KLAN İLERLEMESİ (Revizyon 95): klan puanı, seviye, haftalık görev + sandık, sıralama. Kurallar: server/clanProgress.js
+  /** Sayılan maçın KP'sini klana işler. Klansız hesap ya da özel / eğitim maçı için çağrılmaz (server.js). */
+  awardMatch(acc, sample, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return null;
+    const res = CP.awardMatch(c, acc, sample, now);
+    if (res.kp > 0) { this.store._markDirty(); this._dirty(); }
+    return res;
+  }
+
+  /** Aynı klandan, aynı lobiden (partyId) odadaki üyeler birlikte oynadı mı? Ölçüt: aynı klan kaydı. */
+  sameClan(a, b) {
+    const ca = this.of(a);
+    return !!(ca && ca === this.of(b));
+  }
+
+  weekView(acc, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return { ok: false, reason: 'not_in_clan' };
+    const w0 = c.wk ? c.wk.w : null;
+    const res = CP.weekView(c, acc, now);
+    if (!c.wk || c.wk.w !== w0) this._dirty(); // hafta yenilendi: kayıt değişti
+    return res;
+  }
+
+  claim(acc, now = Date.now()) {
+    const c = this.of(acc);
+    if (!c) return { ok: false, reason: 'not_in_clan' };
+    const res = CP.claimChests(this.store, c, acc, now);
+    if (res.ok) this._dirty();
+    return res;
+  }
+
+  ranking(acc, q = {}, now = Date.now()) {
+    const c = this.of(acc);
+    const scope = q && q.scope === 'prev' ? 'prev' : 'week';
+    const league = Number.isInteger(q && q.league) ? q.league : -1;
+    const res = CP.rankingView([...this.clans.values()], c ? c.id : null, { scope, league }, now, (cl) => ({ type: cl.type, country: (() => { const l = this.store.get(cl.leaderId); return l ? countryOf(l) : null; })() }));
+    return res;
   }
 
   memberIds(acc) {
@@ -58576,6 +59409,1042 @@ export class MenuBackdrop {
   destroy() {
     for (const o of [this.borders, this.arrows, this.vignette]) if (o && o.destroy) o.destroy();
     this.list.length = 0;
+  }
+}
+__VANTAGE_EOF__
+
+mkdir -p "server"
+cat > "server/party.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - server/party.js
+// LOBİ / BİRLİKTE OYUN (Revizyon 94). Saf Node: Phaser / DOM / socket YOK; bağımlılıklar `deps` ile enjekte edilir (test edilebilir).
+//
+//   Lobi         : lider kurar, arkadaşlarını davet eder (ya da 5 haneli kodla girilir). Mod: HIZLI (en çok 10) / DERECELİ (en çok 5)
+//                  / ÖZEL MAÇ (kurucu kapasiteyi ve yapay zekâ doldurmasını ayarlar; XP, LP ve klan puanı YOK).
+//   Hazır onayı  : lider BAŞLAT'a basınca herkes hazırsa maç hemen kurulur; değilse 30 sn'lik hazır onayı penceresi açılır.
+//   Atomik giriş : başlatılınca sunucu odada üyeler için yer AYIRIR (rezervasyon); üyeler aynı odaya birlikte girer.
+//   Dereceli     : tüm üyelerde Dereceli açık olmalı; lig farkı en çok 3 kademe. Grupla kazanılan LP kesilir (kişi başı %5, en çok %20).
+//   Otomatik ittifak YOK: lobi arkadaşlığı maçta hiçbir avantaj vermez; doğuş normaldir (rastgele).
+//
+// Tüm kurallar SUNUCUDA; istemci yalnızca gösterir. Her işlem { ok, reason?, touched:[hesapId...] } döner: `touched`,
+// görünümü değişen hesaplardır (sunucu bunlara PARTY_STATE yollar).
+// =====================================================================
+import { PARTY_RULES, getRankedInfo } from '../js/config.js';
+
+const R = PARTY_RULES;
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 0/O, 1/I yok
+const MODES = Object.freeze(['casual', 'ranked', 'custom']);
+
+/** Hızlı maç XP'sine grup bonusu: aynı odada en az 2 lobi üyesi varsa %10. */
+export function partyXp(xp, mates) {
+  if (!(mates >= 2) || !(xp > 0)) return xp;
+  return Math.round(xp * (1 + R.casualXpBonus));
+}
+
+/** Dereceli grup kesintisi (0..lpCutMax): kişi başı %5, en çok %20. */
+export function partyLpCut(mates) {
+  if (!(mates >= 2)) return 0;
+  return Math.min(R.lpCutMax, R.lpCutPerMate * (mates - 1));
+}
+
+/** Yalnızca KAZANÇ kesilir (en az 1 LP kalır); kayıp aynı kalır. */
+export function applyPartyLp(delta, mates) {
+  if (!(delta > 0)) return delta;
+  const cut = partyLpCut(mates);
+  if (cut <= 0) return delta;
+  return Math.max(1, Math.floor(delta * (1 - cut)));
+}
+
+export class PartyStore {
+  /**
+   * deps: {
+   *   info(accId)           -> { pid, name, rankIndex, lp, ranked:boolean, tutorialDue:boolean } | null
+   *   isOnline(accId)       -> boolean
+   *   inRoom(accId)         -> boolean   (bir lobide / maçta mı)
+   *   areFriends(a, b)      -> boolean
+   *   blocked(a, b)         -> boolean
+   *   now()                 -> ms (test için ezilebilir)
+   *   rand()                -> [0,1)
+   * }
+   */
+  constructor(deps = {}) {
+    this.d = deps;
+    this.parties = new Map();   // partyId -> party
+    this.byAcc = new Map();     // hesapId -> partyId
+    this.codes = new Map();     // kod -> partyId
+    this.invites = new Map();   // `${partyId}|${toId}` -> { partyId, from, to, expiresAt }
+    this._seq = 0;
+  }
+
+  _now() { return typeof this.d.now === 'function' ? this.d.now() : Date.now(); }
+  _rand() { return typeof this.d.rand === 'function' ? this.d.rand() : Math.random(); }
+  _info(id) { return this.d.info ? this.d.info(id) : null; }
+
+  // ------------------------------------------------------------ sorgular
+  partyOf(accId) { const id = this.byAcc.get(accId); return id ? this.parties.get(id) || null : null; }
+  byId(partyId) { return this.parties.get(partyId) || null; }
+  membersOf(partyId) { const p = this.parties.get(partyId); return p ? [...p.members.keys()] : []; }
+
+  capOf(p, mode = p.mode) {
+    if (mode === 'ranked') return R.rankedMax;
+    if (mode === 'custom') return p.custom.capacity;
+    return R.casualMax;
+  }
+
+  _pending(p) {
+    let n = 0;
+    const now = this._now();
+    for (const iv of this.invites.values()) if (iv.partyId === p.id && iv.expiresAt > now) n++;
+    return n;
+  }
+
+  _pendingFor(toId) {
+    let n = 0;
+    const now = this._now();
+    for (const iv of this.invites.values()) if (iv.to === toId && iv.expiresAt > now) n++;
+    return n;
+  }
+
+  /** Dereceli lig farkı: üyelerin kademe indeksleri arasındaki en büyük fark. */
+  tierSpan(accIds) {
+    let lo = Infinity; let hi = -Infinity;
+    for (const id of accIds) {
+      const i = this._info(id);
+      if (!i) continue;
+      const idx = getRankedInfo(i.lp || 0).index;
+      if (idx < lo) lo = idx;
+      if (idx > hi) hi = idx;
+    }
+    return hi < lo ? 0 : hi - lo;
+  }
+
+  _fail(reason, extra = {}) { return { ok: false, reason, touched: [], ...extra }; }
+  _ok(touched, extra = {}) { return { ok: true, touched: [...new Set(touched)], ...extra }; }
+
+  _event(p, code, name) { p.evt = { code, name: name || '', at: this._now() }; }
+
+  // ------------------------------------------------------------ kurma / katılma
+  create(accId) {
+    if (this.byAcc.has(accId)) return this._fail('already_in_party');
+    const i = this._info(accId);
+    if (!i) return this._fail('not_found');
+    if (i.tutorialDue) return this._fail('tutorial_pending');
+    if (this.d.inRoom && this.d.inRoom(accId)) return this._fail('in_match');
+    let code = '';
+    do {
+      code = '';
+      for (let k = 0; k < R.codeLength; k++) code += CODE_ALPHABET[Math.floor(this._rand() * CODE_ALPHABET.length)];
+    } while (this.codes.has(code));
+    const id = `party_${++this._seq}_${Math.floor(this._rand() * 1e6).toString(36)}`;
+    const p = {
+      id, code, leaderId: accId, mode: 'casual', state: 'idle',
+      members: new Map([[accId, { ready: false, joinedAt: this._now(), offlineSince: 0 }]]),
+      custom: { capacity: R.customDefault, ai: 'full' },
+      readyUntil: 0, expected: null, roomId: null, reserveUntil: 0, evt: null,
+    };
+    this.parties.set(id, p);
+    this.byAcc.set(accId, id);
+    this.codes.set(code, id);
+    return this._ok([accId]);
+  }
+
+  invite(fromId, toId) {
+    const p = this.partyOf(fromId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== fromId) return this._fail('not_leader');
+    if (fromId === toId) return this._fail('self');
+    if (p.state === 'go') return this._fail('starting');
+    if (this.byAcc.has(toId)) return this._fail('target_in_party');
+    const t = this._info(toId);
+    if (!t) return this._fail('not_found');
+    if (this.d.areFriends && !this.d.areFriends(fromId, toId)) return this._fail('not_friend');
+    if (this.d.blocked && this.d.blocked(fromId, toId)) return this._fail('blocked');
+    if (this.d.isOnline && !this.d.isOnline(toId)) return this._fail('offline');
+    if (this.d.inRoom && this.d.inRoom(toId)) return this._fail('busy');
+    if (t.tutorialDue) return this._fail('target_tutorial');
+    if (p.mode === 'ranked' && !t.ranked) return this._fail('ranked_locked', { names: [t.name] });
+    const key = `${p.id}|${toId}`;
+    const now = this._now();
+    const had = this.invites.get(key);
+    if (!had || had.expiresAt <= now) {
+      if (p.members.size + this._pending(p) >= this.capOf(p)) return this._fail('party_full');
+      if (this._pendingFor(toId) >= R.maxPendingInvites) return this._fail('target_busy');
+    }
+    this.invites.set(key, { partyId: p.id, from: fromId, to: toId, expiresAt: now + R.inviteTtlMs });
+    return this._ok([toId, ...p.members.keys()]);
+  }
+
+  respond(accId, partyId, accept) {
+    const key = `${partyId}|${accId}`;
+    const iv = this.invites.get(key);
+    if (!iv) return this._fail('no_invite');
+    this.invites.delete(key);
+    const p = this.parties.get(partyId);
+    if (!p) return { ok: false, reason: 'no_invite', touched: [accId] };
+    if (iv.expiresAt <= this._now()) return { ok: false, reason: 'expired', touched: [accId] };
+    if (!accept) return this._ok([accId, ...p.members.keys()]);
+    return this._join(p, accId);
+  }
+
+  joinCode(accId, code) {
+    const c = String(code || '').trim().toUpperCase();
+    const pid = this.codes.get(c);
+    const p = pid ? this.parties.get(pid) : null;
+    if (!p) return this._fail('bad_code');
+    if (this.d.blocked && this.d.blocked(accId, p.leaderId)) return this._fail('blocked');
+    return this._join(p, accId);
+  }
+
+  _join(p, accId) {
+    if (this.byAcc.has(accId)) return this._fail('already_in_party');
+    if (p.state === 'go') return this._fail('starting');
+    const i = this._info(accId);
+    if (!i) return this._fail('not_found');
+    if (i.tutorialDue) return this._fail('tutorial_pending');
+    if (this.d.inRoom && this.d.inRoom(accId)) return this._fail('busy');
+    if (p.members.size >= this.capOf(p)) return this._fail('party_full');
+    if (p.mode === 'ranked') {
+      if (!i.ranked) return this._fail('ranked_locked', { names: [i.name] });
+      if (this.tierSpan([...p.members.keys(), accId]) > R.rankedTierGap) return this._fail('tier_gap');
+    }
+    p.members.set(accId, { ready: false, joinedAt: this._now(), offlineSince: 0 });
+    this.byAcc.set(accId, p.id);
+    for (const [k, iv] of [...this.invites]) if (iv.to === accId) this.invites.delete(k);
+    this._event(p, 'joined', i.name);
+    return this._ok([...p.members.keys()]);
+  }
+
+  // ------------------------------------------------------------ ayrılma / yönetim
+  leave(accId) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    return this._remove(p, accId, 'left');
+  }
+
+  _remove(p, accId, code) {
+    const i = this._info(accId);
+    const before = [...p.members.keys()];
+    p.members.delete(accId);
+    this.byAcc.delete(accId);
+    if (p.expected) p.expected.delete(accId);
+    if (p.members.size === 0) {
+      this.parties.delete(p.id);
+      this.codes.delete(p.code);
+      for (const [k, iv] of [...this.invites]) if (iv.partyId === p.id) { before.push(iv.to); this.invites.delete(k); }
+      return this._ok(before, { disbanded: true });
+    }
+    if (p.leaderId === accId) {
+      let best = null;
+      for (const [id, m] of p.members) if (!best || m.joinedAt < best.m.joinedAt) best = { id, m };
+      p.leaderId = best.id;
+      const li = this._info(best.id);
+      this._event(p, 'leader', li ? li.name : '');
+    } else {
+      this._event(p, code, i ? i.name : '');
+    }
+    if (p.state === 'check') { p.state = 'idle'; p.readyUntil = 0; } // kadro değişti: hazır onayı iptal (sessizce başlamaz)
+    if (p.state === 'go' && p.expected && p.expected.size === 0) this._settleGo(p);
+    return this._ok(before);
+  }
+
+  kick(accId, targetId) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== accId) return this._fail('not_leader');
+    if (targetId === accId || !p.members.has(targetId)) return this._fail('not_member');
+    return this._remove(p, targetId, 'kicked');
+  }
+
+  makeLeader(accId, targetId) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== accId) return this._fail('not_leader');
+    if (targetId === accId || !p.members.has(targetId)) return this._fail('not_member');
+    p.leaderId = targetId;
+    for (const m of p.members.values()) m.ready = false;
+    if (p.state === 'check') { p.state = 'idle'; p.readyUntil = 0; }
+    const ti = this._info(targetId);
+    this._event(p, 'leader', ti ? ti.name : '');
+    return this._ok([...p.members.keys()]);
+  }
+
+  setMode(accId, mode) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== accId) return this._fail('not_leader');
+    if (!MODES.includes(mode)) return this._fail('bad_mode');
+    if (p.state === 'go') return this._fail('starting');
+    if (mode === p.mode) return this._ok([]);
+    const max = this.capOf(p, mode);
+    if (p.members.size > max) return this._fail('too_many', { max, excess: p.members.size - max });
+    if (mode === 'ranked') {
+      const blocked = [];
+      for (const id of p.members.keys()) { const i = this._info(id); if (i && !i.ranked) blocked.push(i.name); }
+      if (blocked.length) return this._fail('ranked_locked', { names: blocked });
+      if (this.tierSpan([...p.members.keys()]) > R.rankedTierGap) return this._fail('tier_gap');
+    }
+    p.mode = mode;
+    p.state = 'idle'; p.readyUntil = 0;
+    for (const m of p.members.values()) m.ready = false;
+    return this._ok([...p.members.keys()]);
+  }
+
+  setCustom(accId, opts = {}) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== accId) return this._fail('not_leader');
+    if (p.mode !== 'custom') return this._fail('bad_mode');
+    if (p.state === 'go') return this._fail('starting');
+    const cap = opts.capacity === undefined ? p.custom.capacity : Math.floor(Number(opts.capacity));
+    const ai = opts.ai === undefined ? p.custom.ai : String(opts.ai);
+    if (!Number.isFinite(cap) || cap < R.customMin || cap > R.customMax || cap < p.members.size) return this._fail('bad_custom');
+    if (!R.customAi.includes(ai)) return this._fail('bad_custom');
+    p.custom = { capacity: cap, ai };
+    return this._ok([...p.members.keys()]);
+  }
+
+  setReady(accId, ready) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.state === 'go') return this._fail('starting');
+    const m = p.members.get(accId);
+    m.ready = ready === true;
+    if (p.state === 'check') {
+      const res = this._tryAllReady(p);
+      if (res) return { ...res, touched: [...new Set([...(res.touched || []), ...p.members.keys()])] };
+    }
+    return this._ok([...p.members.keys()]);
+  }
+
+  // ------------------------------------------------------------ başlatma
+  /** Başlatma öncesi doğrulama: { reason, names? } | null */
+  _validate(p) {
+    const offline = []; const busy = []; const tut = []; const lock = [];
+    for (const id of p.members.keys()) {
+      const i = this._info(id);
+      if (!i) { offline.push('?'); continue; }
+      if (this.d.isOnline && !this.d.isOnline(id)) offline.push(i.name);
+      if (this.d.inRoom && this.d.inRoom(id)) busy.push(i.name);
+      if (i.tutorialDue) tut.push(i.name);
+      if (p.mode === 'ranked' && !i.ranked) lock.push(i.name);
+    }
+    if (offline.length) return { reason: 'offline', names: offline };
+    if (busy.length) return { reason: 'in_match', names: busy };
+    if (tut.length) return { reason: 'tutorial_pending', names: tut };
+    if (lock.length) return { reason: 'ranked_locked', names: lock };
+    if (p.mode === 'ranked') {
+      if (p.members.size > R.rankedMax) return { reason: 'too_many' };
+      if (this.tierSpan([...p.members.keys()]) > R.rankedTierGap) return { reason: 'tier_gap' };
+    }
+    if (p.mode === 'casual' && p.members.size > R.casualMax) return { reason: 'too_many' };
+    if (p.mode === 'custom' && p.custom.ai === 'off' && p.members.size < 2) return { reason: 'need_two' };
+    return null;
+  }
+
+  start(accId) {
+    const p = this.partyOf(accId);
+    if (!p) return this._fail('not_in_party');
+    if (p.leaderId !== accId) return this._fail('not_leader');
+    if (p.state === 'go') return this._fail('starting');
+    const bad = this._validate(p);
+    if (bad) return this._fail(bad.reason, bad.names ? { names: bad.names } : {});
+    const need = [...p.members].filter(([id, m]) => id !== p.leaderId && !m.ready);
+    if (need.length === 0) return this._launch(p);
+    p.state = 'check';
+    p.readyUntil = this._now() + R.readyTtlMs;
+    this._event(p, 'check', '');
+    return this._ok([...p.members.keys()], { state: 'check' });
+  }
+
+  _tryAllReady(p) {
+    for (const [id, m] of p.members) if (id !== p.leaderId && !m.ready) return null;
+    const bad = this._validate(p);
+    if (bad) { p.state = 'idle'; p.readyUntil = 0; return this._fail(bad.reason, bad.names ? { names: bad.names } : {}); }
+    return this._launch(p);
+  }
+
+  _launch(p) {
+    p.state = 'go';
+    p.readyUntil = 0;
+    p.expected = new Set(p.members.keys());
+    p.roomId = null;
+    p.reserveUntil = this._now() + R.reserveTtlMs;
+    for (const m of p.members.values()) m.ready = false;
+    this._event(p, 'go', '');
+    return this._ok([...p.members.keys()], {
+      go: { partyId: p.id, mode: p.mode, custom: p.mode === 'custom' ? { ...p.custom } : null, members: [...p.members.keys()], leaderId: p.leaderId },
+    });
+  }
+
+  setRoom(partyId, roomId) {
+    const p = this.parties.get(partyId);
+    if (p) p.roomId = roomId;
+  }
+
+  /** Üye lobi odasına girdi (rezervasyon tüketildi). */
+  markJoined(accId) {
+    const p = this.partyOf(accId);
+    if (!p || p.state !== 'go' || !p.expected) return this._ok([]);
+    p.expected.delete(accId);
+    if (p.expected.size === 0) this._settleGo(p);
+    return this._ok([...p.members.keys()]);
+  }
+
+  _settleGo(p) {
+    p.state = 'idle'; p.expected = null; p.reserveUntil = 0;
+  }
+
+  /** Aktif odaya yönlendirme geçerli mi: üye bu lobiye girmek üzere mi? */
+  routeFor(accId, partyId) {
+    const p = this.parties.get(partyId);
+    if (!p || p.state !== 'go' || !p.expected || !p.expected.has(accId) || !p.roomId) return null;
+    return { roomId: p.roomId, mode: p.mode, custom: p.mode === 'custom' ? { ...p.custom } : null, members: [...p.members.keys()] };
+  }
+
+  // ------------------------------------------------------------ çevrimiçi durumu / zaman
+  setOnline(accId, online) {
+    const p = this.partyOf(accId);
+    if (!p) return this._ok([]);
+    const m = p.members.get(accId);
+    const off = online ? 0 : (m.offlineSince || this._now());
+    if (m.offlineSince === off) return this._ok([]);
+    m.offlineSince = off;
+    return this._ok([...p.members.keys()]);
+  }
+
+  /** Süresi dolanları işler. @returns {{touched:string[], releases:{partyId:string, roomId:string|null}[]}} */
+  tick() {
+    const now = this._now();
+    const touched = new Set();
+    const releases = [];
+    for (const [k, iv] of [...this.invites]) {
+      if (iv.expiresAt > now) continue;
+      this.invites.delete(k);
+      touched.add(iv.to);
+      const p = this.parties.get(iv.partyId);
+      if (p) for (const id of p.members.keys()) touched.add(id);
+    }
+    for (const p of [...this.parties.values()]) {
+      if (!this.parties.has(p.id)) continue;
+      if (p.state === 'check' && now > p.readyUntil) {
+        p.state = 'idle'; p.readyUntil = 0;
+        this._event(p, 'ready_timeout', '');
+        for (const id of p.members.keys()) touched.add(id);
+      }
+      if (p.state === 'go' && now > p.reserveUntil) {
+        releases.push({ partyId: p.id, roomId: p.roomId });
+        this._settleGo(p);
+        for (const id of p.members.keys()) touched.add(id);
+      }
+      for (const [id, m] of [...p.members]) {
+        if (m.offlineSince && now - m.offlineSince > R.offlineGraceMs) {
+          const r = this._remove(p, id, 'left');
+          for (const t of r.touched) touched.add(t);
+          touched.add(id);
+          if (r.disbanded) break;
+        }
+      }
+    }
+    return { touched: [...touched], releases };
+  }
+
+  // ------------------------------------------------------------ görünüm
+  viewFor(accId) {
+    const now = this._now();
+    const p = this.partyOf(accId);
+    const invites = [];
+    for (const iv of this.invites.values()) {
+      if (iv.to !== accId || iv.expiresAt <= now) continue;
+      const q = this.parties.get(iv.partyId);
+      const fi = this._info(iv.from);
+      if (!q || !fi) continue;
+      invites.push({ partyId: q.id, fromName: fi.name, fromRankIndex: fi.rankIndex, mode: q.mode, members: q.members.size, cap: this.capOf(q), expiresAt: iv.expiresAt });
+    }
+    if (!p) return { party: null, invites };
+    const me = this._info(accId);
+    const members = [];
+    for (const [id, m] of p.members) {
+      const i = this._info(id);
+      if (!i) continue;
+      members.push({
+        pid: i.pid, name: i.name, rankIndex: i.rankIndex, lp: i.lp || 0, ranked: !!i.ranked,
+        ready: id === p.leaderId ? true : m.ready, leader: id === p.leaderId, online: !m.offlineSince, you: id === accId,
+      });
+    }
+    members.sort((a, b) => (b.leader - a.leader) || a.name.localeCompare(b.name));
+    const pending = [];
+    for (const iv of this.invites.values()) {
+      if (iv.partyId !== p.id || iv.expiresAt <= now) continue;
+      const ti = this._info(iv.to);
+      if (ti) pending.push({ pid: ti.pid, name: ti.name });
+    }
+    return {
+      party: {
+        id: p.id, code: p.code, mode: p.mode, state: p.state, cap: this.capOf(p), you: me ? me.pid : null,
+        leader: p.leaderId === accId, members, pending,
+        custom: { ...p.custom },
+        checkLeftMs: p.state === 'check' ? Math.max(0, p.readyUntil - now) : 0,
+        evt: p.evt && now - p.evt.at < 6000 ? { ...p.evt } : null,
+        tierSpan: p.mode === 'ranked' ? this.tierSpan([...p.members.keys()]) : 0,
+      },
+      invites,
+    };
+  }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/data"
+cat > "js/data/party.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/data/party.js
+// LOBİ METİNLERİ (Revizyon 94): sunucu "reason" kodlarının Türkçe karşılıkları ve lobi olay metinleri.
+// Menü ve Sosyal ekranı ortak kullanır; sahne dosyalarını içe aktarmaz. Ton: hitapsız / edilgen, ünlemsiz.
+// =====================================================================
+import { PARTY_RULES } from '../config.js';
+
+export const PARTY_MODE_LABEL = Object.freeze({ casual: 'HIZLI MAÇ', ranked: 'DERECELİ', custom: 'ÖZEL MAÇ' });
+
+/** Lobi işlemi başarısızsa kısa Türkçe açıklama (sunucu reason + names / max / excess). */
+export function partyReasonText(res) {
+  const r = res && res.reason;
+  const names = res && Array.isArray(res.names) && res.names.length ? res.names.join(', ') : '';
+  switch (r) {
+    case 'already_in_party': return 'Zaten bir lobide.';
+    case 'not_in_party': return 'Lobi yok.';
+    case 'not_leader': return 'Bu işlemi yalnızca lider yapabilir.';
+    case 'not_found': return 'Oyuncu bulunamadı.';
+    case 'not_friend': return 'Yalnızca arkadaşlar davet edilebilir.';
+    case 'blocked': return 'Bu oyuncuyla iletişim kurulamaz.';
+    case 'offline': return names ? `Çevrimdışı üye: ${names}.` : 'Oyuncu çevrimdışı.';
+    case 'busy': return 'Oyuncu şu an bir maçta.';
+    case 'in_match': return names ? `Maçta olan üye: ${names}.` : 'Maçtayken lobi kurulamaz.';
+    case 'target_in_party': return 'Oyuncu başka bir lobide.';
+    case 'target_tutorial': return 'Oyuncu henüz eğitimi bitirmedi.';
+    case 'tutorial_pending': return names ? `Eğitimi bitirmeyen üye: ${names}.` : 'Önce eğitim tamamlanmalı.';
+    case 'party_full': return 'Lobi dolu.';
+    case 'target_busy': return 'Oyuncunun bekleyen davet kutusu dolu.';
+    case 'starting': return 'Maç başlıyor, kısa süre beklenmeli.';
+    case 'no_invite': return 'Davet bulunamadı.';
+    case 'expired': return 'Davetin süresi dolmuş.';
+    case 'bad_code': return 'Kod geçersiz.';
+    case 'tier_gap': return `Dereceli için lig farkı en çok ${PARTY_RULES.rankedTierGap} kademe olmalı.`;
+    case 'ranked_locked': return names ? `Dereceli açık değil: ${names}.` : 'Dereceli henüz açık değil.';
+    case 'too_many': return `Bu modda en çok ${res.max} kişi olabilir (${res.excess} kişi fazla).`;
+    case 'bad_custom': return 'Özel maç ayarı geçersiz.';
+    case 'need_two': return 'Yapay zekâ kapalıyken en az 2 kişi gerekir.';
+    case 'feature_disabled': return 'Bu özellik şu an kapalı.';
+    case 'maintenance': return 'Sunucuda bakım var.';
+    case 'start_failed': return 'Maç kurulamadı, tekrar denenmeli.';
+    case 'not_member': return 'Üye bulunamadı.';
+    case 'bad_mode': case 'bad_action': return 'İşlem geçersiz.';
+    case 'rate_limited': return 'Çok sık işlem yapıldı. Kısa süre beklenmeli.';
+    case 'no_connection': return 'Sunucu bağlantısı yok.';
+    case 'no_account': return 'Hesap bulunamadı.';
+    default: return 'İşlem yapılamadı.';
+  }
+}
+
+/** Lobide olan olay (katıldı / ayrıldı ...) için kısa toast metni; bilinmeyen olay '' döner. */
+export function partyEventText(e) {
+  if (!e || typeof e !== 'object') return '';
+  const n = typeof e.name === 'string' ? e.name : '';
+  switch (e.code) {
+    case 'joined': return `${n} lobiye katıldı.`;
+    case 'left': return `${n} lobiden ayrıldı.`;
+    case 'kicked': return `${n} lobiden çıkarıldı.`;
+    case 'leader': return `${n} lider oldu.`;
+    case 'check': return 'Hazır onayı başladı: herkes HAZIRIM demeli.';
+    case 'ready_timeout': return 'Hazır onayı süresi doldu.';
+    case 'go': return 'Maça giriliyor.';
+    default: return '';
+  }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/PartyRouter.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/PartyRouter.js
+// LOBİ YÖNLENDİRİCİSİ (Revizyon 94): lider BAŞLAT dediğinde sunucu her üyeye PARTY_GO yollar. Üye hangi ekranda olursa olsun
+// (Menü, Sosyal, Mağaza ...) buradan GameScene'e geçer; GameScene normal LOBBY_JOIN'i lobi kimliğiyle (partyId) yollar.
+// Maçta / lobide olan (GameScene), giriş ekranında (Auth / Splash) olan ya da yüklenen oyuncu yönlendirilmez.
+// =====================================================================
+import { fadeTo } from './Transitions.js';
+
+/** Yönlendirmenin güvenle yapılabileceği, oyun dışı ekranlar. */
+export const PARTY_ROUTABLE = Object.freeze([
+  'MenuScene', 'SocialScene', 'StoreScene', 'ProfileScene', 'QuestScene', 'SeasonScene',
+  'InventoryScene', 'LeaderboardScene', 'RankedScene', 'SettingsScene', 'ChatScene',
+]);
+
+const RETRY_MS = 450;
+const MAX_TRIES = 6;
+
+/** @returns {'started'|'ignored'|'retry'} */
+export function routePartyGo(game, payload) {
+  if (!game || !game.scene || typeof game.scene.getScenes !== 'function') return 'ignored';
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (typeof p.partyId !== 'string' || !p.partyId) return 'ignored';
+  const active = game.scene.getScenes(true).filter((s) => s && s.scene && s.scene.key !== 'LoadingScene');
+  if (active.some((s) => s.scene.key === 'GameScene')) return 'ignored'; // zaten maçta / lobide
+  const sc = active.find((s) => PARTY_ROUTABLE.includes(s.scene.key));
+  if (!sc) return 'ignored';
+  const ok = fadeTo(sc, 'GameScene', { mode: p.mode === 'ranked' ? 'ranked' : 'casual', custom: p.mode === 'custom', partyId: p.partyId });
+  return ok ? 'started' : 'retry';
+}
+
+/** GO geldiğinde yönlendirir; ekran o anda kapanıyorsa (geçiş sürerken) kısa aralıkla birkaç kez dener. */
+export function installPartyRouter(game, world) {
+  const go = (p, tries = 0) => {
+    const r = routePartyGo(game, p);
+    if (r === 'retry' && tries < MAX_TRIES) setTimeout(() => go(p, tries + 1), RETRY_MS);
+  };
+  return world.on('partyGo', (p) => go(p));
+}
+__VANTAGE_EOF__
+
+mkdir -p "server"
+cat > "server/clanProgress.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - server/clanProgress.js
+// KLAN İLERLEMESİ (Revizyon 95, "Klan B"): Klan Puanı, klan seviyesi, haftalık görev + sandık, haftalık sıralama / lig.
+// Saf Node: klan kaydı (clans.json) ve hesap üzerinde çalışır; saat enjekte edilir (`now`). Veri / sabitler:
+// js/data/clanProgress.js. ClanStore (server/social.js) bu işlevleri sarar ve kalıcılığı yönetir.
+//
+// KLAN KAYDI (hepsi isteğe bağlı, ensureProgress tamamlar):
+//   c.kp            toplam klan puanı (asla azalmaz; üye çıkınca da kalır)
+//   c.last{acc:ms}  üyenin klana son puan getirdiği an ("aktif üye" için)
+//   c.wk            bu haftanın kaydı { w, kp, matches, together, active, contrib{acc:kp}, played{acc:n}, done[ids], claimed{acc:[tier]}, tm[odaKimliği] }
+//   c.prev          geçen haftanın kaydı (sandık için 1 haftalık tolerans + "geçen hafta" sıralaması)
+// HESAP: acc.clanWk { w, kp } (kişi başı haftalık tavan, klan değiştirse de), acc.clanClaimed { "<hafta>": [tier] } (aynı sandık iki kez alınamaz)
+// =====================================================================
+import { weekIndex, weekEndsAtMs } from '../js/data/offers.js';
+import { dayKey } from '../js/config.js';
+import { COSMETIC_CATALOG } from '../js/data/cosmetics.js';
+import {
+  CLAN_PROGRESS, CLAN_MISSIONS, CLAN_LEAGUES, clanLevelFor, matchKp, missionTargets, missionText, chestTable, clanLeagueFor,
+} from '../js/data/clanProgress.js';
+
+const DAY_MS = 24 * 3600 * 1000;
+const n0 = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+/** Hafta numarası (Pazartesi 00:00 Türkiye saatinde başlar): haftalık teklif sayacıyla aynı. */
+export const weekOf = (now = Date.now()) => weekIndex(dayKey(now));
+
+function cleanMap(m, allowFloat = false) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj(m))) if (typeof k === 'string' && Number.isFinite(v) && v > 0) out[k] = allowFloat ? v : Math.floor(v);
+  return out;
+}
+
+function cleanWeek(x) {
+  if (!x || typeof x !== 'object' || !Number.isFinite(x.w)) return null;
+  const ids = new Set(CLAN_MISSIONS.map((m) => m.id));
+  const claimed = {};
+  for (const [k, v] of Object.entries(obj(x.claimed))) {
+    const t = (Array.isArray(v) ? v : []).filter((q) => q === 1 || q === 2 || q === 3);
+    if (t.length) claimed[k] = [...new Set(t)];
+  }
+  return {
+    w: Math.floor(x.w), kp: n0(x.kp), matches: n0(x.matches), together: n0(x.together), active: Math.max(1, n0(x.active)),
+    contrib: cleanMap(x.contrib), played: cleanMap(x.played),
+    done: [...new Set((Array.isArray(x.done) ? x.done : []).filter((id) => ids.has(id)))],
+    claimed, tm: (Array.isArray(x.tm) ? x.tm : []).filter((s) => typeof s === 'string').slice(-CLAN_PROGRESS.togetherKeep),
+  };
+}
+
+/** Eski / bozuk kayıtları tamamlar. */
+export function ensureProgress(c) {
+  c.kp = n0(c.kp);
+  c.last = cleanMap(c.last);
+  c.wk = cleanWeek(c.wk);
+  c.prev = cleanWeek(c.prev);
+  return c;
+}
+
+function countActive(c, now) {
+  let n = 0;
+  for (const id of Object.keys(c.members || {})) if ((c.last[id] || 0) >= now - CLAN_PROGRESS.activeDays * DAY_MS) n++;
+  return Math.max(1, n);
+}
+
+/** Hafta değiştiyse kaydı yeniler (geçen hafta `prev`e taşınır). @returns {boolean} değişti mi */
+export function rollWeek(c, week, now = Date.now()) {
+  ensureProgress(c);
+  if (c.wk && c.wk.w >= week) return false; // aynı hafta (ya da saat geri alınmış: kayıt korunur)
+  c.prev = c.wk && c.wk.w === week - 1 ? c.wk : null;
+  c.wk = { w: week, kp: 0, matches: 0, together: 0, active: countActive(c, now), contrib: {}, played: {}, done: [], claimed: {}, tm: [] };
+  return true;
+}
+
+const contributors = (wk) => Object.keys(wk.contrib).filter((k) => wk.contrib[k] > 0).length;
+
+/** Bu haftanın hedefleri: aktif üye sayısı = en çok (hafta başı aktif üye, bu hafta katkı verenler). */
+export function weekTargets(wk) {
+  return missionTargets(Math.max(wk.active, contributors(wk)));
+}
+
+function missionValues(wk) {
+  return { matches: wk.matches, members: contributors(wk), together: wk.together };
+}
+
+/** Ulaşılan görevleri işaretler (bir kez işaretlenen geri alınmaz). @returns {string[]} yeni tamamlananlar */
+export function checkMissions(wk) {
+  const t = weekTargets(wk); const v = missionValues(wk);
+  const fresh = [];
+  for (const m of CLAN_MISSIONS) {
+    if (!wk.done.includes(m.id) && v[m.id] >= t[m.id]) { wk.done.push(m.id); fresh.push(m.id); }
+  }
+  return fresh;
+}
+
+function accWeek(acc, week) {
+  if (!acc.clanWk || typeof acc.clanWk !== 'object' || acc.clanWk.w !== week) acc.clanWk = { w: week, kp: 0 };
+  acc.clanWk.kp = n0(acc.clanWk.kp);
+  return acc.clanWk;
+}
+
+/**
+ * Sayılan bir maçın KP'sini klana işler.
+ * @param {object} c klan kaydı
+ * @param {object} acc hesap
+ * @param {{percent:number, placement:number|null, together:boolean, roomId?:string}} s
+ * @returns {{kp:number, capped:boolean, breakdown:object, level:number, levelUp:boolean, missionsDone:string[]}}
+ */
+export function awardMatch(c, acc, s, now = Date.now()) {
+  const week = weekOf(now);
+  rollWeek(c, week, now);
+  const m = matchKp(s);
+  const mine = accWeek(acc, week);
+  const room = Math.max(0, CLAN_PROGRESS.weeklyCapPerPlayer - mine.kp);
+  const kp = Math.min(m.total, room);
+  const before = clanLevelFor(c.kp).level;
+  if (kp <= 0) return { kp: 0, capped: true, breakdown: m, level: before, levelUp: false, missionsDone: [] };
+  const wk = c.wk;
+  c.kp += kp; wk.kp += kp; wk.matches += 1;
+  wk.contrib[acc.id] = (wk.contrib[acc.id] || 0) + kp;
+  wk.played[acc.id] = (wk.played[acc.id] || 0) + 1;
+  c.last[acc.id] = now;
+  mine.kp += kp;
+  if (s.together && typeof s.roomId === 'string' && !wk.tm.includes(s.roomId)) {
+    wk.together += 1;
+    wk.tm.push(s.roomId);
+    if (wk.tm.length > CLAN_PROGRESS.togetherKeep) wk.tm.shift();
+  }
+  const missionsDone = checkMissions(wk);
+  const after = clanLevelFor(c.kp).level;
+  return { kp, capped: kp < m.total, breakdown: m, level: after, levelUp: after > before, missionsDone };
+}
+
+/** Üye klandan ayrılırken: "aktif" kaydı silinir (katkısı haftalık toplamda kalır). */
+export function forgetMember(c, accId) {
+  ensureProgress(c);
+  delete c.last[accId];
+}
+
+/** Hesap silinirken tüm izler (klan toplamları korunur, kişiye ait kayıtlar silinir). */
+export function purgeMember(c, accId) {
+  ensureProgress(c);
+  delete c.last[accId];
+  for (const wk of [c.wk, c.prev]) {
+    if (!wk) continue;
+    delete wk.contrib[accId]; delete wk.played[accId]; delete wk.claimed[accId];
+  }
+}
+
+// ---------------------------------------------------------------------
+// GÖRÜNÜM
+// ---------------------------------------------------------------------
+function chestState(c, acc, wk, level) {
+  const mine = (wk.claimed[acc.id] || []);
+  const other = obj(acc.clanClaimed)[String(wk.w)] || [];
+  return chestTable(level).map((ch) => ({
+    ...ch, unlocked: wk.done.length >= ch.tier, claimed: mine.includes(ch.tier) || other.includes(ch.tier),
+  }));
+}
+
+/** Klan Haftası ekranı (üye için). Klan kaydını hafta yenilemesiyle günceller. */
+export function weekView(c, acc, now = Date.now()) {
+  const week = weekOf(now);
+  rollWeek(c, week, now);
+  const wk = c.wk;
+  const lv = clanLevelFor(c.kp);
+  const targets = weekTargets(wk);
+  const vals = missionValues(wk);
+  const mine = wk.contrib[acc.id] || 0;
+  const eligible = (wk.played[acc.id] || 0) >= CLAN_PROGRESS.minClaimMatches;
+  const chests = chestState(c, acc, wk, lv.level);
+  const prev = c.prev && c.prev.w === week - 1 ? c.prev : null;
+  const prevChests = prev ? chestState(c, acc, prev, lv.level) : [];
+  const prevEligible = prev ? (prev.played[acc.id] || 0) >= CLAN_PROGRESS.minClaimMatches : false;
+  const league = clanLeagueFor(wk.kp);
+  const capLeft = Math.max(0, CLAN_PROGRESS.weeklyCapPerPlayer - accWeek(acc, week).kp);
+  return {
+    ok: true,
+    level: lv, kp: c.kp,
+    week: {
+      w: week, endsAt: weekEndsAtMs(week), kp: wk.kp, matches: wk.matches, together: wk.together, contributors: contributors(wk), active: wk.active,
+      myKp: mine, myMatches: wk.played[acc.id] || 0, capLeft, cap: CLAN_PROGRESS.weeklyCapPerPlayer, minClaimMatches: CLAN_PROGRESS.minClaimMatches,
+    },
+    league,
+    missions: CLAN_MISSIONS.map((m) => ({ id: m.id, title: m.title, text: missionText(m.id, targets[m.id]), value: Math.min(vals[m.id], targets[m.id]), target: targets[m.id], done: wk.done.includes(m.id) })),
+    chests, eligible,
+    claimable: eligible ? chests.filter((x) => x.unlocked && !x.claimed).length : 0,
+    prevClaimable: prevEligible ? prevChests.filter((x) => x.unlocked && !x.claimed).length : 0,
+  };
+}
+
+// ---------------------------------------------------------------------
+// SANDIK ALMA
+// ---------------------------------------------------------------------
+/** Sahip olunmayan ilk TEMEL (basic) kozmetik: katalog sırasıyla, rastgelelik YOK. */
+export function pickChestCosmetic(store, acc) {
+  for (const it of COSMETIC_CATALOG) {
+    if (it.rarity !== 'basic' || it.earn || it.req) continue;
+    if (!(it.price > 0)) continue;
+    if (store.ownsCosmetic(acc, it.id)) continue;
+    return it;
+  }
+  return null;
+}
+
+/**
+ * Bu hafta + geçen haftanın açık, alınmamış sandıklarını verir (tek işlem).
+ * @returns {{ok:true, jeton:number, cosmetics:{id:string,name:string,type:string}[], tiers:{w:number,tier:number}[], level:number}|{ok:false, reason:string}}
+ */
+export function claimChests(store, c, acc, now = Date.now()) {
+  const week = weekOf(now);
+  rollWeek(c, week, now);
+  const lv = clanLevelFor(c.kp).level;
+  if (!acc.clanClaimed || typeof acc.clanClaimed !== 'object' || Array.isArray(acc.clanClaimed)) acc.clanClaimed = {};
+  const picks = [];
+  let anyUnlocked = false; let allClaimed = true; let lacking = false;
+  for (const wk of [c.prev && c.prev.w === week - 1 ? c.prev : null, c.wk]) {
+    if (!wk) continue;
+    const eligible = (wk.played[acc.id] || 0) >= CLAN_PROGRESS.minClaimMatches;
+    const had = new Set([...(wk.claimed[acc.id] || []), ...(acc.clanClaimed[String(wk.w)] || [])]);
+    for (const ch of chestTable(lv)) {
+      if (wk.done.length < ch.tier) continue;
+      anyUnlocked = true;
+      if (had.has(ch.tier)) continue;
+      allClaimed = false;
+      if (!eligible) { lacking = true; continue; }
+      picks.push({ wk, ch });
+    }
+  }
+  if (!picks.length) {
+    if (!anyUnlocked) return { ok: false, reason: 'nothing_to_claim' };
+    if (lacking) return { ok: false, reason: 'need_contribution' };
+    return { ok: false, reason: allClaimed ? 'already_claimed' : 'nothing_to_claim' };
+  }
+  let jeton = 0; const cosmetics = []; const tiers = [];
+  for (const { wk, ch } of picks) {
+    jeton += ch.jeton;
+    if (ch.cosmetic) {
+      const it = pickChestCosmetic(store, acc);
+      if (it) {
+        if (!Array.isArray(acc.ownedCosmetics)) acc.ownedCosmetics = [];
+        acc.ownedCosmetics.push(it.id);
+        cosmetics.push({ id: it.id, name: it.name, type: it.type });
+      } else jeton += CLAN_PROGRESS.chestCosmeticFallback;
+    }
+    (wk.claimed[acc.id] ||= []).push(ch.tier);
+    (acc.clanClaimed[String(wk.w)] ||= []).push(ch.tier);
+    tiers.push({ w: wk.w, tier: ch.tier });
+  }
+  for (const k of Object.keys(acc.clanClaimed)) if (Number(k) < week - 2) delete acc.clanClaimed[k]; // yalnız son haftalar tutulur
+  if (jeton > 0) store.addTokens(acc, jeton);
+  store._markDirty();
+  return { ok: true, jeton, cosmetics, tiers, level: lv };
+}
+
+// ---------------------------------------------------------------------
+// SIRALAMA
+// ---------------------------------------------------------------------
+/** Klanın o haftaki puanı (kayıt yenilenmeden okur). */
+export function weekKpOf(c, week) {
+  for (const x of [c.wk, c.prev]) if (x && x.w === week) return n0(x.kp);
+  return 0;
+}
+
+/**
+ * Haftalık sıralama: puanı olan klanlar (puan, üye sayısı, ad). scope: 'week' (bu hafta) | 'prev' (geçen hafta).
+ * league: -1 = hepsi, 0..3 = yalnız o lig. Sıra, süzülmüş liste içindedir.
+ */
+export function rankingView(clans, mineClanId, { scope = 'week', league = -1 } = {}, now = Date.now(), publicOf = null) {
+  const week = scope === 'prev' ? weekOf(now) - 1 : weekOf(now);
+  const lg = Number.isInteger(league) && league >= 0 && league < CLAN_LEAGUES.length ? league : -1;
+  const rows = [];
+  for (const c of clans) {
+    const kp = weekKpOf(c, week);
+    if (kp <= 0) continue;
+    const l = clanLeagueFor(kp);
+    if (lg >= 0 && l.index !== lg) continue;
+    rows.push({ c, kp, league: l });
+  }
+  const members = (c) => Object.keys(c.members || {}).length;
+  rows.sort((a, b) => b.kp - a.kp || members(b.c) - members(a.c) || String(a.c.name).localeCompare(String(b.c.name)));
+  const shape = (r, i) => ({
+    rank: i + 1, id: r.c.id, name: r.c.name, tag: r.c.tag, emblem: r.c.emblem, members: members(r.c), kp: r.kp,
+    league: r.league.index, leagueName: r.league.name, level: clanLevelFor(r.c.kp).level, levelName: clanLevelFor(r.c.kp).name,
+    mine: r.c.id === mineClanId, ...(publicOf ? publicOf(r.c) : {}),
+  });
+  const top = rows.slice(0, CLAN_PROGRESS.rankRows).map(shape);
+  const mi = rows.findIndex((r) => r.c.id === mineClanId);
+  return {
+    ok: true, scope: scope === 'prev' ? 'prev' : 'week', week, league: lg, total: rows.length, rows: top,
+    mine: mi >= 0 ? shape(rows[mi], mi) : null, endsAt: weekEndsAtMs(week),
+  };
+}
+
+__VANTAGE_EOF__
+
+mkdir -p "js/data"
+cat > "js/data/clanProgress.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/data/clanProgress.js
+// KLAN İLERLEMESİ (Revizyon 95, "Klan B"): Klan Puanı (KP), 10 kademe klan seviyesi, haftalık 3 görev + 3 kademeli sandık,
+// haftalık sıralama ve 4 lig. Sunucu + istemci ortak (Phaser / DOM yok). Kurallar SUNUCUDA uygulanır (server/clanProgress.js).
+//
+// İLKELER
+//   - Hiçbir ödül maç içi güç vermez; ödül yalnız küçük Jeton + (3. sandıkta) sabit sırayla bir TEMEL kozmetik. Rastgele kutu YOK.
+//   - KP galibiyete değil KATILIM + SIRALAMA + BÖLGE'ye bağlıdır (60 kişilik maçta kazanmak nadirdir).
+//   - Kişi başı haftalık KP tavanı vardır (klan değiştirmek tavanı sıfırlamaz).
+//   - Haftalık hedefler aktif üye sayısına göre ölçeklenir.
+//   - Özel maç / eğitim KP vermez. Hafta sınırı, haftalık teklif sayacıyla (js/data/offers.js weekIndex) AYNIDIR.
+// =====================================================================
+
+export const CLAN_PROGRESS = Object.freeze({
+  basePoints: 10,          // sayılan her maç (5 dk hayatta + yeterli eylem; bkz. QUEST_RULES)
+  territoryCap: 10,        // her %1 bölge = 1 puan, en çok 10
+  placement: Object.freeze([[1, 15], [3, 10], [10, 6], [20, 3]]), // [en çok sıra, puan]
+  togetherBonus: 5,        // aynı lobiden klan üyesiyle aynı odada oynanan maç
+  weeklyCapPerPlayer: 400, // hesap başına haftalık KP tavanı (hangi klanda olursa olsun)
+  minClaimMatches: 2,      // sandığı almak için bu hafta klan adına en az bu kadar SAYILAN maç
+  activeDays: 14,          // "aktif üye": son 14 günde klana KP getirmiş
+  rankRows: 20,            // sıralama listesinin uzunluğu
+  togetherKeep: 30,        // "birlikte oyna" tekrarını önleyen son oda kimliği sayısı
+  chestCosmeticLevel: 3,   // 3. sandıkta kozmetik bu klan seviyesinden itibaren
+  chestCosmeticFallback: 5, // kozmetik kalmadıysa yerine Jeton
+});
+
+/** 10 kademe klan seviyesi (toplam KP eşiği). */
+export const CLAN_LEVELS = Object.freeze([
+  Object.freeze({ level: 1, name: 'MÜFREZE', kp: 0 }),
+  Object.freeze({ level: 2, name: 'BÖLÜK', kp: 400 }),
+  Object.freeze({ level: 3, name: 'TABUR', kp: 1200 }),
+  Object.freeze({ level: 4, name: 'ALAY', kp: 3000 }),
+  Object.freeze({ level: 5, name: 'TUGAY', kp: 6000 }),
+  Object.freeze({ level: 6, name: 'TÜMEN', kp: 10000 }),
+  Object.freeze({ level: 7, name: 'KOLORDU', kp: 16000 }),
+  Object.freeze({ level: 8, name: 'ORDU', kp: 24000 }),
+  Object.freeze({ level: 9, name: 'ORDULAR GRUBU', kp: 36000 }),
+  Object.freeze({ level: 10, name: 'CEPHE', kp: 52000 }),
+]);
+
+const num = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/** Toplam KP -> seviye bilgisi. progress: bir sonraki seviyeye oran (son seviyede 1). */
+export function clanLevelFor(kp) {
+  const v = num(kp);
+  let i = 0;
+  while (i + 1 < CLAN_LEVELS.length && v >= CLAN_LEVELS[i + 1].kp) i++;
+  const cur = CLAN_LEVELS[i];
+  const next = CLAN_LEVELS[i + 1] || null;
+  return {
+    level: cur.level, name: cur.name, kp: v, from: cur.kp, to: next ? next.kp : null, nextName: next ? next.name : null,
+    progress: next ? Math.min(1, (v - cur.kp) / (next.kp - cur.kp)) : 1,
+  };
+}
+
+/**
+ * Bir maçtan klana gidecek KP (kişi başı, TAVAN uygulanmadan).
+ * @param {{percent:number, placement:number|null, together:boolean}} s
+ */
+export function matchKp(s) {
+  const percent = Number.isFinite(s && s.percent) ? Math.max(0, Math.min(100, s.percent)) : 0;
+  const placement = s && Number.isInteger(s.placement) && s.placement >= 1 ? s.placement : null;
+  const base = CLAN_PROGRESS.basePoints;
+  const territory = Math.min(CLAN_PROGRESS.territoryCap, Math.floor(percent));
+  let place = 0;
+  if (placement !== null) {
+    for (const [maxRank, pts] of CLAN_PROGRESS.placement) if (placement <= maxRank) { place = pts; break; }
+  }
+  const together = s && s.together ? CLAN_PROGRESS.togetherBonus : 0;
+  return { base, territory, place, together, total: base + territory + place + together };
+}
+
+/** Haftalık görevler. Hedefler aktif üye sayısına (en az 1) göre ölçeklenir. */
+export const CLAN_MISSIONS = Object.freeze([
+  Object.freeze({ id: 'matches', title: 'ORTAK HEDEF' }),
+  Object.freeze({ id: 'members', title: 'KATKI HEDEFİ' }),
+  Object.freeze({ id: 'together', title: 'BİRLİKTE OYNA' }),
+]);
+
+export function missionTargets(active) {
+  const a = Math.max(1, Math.min(30, num(active) || 1));
+  return {
+    matches: Math.max(3, Math.min(60, a * 3)),
+    members: Math.max(1, Math.ceil(a * 0.6)),
+    together: Math.max(1, Math.min(6, 1 + Math.floor(a / 4))),
+  };
+}
+
+/** Görev açıklaması (hitapsız, edilgen). */
+export function missionText(id, target) {
+  switch (id) {
+    case 'matches': return `Klan üyeleriyle toplam ${target} maç tamamlanır.`;
+    case 'members': return `En az ${target} üye bu hafta klana puan getirir.`;
+    case 'together': return `Lobiden, klan üyeleriyle birlikte ${target} maç oynanır.`;
+    default: return '';
+  }
+}
+
+/** Haftalık sandıklar: tier 1..3 = tamamlanan görev sayısı. Seviye arttıkça büyür; hiçbiri oyun gücü vermez. */
+export const CLAN_CHEST_JETON = Object.freeze([
+  Object.freeze([2, 2, 3, 3, 3, 4, 4, 4, 5, 5]),      // 1. sandık (1 görev)
+  Object.freeze([3, 4, 4, 5, 5, 6, 6, 7, 7, 8]),      // 2. sandık (2 görev)
+  Object.freeze([5, 5, 6, 7, 8, 9, 10, 11, 12, 14]),  // 3. sandık (3 görev)
+]);
+
+/** @returns {{tier:number, jeton:number, cosmetic:boolean}[]} */
+export function chestTable(level) {
+  const i = Math.max(1, Math.min(CLAN_LEVELS.length, num(level) || 1)) - 1;
+  return [1, 2, 3].map((tier) => ({
+    tier,
+    jeton: CLAN_CHEST_JETON[tier - 1][i],
+    cosmetic: tier === 3 && i + 1 >= CLAN_PROGRESS.chestCosmeticLevel,
+  }));
+}
+
+/** Haftalık lig kademeleri (o haftaki klan puanına göre; 8'li kova yok, terfi / düşüş mantığı yok). */
+export const CLAN_LEAGUES = Object.freeze([
+  Object.freeze({ index: 0, name: 'DEMİR', from: 0 }),
+  Object.freeze({ index: 1, name: 'BRONZ', from: 400 }),
+  Object.freeze({ index: 2, name: 'ÇELİK', from: 1200 }),
+  Object.freeze({ index: 3, name: 'TİTAN', from: 3000 }),
+]);
+
+export function clanLeagueFor(weeklyKp) {
+  const v = num(weeklyKp);
+  let i = 0;
+  while (i + 1 < CLAN_LEAGUES.length && v >= CLAN_LEAGUES[i + 1].from) i++;
+  const next = CLAN_LEAGUES[i + 1] || null;
+  return { index: i, name: CLAN_LEAGUES[i].name, next: next ? { name: next.name, from: next.from } : null };
+}
+
+/** Sunucu "reason" kodları -> kısa Türkçe (hitapsız; ünlem / emoji yok). */
+export function clanProgressReason(r) {
+  switch (r) {
+    case 'not_in_clan': return 'Bir klanda değil.';
+    case 'nothing_to_claim': return 'Alınacak sandık yok.';
+    case 'need_contribution': return `Sandık için bu hafta klan adına en az ${CLAN_PROGRESS.minClaimMatches} maç oynanmış olmalı.`;
+    case 'already_claimed': return 'Bu haftanın sandıkları zaten alındı.';
+    case 'rate_limited': return 'Çok sık işlem yapıldı. Kısa süre beklenmeli.';
+    case 'no_account': return 'Hesap bulunamadı.';
+    case 'offline': case 'no_connection': return 'Sunucu bağlantısı yok.';
+    default: return 'İşlem yapılamadı.';
   }
 }
 __VANTAGE_EOF__

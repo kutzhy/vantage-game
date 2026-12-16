@@ -125,6 +125,11 @@ export function inviteShareText(code) {
   return `VANTAGE: World PvP'ye davet. Davet kodu: ${cleanShare(code, 6)}`;
 }
 
+/** Lobi kodu paylaşımı (Revizyon 94). */
+export function lobbyShareText(code) {
+  return `VANTAGE: World PvP lobisine katıl. Lobi kodu: ${cleanShare(code, 5)}`;
+}
+
 /** Maç sonu paylaşımı: "500 karo, 3 bomba, 2. sıra — VANTAGE: World PvP". Sıra yoksa o parça atlanır (uydurulmaz). */
 export function matchShareText(me, rank) {
   if (!me || typeof me !== 'object') return '';

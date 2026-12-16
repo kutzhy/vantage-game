@@ -31,6 +31,7 @@ import { Haptics } from './utils/Haptics.js';
 import { GameSettings } from './systems/GameSettings.js';
 import { loadFonts } from './ui/Theme.js';
 import { installBackButton } from './utils/BackButton.js';
+import { installPartyRouter } from './utils/PartyRouter.js';
 import { fadeTo } from './utils/Transitions.js';
 import { AgeGate } from './systems/AgeGate.js';
 
@@ -136,6 +137,7 @@ async function boot() {
   game = new Phaser.Game(config);
   window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
   installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
+  installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
   // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
   setTimeout(hideBootScreen, 6000);
   applyOrientationState();

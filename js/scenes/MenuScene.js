@@ -36,6 +36,7 @@ import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
 import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
+import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
 import { STORE_CONFIG } from '../config.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
@@ -124,6 +125,8 @@ export class MenuScene extends Phaser.Scene {
     this.network.refreshAccount(); // maçtan dönünce güncel Jeton / XP (sunucu cüzdanı)
 
     this._unsubs.push(this.world.on('profile', () => { this._refresh(); this._watchUnlocks(); }));
+    this._partyDirty = true;
+    this._unsubs.push(this.world.on('party', () => { this._partyDirty = true; this._refreshLobbyBtn(); })); // R94: gelen davet penceresi
     this._watchUnlocks();
     this._unsubs.push(this.network.on('status', () => this._refreshConnection()));
     if (this.audio) this._unsubs.push(this.audio.on('change', () => this._refreshSound()));
@@ -269,6 +272,8 @@ export class MenuScene extends Phaser.Scene {
     this.invBtn = tab(SECTIONS.inventory.label, SECTIONS.inventory.deep, () => this._openInventory(), 'flag');
     this.questBtn = tab('GÖREVLER', SECTIONS.quests.deep, () => this._openQuests(), 'target');
     this.leaderBtn = tab(SECTIONS.leaderboard.label, SECTIONS.leaderboard.deep, () => this._openLeaderboard(), 'star');
+    // Revizyon 94: LOBİ (birlikte oyun) - HIZLI MAÇ'ın solunda; yer yoksa gizlenir (Sosyal > LOBİ her zaman açıktır)
+    this.lobbyBtn = button(this, 'LOBİ', 140, 64, () => this._openLobby(), { fill: SECTIONS.social.deep, size: 14, audio: a, display: true, wrap: true });
     this.socialBtn = tab(SECTIONS.social.label, SECTIONS.social.deep, () => this._openSocial(), 'star');
     this.tabs = [
       { key: 'season', btn: this.seasonBtn },
@@ -460,6 +465,10 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.txt.setFontSize(Math.round(Math.min(22, 14 + rankedH * 0.12)));
     this.rankedBtn.setPos(Math.round((W - rankedW) / 2), rankedY);
     this._bigRect = { x: Math.round((W - startW) / 2), y: startY, w: startW, h: startH };
+    const lbW = Math.min(150, this._bigRect.x - 16);
+    const lbShow = lbW >= 96;
+    this.lobbyBtn.setVisible(lbShow);
+    if (lbShow) { this.lobbyBtn.resize(lbW, startH); this.lobbyBtn.setPos(this._bigRect.x - 8 - lbW, startY); }
 
     // --- Başlık: kartın altı ile HIZLI MAÇ arasında
     const topFree = 8 + 76 + 6;
@@ -604,6 +613,7 @@ export class MenuScene extends Phaser.Scene {
     this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
 
     this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    this._refreshLobbyBtn();
     this._refreshOffers();
     this._applyTutLock();
     // Günlük ödül / teklif hazırsa mağaza sekmesinde hediye simgesi
@@ -730,7 +740,55 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _start() {
     if (this._busy) return;
+    if (this._partyRedirect()) return;
     fadeTo(this, 'GameScene', { mode: 'casual' }); // GameScene lobiye girer
+  }
+
+  /** Başkalarıyla dolu bir lobideyken tek başına kuyruğa girilmez: maç lobiden başlatılır (lobiden ayrılmak serbest). */
+  _partyRedirect() {
+    const pt = this.world.party;
+    if (!pt || pt.members.length < 2) return false;
+    this.toasts.show('Lobideyken maç Sosyal > LOBİ ekranından başlatılır.', 'info');
+    this._openLobby();
+    return true;
+  }
+
+  // ---- LOBİ (Revizyon 94)
+  _openLobby() {
+    if (this._busy || this._tutLocked() || (this.modal && this.modal.isOpen)) return;
+    fadeTo(this, 'SocialScene', { tab: 'lobby' });
+  }
+
+  /** LOBİ düğmesi etiketi: lobideyken üye sayısı, davet varken DAVET (n). */
+  _refreshLobbyBtn() {
+    if (!this.lobbyBtn) return;
+    const w = this.world;
+    const live = w.partyInvites.filter((iv) => iv.expiresAt > Date.now()).length;
+    let label = 'LOBİ';
+    if (w.party) label = `LOBİ ${w.party.members.length} / ${w.party.cap}`;
+    else if (live) label = `DAVET (${live})`;
+    this.lobbyBtn.setLabel(label);
+    this.lobbyBtn.setFill(w.party || live ? THEME.greenDeep : SECTIONS.social.deep);
+  }
+
+  /** Gelen lobi davetini sor (her davet bir kez): KATIL -> lobiye geçilir, REDDET -> reddedilir. */
+  _promptInvite() {
+    if (this.world.party) return; // zaten bir lobide: yeni davet Sosyal > LOBİ'de beklemez, sorulmaz
+    const iv = this.world.nextInvitePrompt();
+    if (!iv) return;
+    const again = () => { this._partyDirty = true; };
+    this.modal.confirm({
+      title: 'LOBİ DAVETİ',
+      body: `${iv.fromName} lobiye çağırıyor.\n${PARTY_MODE_LABEL[iv.mode] || 'LOBİ'}  •  ${iv.members} / ${iv.cap} kişi`,
+      yesLabel: 'KATIL', noLabel: 'REDDET',
+      onYes: async () => {
+        const res = await this.world.partyAct({ action: 'respond', partyId: iv.partyId, accept: true });
+        if (!this._alive) return;
+        if (res.ok) fadeTo(this, 'SocialScene', { tab: 'lobby' });
+        else { this.toasts.show(partyReasonText(res), 'info'); again(); }
+      },
+      onNo: async () => { await this.world.partyAct({ action: 'respond', partyId: iv.partyId, accept: false }); again(); },
+    });
   }
 
   _openRanked() {
@@ -740,6 +798,7 @@ export class MenuScene extends Phaser.Scene {
 
   _startRanked() {
     if (this._busy) return;
+    if (this._partyRedirect()) return;
     const w = this.world;
     if (!w.isRankedUnlocked()) {
       const left = Math.max(1, RANKED.unlockLevel - w.getLevel());
@@ -857,6 +916,7 @@ export class MenuScene extends Phaser.Scene {
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
+    if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {
       this.nameFlame.clear();
     } else {

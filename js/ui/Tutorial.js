@@ -14,7 +14,7 @@
 //   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
-//   6) ATLA (9A): her adımda küçük ATLA düğmesi. Atlayan eğitim ödülünü (Jeton + XP) KAYBEDER (sunucu bayrağı kapatır, ödül vermez); onay istenir.
+//   6) ATLA YOK (Revizyon 93): eğitimde atlama düğmesi bulunmaz; her adım, istenen iş yapılınca kendiliğinden bir sonrakine geçer.
 // Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
 // İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
@@ -100,7 +100,7 @@ export class Tutorial {
     this.mode = mode;
     // wait | brief | run | celebrate | victory | card | off
     this.state = mode === 'casual' ? 'wait' : 'off';
-    this.card = null;          // bitiş kartı / ATLA onayı (ModalHost)
+    this.card = null;          // bitiş kartı (ModalHost)
     this.modals = null;
     this.step = 0;
     this.objs = [];
@@ -121,13 +121,12 @@ export class Tutorial {
     this._vicShown = false;
     this._attackEnded = false;
     this._rewardable = true;   // bu maçta ödül verilir mi (bayrak zaten kapalıysa: tekrar eğitimi / atlanmış, ödül yok)
-    this._skipped = false;
     this.learned = [];         // yapılan görevlerin kısa adları (bitiş özeti)
   }
 
   get active() { return this.state === 'brief' || this.state === 'run' || this.state === 'celebrate' || this.state === 'victory' || this.state === 'card'; }
 
-  /** Bitiş kartı ya da ATLA onayı açık mı? (HUD haritaya dokunuşu engeller) */
+  /** Bitiş kartı açık mı? (HUD haritaya dokunuşu engeller) */
   get cardOpen() { return !!this.card && this.card.isOpen; }
 
   // -------------------------------------------------------------------
@@ -211,7 +210,6 @@ export class Tutorial {
     this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
     this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
-    this.skipBtn = h._button('ATLA', 64, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1 });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
     // 3B: kısa metin balonu
     this.bBg = this._own(h._rect(120, 24, THEME.panel, 0.96, 96, null));
@@ -237,7 +235,6 @@ export class Tutorial {
     this._brShown(false);
     this._vicShow(false);
     this.showBtn.setVisible(false);
-    this.skipBtn.setVisible(false);
   }
 
   _boxWidth() {
@@ -266,7 +263,6 @@ export class Tutorial {
     this._barW = bw;
     this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
-    this.skipBtn.setPos(x + bw - 64 - 10, y + bh - BTN_H - 8);
     this._layoutBrief();
     this._layoutVictory();
   }
@@ -294,12 +290,11 @@ export class Tutorial {
     this._setBox(`GÖREV ${step + 1}/${TOTAL}`, s.title, this._far && s.bodyFar ? s.bodyFar : s.body, PAL.ok);
   }
 
-  /** Görev kutusunu (ve ATLA düğmesini) göster / gizle; yalnızca durum değişince dokunulur. */
+  /** Görev kutusunu göster / gizle; yalnızca durum değişince dokunulur. */
   _boxShown(v) {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
     [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
-    this.skipBtn.setVisible(v);
   }
 
   _bubbleShown(v) {
@@ -319,8 +314,6 @@ export class Tutorial {
     this._relayout();
     this._brShown(true);
     this._boxShown(false);
-    this.skipBtn.setVisible(true); // ATLA brifingde de var
-    this.skipBtn.setPos(this.hud.w - 64 - 10, TOP_H + 8);
     if (!this._brTap) {
       this._brTap = true;
       this.brDim.setInteractive();
@@ -359,7 +352,7 @@ export class Tutorial {
 
   _tickBrief(delta) {
     if (this.hud.w !== this._lw || this.hud.h !== this._lh) this._relayout();
-    if (this.cardOpen) return; // ATLA onayı açıkken süre durur
+    if (this.cardOpen) return; // kart açıkken süre durur
     this._briefLeft -= delta;
     if (this._briefLeft <= 0) { this._beginRun(); return; }
     this.hud._resizeRect(this.brBar, Math.max(1, Math.round((this._brBarW || 0) * (this._briefLeft / BRIEF_MS))), 4);
@@ -469,7 +462,6 @@ export class Tutorial {
     this._boxShown(false);
     this._bubbleShown(false);
     this.showBtn.setVisible(false);
-    this.skipBtn.setVisible(false);
     this.g.clear();
     this._releaseLock(); // zafer anında oyuncu serbest
     this.hud.tutLock = null;
@@ -518,9 +510,6 @@ export class Tutorial {
     this.vSub.setPosition(x + 18, y + 12 + this.vTxt.height + 4);
   }
 
-  // -------------------------------------------------------------------
-  // 9A: ATLA (ödül kaybı; onay ister)
-  // -------------------------------------------------------------------
   _ensureModals() {
     if (!this.card) this.card = new ModalHost(this.scene, { audio: this.hud.audio, depth: 100 });
     if (!this.modals) this.modals = new TutorialModals(this.scene, this.card, { audio: this.hud.audio });
@@ -528,29 +517,6 @@ export class Tutorial {
 
   _rewardText() {
     return `+${TUTORIAL.rewardTokens} Jeton, +${TUTORIAL.rewardXp} XP`;
-  }
-
-  _askSkip() {
-    if (this.state === 'off' || this.state === 'card' || this.cardOpen) return;
-    this._ensureModals();
-    const body = this._rewardable
-      ? `Eğitimi atlarsan eğitim ödülünü (${this._rewardText()}) KAYBEDERSİN. Bu ödül bir daha verilmez.\n\nYine de atlamak istiyor musun?`
-      : 'Eğitimi bırakmak istiyor musun? (Bu tekrar eğitimi ödül vermez.)';
-    this.card.confirm({
-      title: 'EĞİTİMİ ATLA?',
-      body,
-      yesLabel: 'ATLA',
-      noLabel: 'DEVAM ET',
-      danger: true,
-      onYes: () => this._doSkip(),
-      onNo: () => {},
-    });
-  }
-
-  _doSkip() {
-    this._skipped = true;
-    if (this._rewardable && typeof this.world.skipTutorial === 'function') this.world.skipTutorial();
-    this._showEndCard();
   }
 
   // -------------------------------------------------------------------
@@ -567,7 +533,7 @@ export class Tutorial {
     this._cardAge = 0;
     this._ensureModals();
     this.modals.endCard({
-      title: this._skipped ? 'EĞİTİM ATLANDI' : 'EĞİTİM TAMAM',
+      title: 'EĞİTİM TAMAM',
       body: this._cardBody(),
       onPlay: () => this._cardPlay(),
       onMenu: () => this._cardMenu(),
@@ -576,10 +542,9 @@ export class Tutorial {
   }
 
   _cardBody() {
-    const did = !this._skipped && this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
+    const did = this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
     let reward;
-    if (this._skipped) reward = this._rewardable ? 'Eğitim atlandı: ödül verilmedi.' : 'Eğitim bırakıldı.';
-    else if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
+    if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
     else {
       const r = this.world.tutorialReward;
       reward = r ? `Ödül: +${r.tokens} Jeton, +${r.xp} XP` : `Ödül: ${this._rewardText()}`;
@@ -627,7 +592,6 @@ export class Tutorial {
     this._boxShown(false);
     this._bubbleShown(false);
     if (this.showBtn) this.showBtn.setVisible(false);
-    if (this.skipBtn) this.skipBtn.setVisible(false);
   }
 
   // -------------------------------------------------------------------

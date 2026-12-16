@@ -274,6 +274,12 @@ export class ClientWorld extends Emitter {
     this.map = GameMap.createWorld();
 
     this.phase = 'idle';
+    this.party = null;          // Revizyon 94: lobi (birlikte oyun) görünümü: sunucudan gelir
+    this.partyInvites = [];     // bana gelen lobi davetleri
+    this.partyAt = 0;           // son lobi güncellemesinin yerel zamanı (hazır onayı sayacı için)
+    this._partyEvtAt = 0;
+    this._partySynced = false;
+    this._promptedInvites = new Set();
     this.roomId = null;
     this.youOwner = 0; // 0 = henüz bilinmiyor
     this.lastLostTile = new Int32Array(256).fill(-1); // sahip -> kaybettiği son karo
@@ -373,6 +379,7 @@ export class ClientWorld extends Emitter {
   // Jeton / XP / bayrak değerleri SUNUCUDA tutulur. Yerel profil yalnızca sunucudan
   // gelen account:state ile güncellenir; istemci hiçbir bakiyeyi kendisi değiştirmez.
   _onAccountState(p) {
+    if (p && p.ok && !this._partySynced && this.network && this.network.connected) this.partySync(); // Revizyon 94: lobi durumu (varsa) yeniden alınır
     // Revizyon 86: sunucu bu sürümü artık kabul etmiyor -> sakin "GÜNCELLEME GEREKLİ" kartı (sahneler 'updateRequired' dinler)
     if (p && p.ok === false && p.reason === 'update_required') {
       this.updateRequired = { minVersion: typeof p.minVersion === 'string' ? p.minVersion.slice(0, 16) : '' };
@@ -933,7 +940,10 @@ export class ClientWorld extends Emitter {
   // -------------------------------------------------------------------
   _bindNetwork() {
     const n = this.network;
-    n.on('status', (status, info) => this.emit('connection', status, info));
+    n.on('status', (status, info) => {
+      if (status !== 'connected') this._partySynced = false; // bağlantı yenilenince lobi durumu yeniden istenir
+      this.emit('connection', status, info);
+    });
     n.on('sessionLost', () => {
       this._setPhase('idle');
       this.emit('toast', { text: 'Bağlantı oturumu kaybedildi. Lobiye dönülüyor…', kind: 'warn' });
@@ -967,7 +977,50 @@ export class ClientWorld extends Emitter {
     n.on(NET_EVENTS.TUTORIAL_PROGRESS, (p) => this._onTutorialProgress(p));
     n.on(NET_EVENTS.TUTORIAL_COMPLETE, (p) => this._onTutorialComplete(p));
     n.on(NET_EVENTS.ACCOUNT_STATE, (p) => this._onAccountState(p));
+    n.on(NET_EVENTS.PARTY_STATE, (p) => this._onPartyState(p));
+    n.on(NET_EVENTS.PARTY_GO, (p) => this.emit('partyGo', p && typeof p === 'object' ? p : {}));
     n.on(NET_EVENTS.SESSION_RESUMED, () => this.emit('toast', { text: 'Bağlantı yeniden kuruldu.', kind: 'good' }));
+  }
+
+  // -------------------------------------------------------------------
+  // LOBİ / BİRLİKTE OYUN (Revizyon 94): kurallar sunucuda (server/party.js); burası durumu tutar ve olay yayar
+  // -------------------------------------------------------------------
+  _onPartyState(p) {
+    const pr = p && typeof p === 'object' ? p : {};
+    this.party = pr.party && typeof pr.party === 'object' ? pr.party : null;
+    this.partyInvites = Array.isArray(pr.invites) ? pr.invites : [];
+    this.partyAt = this._clockMs();
+    const e = this.party && this.party.evt;
+    if (e && e.at !== this._partyEvtAt) { this._partyEvtAt = e.at; this.emit('partyEvent', e); }
+    this.emit('party');
+  }
+
+  /** Lobi işlemi (party:act). Cevap sunucu durumunu da taşır; ağ yoksa { ok:false, reason:'no_connection' }. */
+  async partyAct(payload) {
+    let res;
+    try {
+      res = await this.network.request(NET_EVENTS.PARTY_ACT, payload);
+    } catch (_) { res = null; }
+    if (!res || typeof res !== 'object') return { ok: false, reason: 'no_connection' };
+    if (res.reason === 'offline' && !('party' in res)) return { ok: false, reason: 'no_connection' }; // ağ katmanı: bağlı değil
+    if ('party' in res) this._onPartyState(res);
+    return res;
+  }
+
+  partySync() {
+    this._partySynced = true;
+    return this.partyAct({ action: 'sync' });
+  }
+
+  /** Henüz sorulmamış ilk lobi davetini döndürür (her davet bir kez sorulur). */
+  nextInvitePrompt() {
+    for (const iv of this.partyInvites) {
+      if (iv.expiresAt <= Date.now()) continue;
+      if (this._promptedInvites.has(iv.partyId)) continue;
+      this._promptedInvites.add(iv.partyId);
+      return iv;
+    }
+    return null;
   }
 
   _setPhase(phase) {
@@ -983,7 +1036,9 @@ export class ClientWorld extends Emitter {
    * Lobiye gir (profildeki isim ile). mode: 'casual' | 'ranked'.
    * Verilmezse son seçilen mod kullanılır ("YENİDEN OYNA" aynı modda devam eder).
    */
-  joinLobby(mode = this.mode || 'casual') {
+  joinLobby(mode = this.mode || 'casual', opts = {}) {
+    // Revizyon 94: 'custom' (özel maç) ve partyId (lobi üyesi girişi) yalnızca sunucuya gider; oyun içi mod 'casual' kalır
+    const wire = mode === 'custom' ? 'custom' : (mode === 'ranked' ? 'ranked' : 'casual');
     this.mode = mode === 'ranked' ? 'ranked' : 'casual';
     // Önceki maçtan kalan kimlik temizlenir: sunucu lobiyi reddederse (LOBBY_ERROR) takılı kalma
     this.you = null;
@@ -1002,7 +1057,8 @@ export class ClientWorld extends Emitter {
       name: this.profile.name,
       rankIndex: this.getRank().rankIndex,
       flag: this.profile.equippedFlag, // bilgi amaçlı: sunucu kendi hesabındaki bayrağı kullanır
-      mode: this.mode,
+      mode: wire,
+      partyId: opts && typeof opts.partyId === 'string' ? opts.partyId : undefined,
       tutorialDone: this.profile.hasCompletedTutorial === true || this.tutorialDoneLocal(), // Revizyon 53: bir kez bitirilen eğitim bir daha açılmaz
       tutorialReplay: this._tutorialReplay === true, // Revizyon 57: Eğitimi Tekrarla
     });

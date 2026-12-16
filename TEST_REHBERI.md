@@ -1781,3 +1781,30 @@ Otomatik testler: sunucu `t81` (bina devri, saldırı sonu, gemi devri, %60), is
 - `c1/t45.mjs` — tepki listesi açıkken düğme KAPAT.
 - `c1/t37.mjs` — saat sabitlenir (gece yarısı bağımlılığı yok).
 - `s1/t137.mjs` — karakol yavaşlatması (gerçek savaş motoru), karakolun yıkılması, yığın geliri (pasif, kamyon, gemi).
+- `c1/t140.mjs` — eğitimde ATLA yok, 11 adım sunucu listesiyle aynı, takılma güvenlik ağları.
+- `c1/t98.mjs` — eğitim istemci akışı (ATLA'sız): brifing, 11 adım sırayla, zafer, bitiş kartı.
+
+
+## Revizyon 94 testleri
+
+- `s1/t138.mjs` — lobi sunucusu (114 kontrol): `PartyStore` kuralları (davet, kod, hazır onayı, lider devri, mod sınırları, lig farkı), 10 / 5 üye sınırı, yer ayırma ve aynı odaya atomik giriş, yabancıların girememesi, ittifak yok, Hızlı XP bonusu, Dereceli LP kesintisi, özel maç (ödülsüz, anında başlama, yapay zekâ doldurma), çevrimdışı / çıkış, kaynak korumaları.
+- `c1/t141.mjs` — lobi istemcisi (~100 kontrol): sebep / olay metinleri, `ClientWorld` durumu ve `joinLobby` yükü, `PartyRouter`, `GameScene.init`, Sosyal > LOBİ sekmesi (kurma, kodla katılma, davet, mod, özel maç ayarı, hazır onayı, onaylı çıkarma / devir / ayrılma, davet satırları), Menü LOBİ düğmesi ve davet penceresi.
+- `c1/t115.mjs` — Sosyal sekme sayısı 5 (LOBİ eklendi).
+- Sunucu paketi beklenen sonuç: 68 dosya `code=0`; istemci paketi: 104 grup, 6879 kontrol, 0 hata.
+
+
+## Revizyon 95 testleri
+
+Sunucu paketi (`/tmp/s1`): `s1/t139.mjs` (119 kontrol): klan veri tabloları (seviye, KP formülü, hedef ölçekleme, sandık tablosu, lig), `server/clanProgress.js` birim testleri (KP yazımı, görev kalıcılığı, "birlikte" tekilleştirme, sandık alma + sıralı kozmetik + yedek Jeton, hafta dönüşü + geçen hafta toleransı, kişi başı tavan, seviye atlama, sıralama: lig süzgeci / geçen hafta / ilk 20 + kendi sıran), `ClanStore` kalıcılığı (eski kayıt yükleme, ayrılma / silme), soket akışları (hafta, alma, sıralama), gerçek lobi maçı (2 klan üyesi -> `reward.clan`, birlikte = 1), özel maç ve AFK maç KP vermez, hız sınırı, kaynak korumaları. `s1/t47.mjs`: `addTokens(` izin listesine `clanProgress.js` eklendi.
+
+İstemci paketi (`/tmp/c1`): `c1/t142.mjs` (86 kontrol): `fmtNum` / `leftText`; sebep metinleri; Sosyal > KLAN: `KLANIM | HAFTA | SIRALAMA` (klansızda `KLAN ARA | SIRALAMA`), seviye kartı, 3 görev, 3 sandık ve durumları, SANDIKLARI AL (toast: Jeton + kozmetik adı, red mesajı, pasif düğmeler, geçen hafta sandığı), SIRALAMA (yük, süzgeçler, boş durum, hata, eski cevabın yeni süzgeci ezmemesi), emoji / ünlem / TAMAM / İPTAL yok, en küçük yazı 11 px; R94 mükemmelleştirme: `returnToParty` / `againLabel` / `rejoinLobby`, Menü `_partyRedirect`, `HUD._refreshEnd` ile uçtan uca maç sonu satırları (özel maç, grup bonusu, klan KP / seviye / görev / tavan, LP kesintisi).
+
+Çalıştırma: `cd /tmp && bash runall.sh c1` -> `DIR=c1 suites=105 checks=6965 fails=0`; sunucu: 69 dosya, hepsi `code=0`. Not: `t46` / `t48` işlemci yüküne duyarlıdır; paralel çalışırken seyrek zaman aşımı verirse tek başına yeniden çalıştırın (`node t48.mjs`).
+
+Cihazda elle deneme listesi (R95):
+1. Klan sekmesi: KLANIM / HAFTA / SIRALAMA geçişleri; HAFTA'da yükleme sonrası görev ve sandıklar.
+2. Klan üyesi maç oyna (en az 2 sayılan maç): maç sonu kartında "Klan puanı +N"; HAFTA'da puanın arttığı.
+3. SANDIKLARI AL: Jeton cüzdana düşer, aynı sandık ikinci kez alınamaz.
+4. SIRALAMA: GEÇEN HAFTA ve lig süzgeçleri; kendi klan satırı vurgulu.
+5. Lobiden maça gir: bitişte düğme LOBİYE DÖN; dolu lobideyken HIZLI MAÇ -> LOBİ yönlendirmesi.
+

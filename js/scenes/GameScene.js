@@ -153,6 +153,9 @@ export class GameScene extends Phaser.Scene {
   /** MenuScene'den { mode: 'casual' | 'ranked' } gelir. */
   init(data) {
     this.matchMode = data && data.mode === 'ranked' ? 'ranked' : 'casual';
+    // Revizyon 94: lobiden gelen giriş (aynı odaya birlikte) ve ÖZEL MAÇ (ödülsüz)
+    this.partyId = data && typeof data.partyId === 'string' ? data.partyId : null;
+    this.matchCustom = !!(data && data.custom === true && this.partyId);
   }
 
   // -------------------------------------------------------------------
@@ -256,7 +259,7 @@ export class GameScene extends Phaser.Scene {
 
     // Bağlan ve lobiye gir (Ranked / Casual)
     this.network.connect();
-    this.world.joinLobby(this.matchMode || 'casual');
+    this.world.joinLobby(this.matchCustom ? 'custom' : (this.matchMode || 'casual'), { partyId: this.partyId });
     // Revizyon 56: yükleme ekranı (ilerleme çubuğu + ipuçları) bu sahnenin ÜSTÜNE biner; bağlantı / lobi hazır olunca kendini kapatır
     if (this.scene && typeof this.scene.launch === 'function') {
       this.scene.launch('LoadingScene');
@@ -2288,11 +2291,30 @@ export class GameScene extends Phaser.Scene {
     fadeTo(this, 'MenuScene');
   }
 
-  /** Elendikten sonra "YENİDEN OYNA": çık ve aynı modda yeni lobiye gir (sahne değişmez). */
+  /**
+   * Elendikten / maç bittikten sonra "YENİDEN OYNA": çık ve aynı modda yeni lobiye gir (sahne değişmez).
+   * Revizyon 94: maça LOBİDEN girildiyse (partyId) herkes lobiye döner; BAŞLAT'ı lider yeniden basar.
+   * Özel maç hiçbir zaman herkese açık odaya düşmez: lobi dağılmışsa ana menüye dönülür.
+   */
   rejoinLobby() {
     this.cancelBombTargeting();
     this.cancelBuildDrag();
+    if (this.partyId) { this.returnToParty(); return; }
     this.world.leaveAndRejoin();
+  }
+
+  /** Lobiye dön (lobi hâlâ varsa Sosyal > LOBİ, yoksa ana menü). */
+  returnToParty() {
+    this.cancelBombTargeting();
+    this.cancelBuildDrag();
+    this.world.leaveToMenu();
+    if (this.world.party) fadeTo(this, 'SocialScene', { tab: 'lobby' });
+    else fadeTo(this, 'MenuScene');
+  }
+
+  /** Maç sonu kartındaki düğme etiketi: lobiden girildiyse LOBİYE DÖN. */
+  againLabel() {
+    return this.partyId ? 'LOBİYE DÖN' : 'YENİDEN OYNA';
   }
 
   /** Fare ile hedefleme: kilitlenmediyse imleç fareyi izler. */

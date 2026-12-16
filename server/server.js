@@ -50,6 +50,7 @@ import {
   getModeRules,
   dayKey,
   TUTORIAL,
+  PARTY_RULES,
 } from '../js/config.js';
 import {
   GameMap,
@@ -76,10 +77,11 @@ import { AccountStore } from './database.js';
 import { MatchLedger, applyMatch as applyMatchProgress } from './progress.js';
 import { awardMatchSeasonXp } from './season.js';
 import { ReportLedger, buildMatchReport, reportFor, mvpCategoriesOf } from './matchReport.js';
-import { applyCareer, recordName } from './career.js';
-import { Leaderboard } from './leaderboard.js';
+import { applyCareer, recordName, nameOf } from './career.js';
+import { Leaderboard, publicId } from './leaderboard.js';
+import { PartyStore, partyXp, applyPartyLp } from './party.js';
 import {
-  ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount,
+  ClanStore, ReportStore, purgeAccountTraces, blockAction, blockedView, ensureSocial, friendsView, friendAction, inviteView, redeemInvite, checkInviteReward, findAccount, relationOf, isBlockedBetween,
 } from './social.js';
 import { TutorialTracker, stepForAttack } from './tutorial.js';
 import { compactEquipped } from '../js/data/cosmetics.js';
@@ -220,6 +222,9 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.SOCIAL_CLAN_CREATE]: { scope: 'account', max: 6, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CLAN_JOIN]: { scope: 'account', max: 15, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CLAN_ACT]: { scope: 'account', max: 30, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_WEEK]: { scope: 'account', max: 40, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_CLAIM]: { scope: 'account', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.SOCIAL_CLAN_RANK]: { scope: 'account', max: 30, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CHAT_LIST]: { scope: 'account', max: 60, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_CHAT_SEND]: { scope: 'account', max: 30, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_BLOCK]: { scope: 'account', max: 30, windowMs: 60_000 },
@@ -228,6 +233,7 @@ const EVENT_LIMITS = Object.freeze({
   [NET_EVENTS.SOCIAL_INVITE]: { scope: 'account', max: 20, windowMs: 60_000 },
   [NET_EVENTS.SOCIAL_INVITE_REDEEM]: { scope: 'account', max: 8, windowMs: 60_000 },
   [NET_EVENTS.LOBBY_JOIN]: { scope: 'socket', max: 12, windowMs: 60_000 },
+  [NET_EVENTS.PARTY_ACT]: { scope: 'account', max: 90, windowMs: 60_000 },
   [NET_EVENTS.SESSION_RESUME]: { scope: 'socket', max: 12, windowMs: 60_000 },
   [NET_EVENTS.NET_PING]: { scope: 'socket', max: 30, windowMs: 60_000 }, // ön plana dönüş canlılık sorgusu (zombi soket)
 });
@@ -303,13 +309,16 @@ const rooms = new Map();
  * @property {Game|null} game
  */
 
-function createRoom(mode = 'casual', { tutorial = false, replay = false } = {}) {
+function createRoom(mode = 'casual', { tutorial = false, replay = false, custom = null } = {}) {
   /** @type {Room} */
   const room = {
     id: `room_${randomUUID().slice(0, 8)}`,
     mode, // 'casual' | 'ranked'
     tutorial: tutorial ? new TutorialTracker() : null, // İlk maç eğitimi odası (Revizyon 28): özel, botlara karşı, güvenli
     tutorialReplay: !!(tutorial && replay), // Revizyon 57: "Eğitimi Tekrarla": ödül ve XP YOK (tekrarla ödül avlanamaz)
+    custom: custom || null, // Revizyon 94: ÖZEL MAÇ (özel oda; XP / LP / görev / klan puanı YOK): { capacity, ai }
+    expect: null,           // özel maçta beklenen hesaplar: hepsi girince maç hemen başlar
+    reserved: new Map(),    // Revizyon 94: lobi üyeleri için ayrılan yerler (partyId -> { n, until })
     placements: new Map(), // ownerId -> sıra (ranked)
     state: 'lobby',
     players: new Map(),
@@ -322,9 +331,20 @@ function createRoom(mode = 'casual', { tutorial = false, replay = false } = {}) 
   return room;
 }
 
-function findOpenLobby(mode = 'casual') {
+/** Odada lobi üyeleri için ayrılmış (henüz girmemiş) yer sayısı; süresi dolan ayırmalar silinir. */
+function reservedIn(room, now = Date.now()) {
+  let n = 0;
+  for (const [k, r] of room.reserved) {
+    if (r.until <= now) { room.reserved.delete(k); continue; }
+    n += r.n;
+  }
+  return n;
+}
+
+function findOpenLobby(mode = 'casual', need = 1) {
   for (const room of rooms.values()) {
-    if (room.state === 'lobby' && !room.tutorial && room.mode === mode && room.players.size < LOBBY.maxPlayers) {
+    if (room.state === 'lobby' && !room.tutorial && !room.custom && room.mode === mode
+      && room.players.size + reservedIn(room) + need <= LOBBY.maxPlayers) {
       return room;
     }
   }
@@ -369,6 +389,7 @@ function serializeRoom(room) {
     roomId: room.id,
     mode: room.mode,
     tutorial: !!room.tutorial,
+    custom: !!room.custom,
     state: room.state,
     maxPlayers: room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers,
     countdown: room.countdown,
@@ -418,7 +439,12 @@ function stopLobbyCountdown(room) {
 // MAÇ KURULUMU: boş slotları Aktif AI Komutanlarla doldur
 // ---------------------------------------------------------------------
 function fillWithAI(room) {
-  const target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  let target = room.tutorial ? 1 + TUTORIAL.botCount : LOBBY.maxPlayers;
+  if (room.custom) { // Revizyon 94: özel maçta kurucu yapay zekâ doldurmayı seçer (kapalı: yalnız insanlar; tek insan kaldıysa yarım)
+    const humans = humanCount(room);
+    if (room.custom.ai === 'off') target = humans >= 2 ? room.players.size : PARTY_RULES.customHalfTarget;
+    else if (room.custom.ai === 'half') target = Math.max(humans, PARTY_RULES.customHalfTarget);
+  }
   // Revizyon 48: her maçta rastgele, birbirinden FARKLI ve insan adlarıyla çakışmayan botlar (js/data/botNames.js)
   const names = pickBotNames(Math.max(0, target - room.players.size), [...room.players.values()].map((p) => p.name));
   let nameIdx = 0;
@@ -896,7 +922,12 @@ function grantMatchReward(room, p, acc, won, mvpCats = []) {
   p.rewarded = true;
   if (room.tutorialReplay) return { xp: 0, rankIndex: getRankFromXP(acc.xp).rankIndex, won: false, matchTokens: 0, xpBonus: 0 }; // Revizyon 57: tekrar eğitimi ödülsüz
   const aliveMs = p.eliminatedAtMs != null ? Math.min(p.eliminatedAtMs, g.elapsedMs) : g.elapsedMs;
-  const xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
+  let xp = calcMatchXp(g.map.getConquestPercent(p.ownerId), won, aliveMs);
+  let partyBonus = 0;
+  if (!room.tutorial && !room.custom && room.mode === 'casual') { // Revizyon 94: Hızlı maçta aynı lobiden 2+ kişi: %10 XP
+    const bx = partyXp(xp, partyMatesOf(room, p));
+    partyBonus = bx - xp; xp = bx;
+  }
   store.addXp(acc, xp);
   if (room.tutorial) {
     // Eğitim maçı (botlara karşı, güvenli): yalnızca katılım XP'si + maç sayacı. Zafer, kariyer, günlük Jeton ve XP x2 YOK.
@@ -910,7 +941,7 @@ function grantMatchReward(room, p, acc, won, mvpCats = []) {
   const perks = store.settleMatchPerks(acc, { xp, elapsedMs: aliveMs });
   return {
     xp: xp + perks.xpBonus, rankIndex: getRankFromXP(acc.xp).rankIndex, won,
-    matchTokens: perks.matchTokens, xpBonus: perks.xpBonus,
+    matchTokens: perks.matchTokens, xpBonus: perks.xpBonus, partyBonus,
   };
 }
 
@@ -936,6 +967,40 @@ function recordMatchProgress(room, p, acc, won) {
   // Sezon XP'si (Revizyon 25): yalnızca SAYILAN maçlardan; normal XP'den bağımsız
   if (res.counted) res.season = awardMatchSeasonXp(store, acc, { won, percent: sample.percent }, dayKey());
   return res;
+}
+
+/** Maç sırası: ranked'de kesinleşmiş sıra; aksi halde hayatta olanlar (kazanan, sonra toprak) ve geç elenenler önde. */
+function placementOf(room, p, winnerId) {
+  const known = room.placements && room.placements.get(p.ownerId);
+  if (Number.isInteger(known) && known >= 1) return known;
+  const g = room.game;
+  const key = (q) => {
+    const alive = g.troops.isAlive(q.ownerId);
+    const elim = q.eliminatedAtMs != null ? q.eliminatedAtMs : g.report.eliminatedAt(q.ownerId);
+    const ms = elim != null ? Math.min(elim, g.elapsedMs) : g.elapsedMs;
+    return [alive ? 1 : 0, q.ownerId === winnerId ? 1 : 0, alive ? (g.map.tileCount[q.ownerId] || 0) : 0, ms];
+  };
+  const better = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+  const mine = key(p);
+  let rank = 1;
+  for (const q of room.players.values()) if (q !== p && better(key(q), mine)) rank++;
+  return rank;
+}
+
+/** Klan puanı (Revizyon 95). Aynı lobiden (partyId) aynı klandan biri odadaysa "birlikte oynandı". */
+function awardClanForMatch(room, p, acc, winnerId) {
+  if (room.custom || room.tutorial || room.tutorialReplay || !clans.of(acc)) return null;
+  const g = room.game;
+  let together = false;
+  if (p.partyId) {
+    for (const q of room.players.values()) {
+      if (q === p || q.isAI || q.left || q.partyId !== p.partyId) continue;
+      const qa = store.get(q.accountId);
+      if (qa && clans.sameClan(acc, qa)) { together = true; break; }
+    }
+  }
+  const res = clans.awardMatch(acc, { percent: g.map.getConquestPercent(p.ownerId), placement: placementOf(room, p, winnerId), together, roomId: room.id });
+  return res ? { kp: res.kp, capped: res.capped, level: res.level, levelUp: res.levelUp, missions: res.missionsDone } : null;
 }
 
 function pushAccount(socketOrId, acc) {
@@ -1030,10 +1095,10 @@ function settleMatch(room, winnerId, reason, notified) {
   for (const p of room.players.values()) {
     if (p.isAI) continue;
     let acc = null;
-    let reward = { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null };
+    let reward = { xp: 0, rankIndex: p.rankIndex, won: false, mode: room.mode, ranked: null, custom: !!room.custom };
     try {
       acc = store.get(p.accountId);
-      if (acc && g && !p.left && !p.adopted && !p.rewarded && longEnough && reason !== 'abandoned') {
+      if (acc && g && !room.custom && !p.left && !p.adopted && !p.rewarded && longEnough && reason !== 'abandoned') { // özel maç ödülsüz
         const won = winnerId !== null && winnerId === p.ownerId;
         reward = { ...reward, ...grantMatchReward(room, p, acc, won, report ? mvpCategoriesOf(report, p.ownerId) : []) };
       }
@@ -1048,9 +1113,11 @@ function settleMatch(room, winnerId, reason, notified) {
         if (gifts.total > 0) reward.gifts = gifts;
       }
       // Günlük görev + başarım sayaçları: ayrılan / AI'ya devredilen / terk edilen maçta işlenmez
-      if (acc && g && !room.tutorial && !p.left && !p.adopted && !p.progressed && reason !== 'abandoned') {
+      if (acc && g && !room.tutorial && !room.custom && !p.left && !p.adopted && !p.progressed && reason !== 'abandoned') {
         p.progressed = true;
         reward.progress = recordMatchProgress(room, p, acc, winnerId !== null && winnerId === p.ownerId);
+        // Revizyon 95: SAYILAN maç klan puanı getirir (katılım + sıra + bölge; galibiyet şart değil). Özel maç / eğitim yukarıda elenir.
+        if (reward.progress && reward.progress.counted) { const cr = awardClanForMatch(room, p, acc, winnerId); if (cr) reward.clan = cr; }
       }
     } catch (err) {
       console.error(`[${room.id}] oyuncu ödülü işlenemedi (diğer oyuncular etkilenmez):`, err);
@@ -1128,15 +1195,18 @@ function settleRanked(room, player, { leaving = false } = {}) {
   if (!acc) return null;
   const placement = room.placements.get(player.ownerId) ?? null;
   let want;
+  let partyCut = 0;
   if (placement === null) {
     if (!leaving) return null; // sıra henüz belli değil
     want = rankedLeavePenalty(acc.lp || 0);
   } else {
-    want = rankedLpDelta(placement, LOBBY.maxPlayers, acc.lp || 0);
+    const base = rankedLpDelta(placement, LOBBY.maxPlayers, acc.lp || 0);
+    want = applyPartyLp(base, partyMatesOf(room, player)); // Revizyon 94: grupla kazanılan LP kesilir (kayıp aynı)
+    partyCut = base - want;
   }
   player.rankedSettled = true;
   const r = store.applyLp(acc, want, { won: placement === 1 });
-  const res = { placement, delta: r.delta, lp: r.after, lpBefore: r.before, left: placement === null };
+  const res = { placement, delta: r.delta, lp: r.after, lpBefore: r.before, left: placement === null, partyCut };
   player.rankedResult = res;
   return res;
 }
@@ -1194,7 +1264,7 @@ function sweepRooms() {
     const zombie =
       room.state === 'ended' ||
       (room.state === 'playing' && !room.game) ||
-      (room.state === 'lobby' && humanCount(room) === 0);
+      (room.state === 'lobby' && humanCount(room) === 0 && reservedIn(room) === 0);
     if (!zombie) continue;
     console.warn(`[${room.id}] zombi oda temizleniyor (durum: ${room.state}).`);
     try {
@@ -1272,7 +1342,15 @@ function joinLobby(socket, rawPayload) {
     return;
   }
 
-  const mode = payload && payload.mode === 'ranked' ? 'ranked' : 'casual';
+  const wantCustom = payload.mode === 'custom';
+  const mode = payload.mode === 'ranked' ? 'ranked' : 'casual';
+  // Revizyon 94: lobi (birlikte oyun) girişi: yalnızca lider başlattıysa ve bu hesap beklenen üye ise geçerli
+  const partyRoute = typeof payload.partyId === 'string' ? parties.routeFor(acc.id, payload.partyId) : null;
+  const route = partyRoute && partyRoute.mode === (wantCustom ? 'custom' : mode) ? partyRoute : null;
+  if (wantCustom && !route) {
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'party_invalid', message: 'Lobi daveti geçersiz ya da süresi dolmuş.' });
+    return;
+  }
   if (LIVE.isMaintenance()) {
     socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'maintenance', message: LIVE.message });
     return;
@@ -1295,9 +1373,18 @@ function joinLobby(socket, rawPayload) {
   // İlk normal maç: eğitim tamamlanmadıysa tek insanlı, botlara karşı özel oda (Revizyon 28)
   const due = store.tutorialDue(acc);
   const replay = !due && payload.tutorialReplay === true; // Revizyon 57: bitirmiş / atlamış oyuncu eğitimi isteyerek tekrar oynar (ödülsüz)
-  const tutorialRoom = TUTORIAL_ENABLED && mode === 'casual' && (due || replay);
-  let room = tutorialRoom ? null : findOpenLobby(mode);
-  if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+  const tutorialRoom = !route && TUTORIAL_ENABLED && mode === 'casual' && (due || replay);
+  let room = null;
+  if (route) {
+    room = rooms.get(route.roomId) || null;
+    if (!room || room.state !== 'lobby') {
+      socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'party_invalid', message: 'Lobi odası artık yok, lider yeniden başlatmalı.' });
+      return;
+    }
+  } else {
+    room = tutorialRoom ? null : findOpenLobby(mode);
+    if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+  }
 
   const slot = freeSlot(room);
   if (slot === -1) {
@@ -1321,6 +1408,7 @@ function joinLobby(socket, rawPayload) {
     rankedSettled: false,
     rankedResult: null,
     accountId: acc.id,
+    partyId: route ? payload.partyId : null, // Revizyon 94: aynı lobiden gelenler (XP bonusu / Dereceli LP kesintisi)
     sessionId: randomUUID(),   // yeniden bağlanma anahtarı (= resumeToken)
     graceTimer: null,
     adopted: false,            // AI devraldı mı?
@@ -1333,6 +1421,11 @@ function joinLobby(socket, rawPayload) {
   accountRoom.set(acc.id, room.id);
   socket.join(room.id);
   socket.data.roomId = room.id;
+  if (route) { // ayrılan yer tüketildi; lobiye "girdi" bildirilir
+    const rs = room.reserved.get(payload.partyId);
+    if (rs) { rs.n -= 1; if (rs.n <= 0) room.reserved.delete(payload.partyId); }
+    try { pushParty(parties.markJoined(acc.id).touched); } catch (err) { console.error('[lobi] giriş bildirimi hatası:', err); }
+  }
 
   socket.emit(NET_EVENTS.LOBBY_JOINED, {
     you: serializePlayer(player),
@@ -1346,6 +1439,12 @@ function joinLobby(socket, rawPayload) {
 
   // İlk oyuncu girince 20 sn sayaç başlar.
   startLobbyCountdown(room);
+
+  // Özel maç: beklenen herkes girdiyse sayacı beklemeden başlat
+  if (room.custom && room.expect) {
+    room.expect.delete(acc.id);
+    if (room.expect.size === 0 && room.state === 'lobby') { startMatch(room); return; }
+  }
 
   // Tüm slotlar insanlarla dolduysa beklemeden başlat.
   if (!room.tutorial && room.players.size >= LOBBY.maxPlayers) {
@@ -1435,7 +1534,7 @@ function leaveRoom(socket, { explicit = false } = {}) {
         // Zaten ELENMİŞ oyuncu maçtan çıkarsa cezasızdır ve ödülü (XP / Jeton) yine işlenir.
         const eliminated = room.game && !room.game.troops.isAlive(player.ownerId);
         let rewarded = false;
-        if (eliminated && accLeft && !player.rewarded && room.game.elapsedMs >= PROGRESSION.minMatchSeconds * 1000) {
+        if (eliminated && accLeft && !room.custom && !player.rewarded && room.game.elapsedMs >= PROGRESSION.minMatchSeconds * 1000) {
           if (player.eliminatedAtMs == null) player.eliminatedAtMs = room.game.elapsedMs;
           grantMatchReward(room, player, accLeft, false);
           store.syncMilestones(accLeft);
@@ -1668,6 +1767,7 @@ function handleAccountLogout(socket, p, ack) {
   if (id) {
     if (socket.data.roomId) leaveRoom(socket, { explicit: true });
     else evictAccount(id, socket);
+    leavePartySafe(id); // Revizyon 94: çıkış yapan hesap lobiden de ayrılır
   }
   socket.data.accountId = null;
   done({ ok: true });
@@ -1691,6 +1791,7 @@ function handleAccountDelete(socket, p, ack) {
   }
   if (socket.data.roomId && socket.data.accountId === id) leaveRoom(socket, { explicit: true });
   evictAccount(id, socket);
+  leavePartySafe(id); // Revizyon 94: silinen hesap lobiden düşer
   const res = store.deleteAccount(id);
   if (!res.ok) return done({ ok: false, reason: res.reason });
   // Revizyon 84 (10-A): klan / sohbet / şikayet / arkadaş izleri de silinir; hesap dosyası iki kez yazılır (.bak da temiz kalsın).
@@ -1779,6 +1880,10 @@ const handleClanSearch = socialHandler((acc, q) => clans.search(acc, q));
 const handleClanCreate = socialHandler((acc, q) => clans.create(acc, q));
 const handleClanJoin = socialHandler((acc, q) => clans.join(acc, String(q.id || '')));
 const handleClanAct = socialHandler((acc, q) => clans.act(acc, String(q.action || ''), q.key));
+// Revizyon 95: klan haftası (görev / sandık / seviye), sandık alma, haftalık sıralama
+const handleClanWeek = socialHandler((acc) => clans.weekView(acc));
+const handleClanClaim = socialHandler((acc) => clans.claim(acc));
+const handleClanRank = socialHandler((acc, q) => clans.ranking(acc, q));
 /** Hafif sosyal işleyici: cüzdan eklemez, hesap durumu yaymaz (sohbet yoklaması 3 sn'de bir gelir). */
 function lightHandler(fn) {
   return (socket, p, ack) => {
@@ -2154,6 +2259,137 @@ function handleBomb(socket, p) {
 }
 
 // ---------------------------------------------------------------------
+// LOBİ / BİRLİKTE OYUN (Revizyon 94): mantık server/party.js; burası soket köprüsü + oda yeri ayırma.
+//   Lider BAŞLAT -> sunucu odada üyeler için yer AYIRIR (rezervasyon) -> üyelere PARTY_GO -> üyeler normal LOBBY_JOIN ile (partyId) girer.
+//   Otomatik ittifak YOK, doğuş normal. Özel maç: ödülsüz özel oda (XP / LP / görev / klan puanı yok).
+// ---------------------------------------------------------------------
+const parties = new PartyStore({
+  info: (id) => {
+    const a = store.get(id);
+    if (!a) return null;
+    return {
+      pid: publicId(a), name: nameOf(a), rankIndex: getRankFromXP(Number(a.xp) || 0).rankIndex, lp: Number(a.lp) || 0,
+      ranked: rankedAccess(a), tutorialDue: TUTORIAL_ENABLED && !!store.tutorialDue(a),
+    };
+  },
+  isOnline,
+  inRoom: (id) => accountRoom.has(id),
+  areFriends: (x, y) => { const a = store.get(x); const b = store.get(y); return !!a && !!b && relationOf(a, b) === 'friend'; },
+  blocked: (x, y) => { const a = store.get(x); const b = store.get(y); return !!a && !!b && isBlockedBetween(a, b); },
+});
+
+/** Aynı lobiden bu odada kaç insan var (kendisi dahil); lobi dışı oyuncu için 0. */
+function partyMatesOf(room, p) {
+  if (!p || !p.partyId) return 0;
+  let n = 0;
+  for (const q of room.players.values()) if (!q.isAI && q.partyId === p.partyId) n++;
+  return n;
+}
+
+/** Hesapların bağlı soketlerine güncel lobi görünümünü yollar. */
+function pushParty(ids) {
+  const want = new Set(ids || []);
+  if (want.size === 0) return;
+  for (const s of io.sockets.sockets.values()) {
+    const id = s.data && s.data.accountId;
+    if (id && want.has(id)) s.emit(NET_EVENTS.PARTY_STATE, parties.viewFor(id));
+  }
+}
+
+function leavePartySafe(id) {
+  try { pushParty(parties.leave(id).touched.concat([id])); } catch (err) { console.error('[lobi] ayrılma hatası:', err); }
+}
+
+/** Ayırma süresi dolan / iptal olan oda yerini bırakır; kimse girmemiş boş oda silinir. */
+function releaseReservation({ partyId, roomId }) {
+  const room = roomId ? rooms.get(roomId) : null;
+  if (!room) return;
+  room.reserved.delete(partyId);
+  if (room.state === 'lobby' && humanCount(room) === 0 && reservedIn(room) === 0) destroyRoom(room);
+}
+
+/** Bakım / kapalı özellik: lobiden de başlatılamaz. */
+function partyLiveBlock(party) {
+  if (!party) return null;
+  if (LIVE.isMaintenance()) return 'maintenance';
+  if (party.mode === 'ranked' && !LIVE.isOn('ranked')) return 'feature_disabled';
+  return null;
+}
+
+/** Lider başlattı: oda seç / kur, yer ayır, üyelere PARTY_GO yolla. */
+function launchParty(go) {
+  const n = go.members.length;
+  const room = go.mode === 'custom'
+    ? createRoom('casual', { custom: { ...go.custom } })
+    : (findOpenLobby(go.mode, n) || createRoom(go.mode));
+  room.reserved.set(go.partyId, { n, until: Date.now() + PARTY_RULES.reserveTtlMs });
+  if (room.custom) room.expect = new Set(go.members);
+  parties.setRoom(go.partyId, room.id);
+  const want = new Set(go.members);
+  for (const s of io.sockets.sockets.values()) {
+    const id = s.data && s.data.accountId;
+    if (id && want.has(id)) s.emit(NET_EVENTS.PARTY_GO, { partyId: go.partyId, mode: go.mode });
+  }
+}
+
+/** party:act { action, ... } (ack): lobi işlemleri. Cevap: { ok, reason?, names?, max?, excess?, party, invites }. */
+function handleParty(socket, p, ack) {
+  const done = typeof ack === 'function' ? ack : noop;
+  const acc = store.get(socket.data.accountId);
+  if (!acc) return done({ ok: false, reason: 'no_account', party: null, invites: [] });
+  const q = p && typeof p === 'object' ? p : {};
+  const action = typeof q.action === 'string' ? q.action : '';
+  const target = () => { const t = typeof q.key === 'string' ? findAccount(store, q.key) : null; return t ? t.id : null; };
+  const wasOffline = parties.setOnline(acc.id, true);
+  let res;
+  switch (action) {
+    case 'sync': res = { ok: true, touched: [] }; break;
+    case 'create': res = parties.create(acc.id); break;
+    case 'invite': { const t = target(); res = t ? parties.invite(acc.id, t) : { ok: false, reason: 'not_found', touched: [] }; break; }
+    case 'respond': res = parties.respond(acc.id, String(q.partyId || ''), q.accept === true); break;
+    case 'join_code':
+      res = limiter.hit(`party_code|a:${acc.id}`, 10, 60_000, Date.now())
+        ? parties.joinCode(acc.id, q.code) : { ok: false, reason: 'rate_limited', touched: [] };
+      break;
+    case 'leave': res = parties.leave(acc.id); break;
+    case 'kick': { const t = target(); res = t ? parties.kick(acc.id, t) : { ok: false, reason: 'not_member', touched: [] }; break; }
+    case 'leader': { const t = target(); res = t ? parties.makeLeader(acc.id, t) : { ok: false, reason: 'not_member', touched: [] }; break; }
+    case 'mode': res = parties.setMode(acc.id, String(q.mode || '')); break;
+    case 'custom': res = parties.setCustom(acc.id, { capacity: q.capacity, ai: q.ai }); break;
+    case 'ready': case 'start': {
+      const cur = parties.partyOf(acc.id);
+      const blk = action === 'start' || (cur && cur.state === 'check') ? partyLiveBlock(cur) : null;
+      if (blk) { res = { ok: false, reason: blk, touched: [] }; break; }
+      res = action === 'start' ? parties.start(acc.id) : parties.setReady(acc.id, q.ready === true);
+      break;
+    }
+    default: res = { ok: false, reason: 'bad_action', touched: [] };
+  }
+  if (res.go) {
+    try { launchParty(res.go); } catch (err) {
+      console.error('[lobi] başlatma hatası:', err);
+      res = { ok: false, reason: 'start_failed', touched: res.touched };
+    }
+  }
+  pushParty([...(res.touched || []), ...(wasOffline.touched || [])]);
+  return done({
+    ok: !!res.ok, reason: res.reason, names: res.names, max: res.max, excess: res.excess,
+    ...parties.viewFor(acc.id),
+  });
+}
+
+// Lobi süreleri (davet, hazır onayı, yer ayırma, çevrimdışı üye): saniyede bir
+setInterval(() => {
+  try {
+    const r = parties.tick();
+    for (const rel of r.releases) releaseReservation(rel);
+    if (r.touched.length) pushParty(r.touched);
+  } catch (err) {
+    console.error('[lobi] süre işleme hatası:', err);
+  }
+}, 1000).unref?.();
+
+// ---------------------------------------------------------------------
 // SOCKET BAĞLANTILARI
 // ---------------------------------------------------------------------
 /** Hız sınırına takılan isteğe, olay türüne uygun bir ret yanıtı döner. */
@@ -2240,6 +2476,9 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.SOCIAL_CLAN_CREATE, (p, ack) => handleClanCreate(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CLAN_JOIN, (p, ack) => handleClanJoin(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CLAN_ACT, (p, ack) => handleClanAct(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_WEEK, (p, ack) => handleClanWeek(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_CLAIM, (p, ack) => handleClanClaim(socket, p, ack));
+  on(NET_EVENTS.SOCIAL_CLAN_RANK, (p, ack) => handleClanRank(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CHAT_LIST, (p, ack) => handleChatList(socket, p, ack));
   on(NET_EVENTS.SOCIAL_CHAT_SEND, (p, ack) => handleChatSend(socket, p, ack));
   on(NET_EVENTS.SOCIAL_BLOCK, (p, ack) => handleBlock(socket, p, ack));
@@ -2247,6 +2486,7 @@ io.on('connection', (socket) => {
   on(NET_EVENTS.SOCIAL_REPORT, (p, ack) => handleReport(socket, p, ack));
   on(NET_EVENTS.SOCIAL_INVITE, (p, ack) => handleInvite(socket, p, ack));
   on(NET_EVENTS.SOCIAL_INVITE_REDEEM, (p, ack) => handleInviteRedeem(socket, p, ack));
+  on(NET_EVENTS.PARTY_ACT, (p, ack) => handleParty(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_RENAME, (p, ack) => handleRename(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_BUY_FLAG, (p, ack) => handleBuyFlag(socket, p, ack));
   on(NET_EVENTS.ACCOUNT_EQUIP_FLAG, (p, ack) => handleEquipFlag(socket, p, ack));
@@ -2281,7 +2521,7 @@ io.on('connection', (socket) => {
         // Susturmalar OTURUMLUKTUR: hesabın son bağlantısı kopunca silinir
         let other = false;
         for (const s of io.sockets.sockets.values()) if (s !== socket && s.data && s.data.accountId === la.id) other = true;
-        if (!other) clans.clearMutes(la.id);
+        if (!other) { clans.clearMutes(la.id); pushParty(parties.setOnline(la.id, false).touched); } // Revizyon 94: lobi üyesi çevrimdışı (60 sn sonra düşer)
       }
     } catch (_) { /* son görülme süs */ }
     try {
@@ -2439,6 +2679,9 @@ export const _persistSnapshots = persistSnapshots;
 export const _crashGuard = crashGuard;
 export const _sweepRooms = sweepRooms;
 export const _accountRoom = accountRoom;
+export const _clans = clans;
+export const _parties = parties;
+export const _settleMatch = settleMatch;
 export const _destroyRoom = destroyRoom;
 export const _fillWithAI = fillWithAI;
 export const _restoreRooms = restoreRooms;

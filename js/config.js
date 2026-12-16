@@ -410,6 +410,29 @@ export const DIPLOMACY = Object.freeze({
 });
 
 // ---------------------------------------------------------------------
+// LOBİ / BİRLİKTE OYUN (Revizyon 94): sunucu (server/party.js) ve istemci (SocialScene LOBİ sekmesi) ortak sayılar
+// ---------------------------------------------------------------------
+export const PARTY_RULES = Object.freeze({
+  casualMax: 10,          // Hızlı maç: lobide en çok 10 arkadaş
+  rankedMax: 5,           // Dereceli: en çok 5
+  customMax: 20,          // Özel maç: kurucunun seçebileceği en yüksek kapasite
+  customMin: 2,
+  customDefault: 10,
+  customAi: Object.freeze(['full', 'half', 'off']), // yapay zekâ doldurma: 60'a kadar / 30'a kadar / kapalı (yalnız insanlar)
+  customHalfTarget: 30,
+  inviteTtlMs: 60000,     // davet süresi
+  readyTtlMs: 30000,      // hazır onayı penceresi
+  reserveTtlMs: 20000,    // oda yeri ayırma süresi (üyelerin girişi için)
+  offlineGraceMs: 60000,  // çevrimdışı üye bu süre sonra lobiden düşer
+  maxPendingInvites: 8,   // bir oyuncuya aynı anda bekleyen davet
+  codeLength: 5,
+  rankedTierGap: 3,       // Dereceli lobide en çok 3 kademe lig farkı
+  lpCutPerMate: 0.05,     // grupla kazanılan LP'den kişi başı kesinti
+  lpCutMax: 0.20,
+  casualXpBonus: 0.10,    // Hızlı maçta 2+ lobi üyesi aynı odadaysa XP bonusu
+});
+
+// ---------------------------------------------------------------------
 // 7) LOBİ & MAÇ DÜZENİ (sunucu tarafından kullanılır)
 // ---------------------------------------------------------------------
 export const LOBBY = Object.freeze({
@@ -813,14 +836,17 @@ export function rankedLpDelta(placement, total = LOBBY.maxPlayers, lp = 0) {
 // ---------------------------------------------------------------------
 export const NET_EVENTS = Object.freeze({
   // İstemci -> Sunucu
-  LOBBY_JOIN: 'lobby:join',         // { name, mode: 'casual'|'ranked' }
+  LOBBY_JOIN: 'lobby:join',         // { name, mode: 'casual'|'ranked'|'custom', partyId? }
   LOBBY_LEAVE: 'lobby:leave',
+  PARTY_ACT: 'party:act',           // { action:'sync'|'create'|'invite'|'respond'|'join_code'|'leave'|'kick'|'leader'|'mode'|'custom'|'ready'|'start', ... } -> { ok, reason?, party, invites }
 
   // Sunucu -> İstemci
   LOBBY_JOINED: 'lobby:joined',
   LOBBY_UPDATE: 'lobby:update',
   LOBBY_TICK: 'lobby:tick',
   LOBBY_ERROR: 'lobby:error',
+  PARTY_STATE: 'party:state',       // { party|null, invites[] } (lobi durumu değişince)
+  PARTY_GO: 'party:go',             // { partyId, mode } (lider başlattı: lobiye gir)
   MATCH_START: 'match:start',
   MATCH_SUDDEN_DEATH: 'match:suddenDeath',
   MATCH_END: 'match:end',
@@ -866,6 +892,9 @@ export const NET_EVENTS = Object.freeze({
   SOCIAL_CLAN_CREATE: 'social:clan_create',// { name, tag, emblem, desc, type } -> { ok, clan } (100 Jeton)
   SOCIAL_CLAN_JOIN: 'social:clan_join',    // { id }
   SOCIAL_CLAN_ACT: 'social:clan_act',      // { action:'leave'|'accept'|'decline'|'promote'|'demote'|'kick', key }
+  SOCIAL_CLAN_WEEK: 'social:clan_week',    // () -> { ok, level, kp, week, league, missions, chests, claimable }  (Revizyon 95)
+  SOCIAL_CLAN_CLAIM: 'social:clan_claim',  // () -> { ok, jeton, cosmetics, tiers }  haftalık sandıkları al
+  SOCIAL_CLAN_RANK: 'social:clan_rank',    // { scope:'week'|'prev', league:-1..3 } -> { ok, rows, mine, total }
   SOCIAL_CHAT_LIST: 'social:chat_list',    // { since } -> { ok, messages:[{id,t,pid,name,text,quick?}], role }
   SOCIAL_CHAT_SEND: 'social:chat_send',    // { text } | { quick:id } -> { ok, message }
   SOCIAL_BLOCK: 'social:block',            // { action:'block'|'unblock'|'mute'|'unmute', key:pid }
