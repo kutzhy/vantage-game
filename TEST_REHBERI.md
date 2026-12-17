@@ -1808,3 +1808,16 @@ Cihazda elle deneme listesi (R95):
 4. SIRALAMA: GEÇEN HAFTA ve lig süzgeçleri; kendi klan satırı vurgulu.
 5. Lobiden maça gir: bitişte düğme LOBİYE DÖN; dolu lobideyken HIZLI MAÇ -> LOBİ yönlendirmesi.
 
+
+## Revizyon 97 testleri
+
+`c1/t143.mjs` (60 kontrol): `offerCard.js` (sıra, süre metinleri, son gün / son saat, koşullar, Maaş yenileme, detay gövdesi, mağaza karşılığı yalnızca bilinen fiyatlarda, emoji / ünlem / TAMAM / İPTAL yok, satır uzunluğu, determinizm), menü (kart + DİĞER TEKLİFLER, 3 / 2 satırlı etiket, detay penceresi, KAPAT, SATIN AL yönlendirmesi, çift pencere engeli, meşgulken / eğitim kilidinde açılmaz, 4 ekran boyutunda çakışma yok, 30 sn yenileme), `StoreScene.init` `buy` doğrulaması, kaynak korumaları. `c1/t139.mjs` yeni düzene uyarlandı.
+
+Çalıştırma: `cd /tmp && bash runall.sh c1` -> `DIR=c1 suites=106 checks=7036 fails=0`.
+
+Cihazda elle deneme (R97):
+1. Yeni hesap: sağ üstte BAŞLANGIÇ kartı (3 satır, kalan gün), altında DİĞER TEKLİFLER (2).
+2. Karta dokun: detay penceresi; KAPAT hiçbir şey almaz; SATIN AL Mağaza'yı açar ve satın alma başlar.
+3. Başlangıç alınınca kart Haftalık olur; Haftalık geri sayımı hafta sonunu gösterir.
+4. Küçük telefon: kart kompakt (2 satır) ya da gizli; yazı kesilmiyor mu?
+

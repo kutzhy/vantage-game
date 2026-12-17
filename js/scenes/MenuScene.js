@@ -37,7 +37,7 @@ import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
 import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
-import { STORE_CONFIG } from '../config.js';
+import { cardOffers, detailBody } from '../data/offerCard.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
@@ -295,40 +295,33 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _buildOffers() {
     this.offerTitle = text(this, 0, 0, 'ÖZEL TEKLİF', 11, THEME_CSS.textDim, true, 12).setOrigin(0, 0);
-    const mk = (id, fill, tab) => {
-      const b = button(this, '', 170, 48, () => this._openStore(tab), { fill, size: 11, wrap: true, audio: this.audio, depth: 12 });
-      return { id, btn: b, tab, shown: false };
-    };
+    // Revizyon 97: TEK KART (öncelik sırasındaki ilk teklif) + "DİĞER TEKLİFLER (n)". Kart mağazaya değil DETAY penceresine gider.
+    const card = button(this, '', 170, 48, () => this._openOfferDetail(), { fill: SECTIONS.store.deep, size: 11, wrap: true, audio: this.audio, depth: 12 });
+    const more = button(this, '', 170, 48, () => this._openStore('offers'), { fill: COLORS.btn, size: 11, wrap: true, audio: this.audio, depth: 12 });
     this.offerSlots = [
-      mk('removeAds', SECTIONS.store.deep, 'tokens'),
-      mk('starter', SECTIONS.season.deep, 'offers'),
-      mk('weekly', SECTIONS.quests.deep, 'offers'),
+      { id: 'card', btn: card, shown: false },
+      { id: 'more', btn: more, shown: false },
     ];
+    this._offerNow = Date.now();
+    this._offerTick = 0;
   }
 
-  /** Şu an gösterilecek teklifler (saf veri): [{ id, label }]. */
+  /** Şu an gösterilecek teklifler (öncelik sırasıyla; saf veri: js/data/offerCard.js). */
   _offerList() {
     const w = this.world;
-    const p = w.profile;
-    const out = [];
-    if (!p.adsRemoved) out.push({ id: 'removeAds', label: `REKLAMSIZ PAKET\n$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}  •  tek sefer` });
     const o = typeof w.getOffers === 'function' ? w.getOffers() : null;
-    if (o && o.enabled) {
-      if (o.starter.available && !o.starter.bought) out.push({ id: 'starter', label: `BAŞLANGIÇ PAKETİ\n$${o.starter.priceUSD.toFixed(2)}  •  ${o.starter.daysLeft > 0 ? `${o.starter.daysLeft} gün` : 'sınırlı'}` });
-      if (o.weekly.available && !o.weekly.bought) out.push({ id: 'weekly', label: `HAFTALIK TEKLİF\n$${o.weekly.priceUSD.toFixed(2)}  •  bu hafta` });
-    }
-    return out;
+    return cardOffers(o, { adsRemoved: !!w.profile.adsRemoved, now: Date.now() });
   }
 
   _refreshOffers() {
     if (!this.offerSlots) return;
     const list = this._offerList();
     this._offerIds = list.map((x) => x.id);
-    for (const sl of this.offerSlots) {
-      const it = list.find((x) => x.id === sl.id);
-      sl.want = !!it;
-      if (it) sl.btn.setLabel(it.label);
-    }
+    this._offerData = list;
+    const [card, more] = this.offerSlots;
+    card.want = list.length > 0;
+    more.want = list.length > 1;
+    if (more.want) more.btn.setLabel(`DİĞER TEKLİFLER\n(${list.length - 1})`);
     this._layoutOffers(this._tabTop);
   }
 
@@ -340,24 +333,54 @@ export class MenuScene extends Phaser.Scene {
     const top = 8 + 44 + 8;                      // üst çubuğun (jeton / ses / ayar) altı
     const bottom = (tabY || this.h) - 24;        // sürüm yazısı ve sekmeler için pay
     const ok = colW >= 120;
-    const cardH = TOUCH.min;
+    const unit = TOUCH.min;
     const gap = 6;
-    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (cardH + gap)));
-    let k = 0;
+    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (unit + gap)));
     const x = W - 8 - colW;
-    for (const sl of this.offerSlots) {
-      const show = ok && sl.want === true && k < room;
-      sl.btn.setVisible(show);
-      if (show) {
-        sl.btn.resize(colW, cardH);
-        sl.btn.setPos(x, top + 16 + k * (cardH + gap));
-        k++;
-      }
-      sl.shown = show;
-    }
-    const any = k > 0;
-    this.offerTitle.setVisible(any);
-    if (any) this.offerTitle.setPosition(x, top);
+    const [card, more] = this.offerSlots;
+    const d = (this._offerData || [])[0] || null;
+    const showCard = ok && card.want === true && room >= 1 && !!d;
+    const big = showCard && room >= 2;           // yeterli yer varsa iki birim yükseklikte, 3 satırlı kart
+    let used = 0;
+    if (showCard) {
+      const h = big ? unit * 2 + gap : unit;
+      card.btn.setVisible(true);
+      card.btn.setFill(SECTIONS[d.tone] ? SECTIONS[d.tone].deep : SECTIONS.store.deep);
+      card.btn.setLabel(big ? d.label3 : d.label2);
+      card.btn.resize(colW, h);
+      card.btn.setPos(x, top + 16);
+      used = big ? 2 : 1;
+    } else card.btn.setVisible(false);
+    card.shown = showCard;
+    const showMore = ok && more.want === true && showCard && room - used >= 1;
+    if (showMore) {
+      more.btn.setVisible(true);
+      more.btn.resize(colW, unit);
+      more.btn.setPos(x, top + 16 + used * (unit + gap));
+    } else more.btn.setVisible(false);
+    more.shown = showMore;
+    this.offerTitle.setVisible(showCard);
+    if (showCard) this.offerTitle.setPosition(x, top);
+  }
+
+  /** Teklif DETAY penceresi: içerik, fiyat, (varsa) mağaza karşılığı. SATIN AL mağaza akışını o üründe açar. */
+  _openOfferDetail() {
+    if (this._busy || this._tutLocked() || (this.modal && this.modal.isOpen)) return;
+    const d = (this._offerList() || [])[0];
+    if (!d) return;
+    this.modal.confirm({
+      title: d.detail.heading,
+      body: detailBody(d),
+      yesLabel: `${d.detail.buyLabel}  $${Number(d.detail.price).toFixed(2)}`,
+      noLabel: 'KAPAT',
+      onYes: () => this._buyFromCard(d),
+    });
+  }
+
+  /** Mağazayı ilgili sekmede açar ve satın alma akışını (misafir kapısı, makbuz, hata metinleri) MAĞAZA sahnesine bırakır. */
+  _buyFromCard(d) {
+    if (this._busy) return;
+    fadeTo(this, 'StoreScene', { tab: d.tab, buy: d.product });
   }
 
   // -------------------------------------------------------------------
@@ -915,6 +938,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.backdrop) this.backdrop.update(time);
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
+    if (this.offerSlots && time - (this._offerTick || 0) > 30000) { this._offerTick = time; this._refreshOffers(); } // geri sayım metni yarım dakikada bir tazelenir (≤3 Hz kuralı)
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
     if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {

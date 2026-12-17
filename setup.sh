@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (148 dosya)"
+echo "VANTAGE kurulumu başlıyor... (149 dosya)"
 
 # Revizyon 50: R49 ile eklenen Vitrin.js kaldirildi (varsa sil)
 rm -f js/ui/Vitrin.js
@@ -2246,6 +2246,19 @@ Cihazda elle deneme listesi (R95):
 3. SANDIKLARI AL: Jeton cüzdana düşer, aynı sandık ikinci kez alınamaz.
 4. SIRALAMA: GEÇEN HAFTA ve lig süzgeçleri; kendi klan satırı vurgulu.
 5. Lobiden maça gir: bitişte düğme LOBİYE DÖN; dolu lobideyken HIZLI MAÇ -> LOBİ yönlendirmesi.
+
+
+## Revizyon 97 testleri
+
+`c1/t143.mjs` (60 kontrol): `offerCard.js` (sıra, süre metinleri, son gün / son saat, koşullar, Maaş yenileme, detay gövdesi, mağaza karşılığı yalnızca bilinen fiyatlarda, emoji / ünlem / TAMAM / İPTAL yok, satır uzunluğu, determinizm), menü (kart + DİĞER TEKLİFLER, 3 / 2 satırlı etiket, detay penceresi, KAPAT, SATIN AL yönlendirmesi, çift pencere engeli, meşgulken / eğitim kilidinde açılmaz, 4 ekran boyutunda çakışma yok, 30 sn yenileme), `StoreScene.init` `buy` doğrulaması, kaynak korumaları. `c1/t139.mjs` yeni düzene uyarlandı.
+
+Çalıştırma: `cd /tmp && bash runall.sh c1` -> `DIR=c1 suites=106 checks=7036 fails=0`.
+
+Cihazda elle deneme (R97):
+1. Yeni hesap: sağ üstte BAŞLANGIÇ kartı (3 satır, kalan gün), altında DİĞER TEKLİFLER (2).
+2. Karta dokun: detay penceresi; KAPAT hiçbir şey almaz; SATIN AL Mağaza'yı açar ve satın alma başlar.
+3. Başlangıç alınınca kart Haftalık olur; Haftalık geri sayımı hafta sonunu gösterir.
+4. Küçük telefon: kart kompakt (2 satır) ya da gizli; yazı kesilmiyor mu?
 
 __VANTAGE_EOF__
 
@@ -5470,7 +5483,8 @@ import { Tutorial } from '../ui/Tutorial.js';
 import { ContextHints } from '../ui/Hints.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
-const SCAFFOLD_ALPHA_MIN = 0.62;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_ALPHA_MIN = 0.8;         // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_TINT = 0xffffff;            // Revizyon 96: iskelede ek karartma YOK (koyu bina + düşük saydamlık + karartma = siyah leke)
 const ART_TINT = 0xd2d2d2;                 // Revizyon 50: bina görsellerine hafif karartma (çarpan; parlak / neon görünüm yok)
 const SCAFFOLD_ALPHA_MAX = 0.95;
 // Gemi gövdesi sanal kutuda (72x44) çizilir, ölçekle küçültülür (kozmetik süsleri bu kutuya göre tasarlıdır)
@@ -5769,6 +5783,8 @@ export class GameScene extends Phaser.Scene {
     this.consGfx = this._addWorld(this.add.graphics(), 2.2); // inşa ilerleme çubukları (her karede değil, 150 ms'de bir)
     this._consAcc = 0;
     this._consDrawn = false;
+    // Sahne nesnesi yeniden başlatmada AYNI kalır: önceki maçtan kalan (yok edilmiş) görseller / kayıtlar sıfırlanır
+    this._ghostArt = null; this._landings = null; this._shipSet = null; this._warshipObjs = null;
     this.ghostGfx = this._addWorld(this.add.graphics(), 7);  // sürükle-bırak bina hayaleti
     this.rangeGfx = this._addWorld(this.add.graphics(), 6.9); // Revizyon 53: seçili SAM / Karakol koruma alanı
     this.homeGfx = this._addWorld(this.add.graphics(), 4.4); // "Üssüme Dön" halkaları
@@ -5898,13 +5914,16 @@ export class GameScene extends Phaser.Scene {
         const artKey = ensureBuildingArt(this, id, size, accent);
         if (artKey) {
           // Revizyon 53: iskelede KOYU plaka çizilmez (düşük saydamlıkla birleşince bina siyah kalıyordu); yalnızca sahip renginde açık zemin
+          // Revizyon 96: açık "çizim kâğıdı" zemini (koyu görsel koyu araziyle birleşip siyah kalmasın) + sahip rengi
+          g.fillStyle(0xcdd3da, 0.3);
+          g.fillRect(px + 0.5, py + 0.5, size * TILE - 1, size * TILE - 1);
           g.fillStyle(accent, 0.16);
           g.fillRect(px + 0.5, py + 0.5, size * TILE - 1, size * TILE - 1);
         } else {
           this._drawBuildingShape(g, id, px, py, size, 0.6, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, false);
         }
         if (artKey) {
-          const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN);
+          const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN, SCAFFOLD_TINT);
           this._scaffoldArt.set(i, img);
         } else {
           this._drawScaffoldShape(g, px, py, size, accent);
@@ -6066,7 +6085,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut / saydamlık atanır, çizim yok). */
-  _showArt(k, key, px, py, size, alpha = 1) {
+  _showArt(k, key, px, py, size, alpha = 1, tint = ART_TINT) {
     let img = this._artPool[k];
     if (!img) {
       img = this._addWorld(this.add.image(0, 0, key).setOrigin(0, 0), 2.05); // plakanın (2) üstünde, inşa çubuğunun (2.2) altında
@@ -6076,6 +6095,7 @@ export class GameScene extends Phaser.Scene {
     if (img._key !== key) { img.setTexture(key); img._key = key; }
     img.setPosition(px, py);
     img.setDisplaySize(size * TILE, size * TILE);
+    img.setTint(tint);
     img.setAlpha(alpha);
     img._used = true;
     img.setVisible(this._shownLod >= 1);
@@ -8341,6 +8361,7 @@ export class GameScene extends Phaser.Scene {
     if (this.input.keyboard && this.input.keyboard.off && this._onEsc) this.input.keyboard.off('keydown-ESC', this._onEsc);
     this.bombTargeting = null;
     this.buildDrag = null;
+    this._ghostArt = null; this._landings = null; this._shipSet = null; this._warshipObjs = null;
     if (this.tweens && this.tweens.killAll) this.tweens.killAll();
     if (this.tutorial) this.tutorial.destroy();
     this.tutorial = null;
@@ -8409,7 +8430,7 @@ import { applySafeViewport, TOUCH } from '../ui/Layout.js';
 import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
 import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
-import { STORE_CONFIG } from '../config.js';
+import { cardOffers, detailBody } from '../data/offerCard.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
@@ -8667,40 +8688,33 @@ export class MenuScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   _buildOffers() {
     this.offerTitle = text(this, 0, 0, 'ÖZEL TEKLİF', 11, THEME_CSS.textDim, true, 12).setOrigin(0, 0);
-    const mk = (id, fill, tab) => {
-      const b = button(this, '', 170, 48, () => this._openStore(tab), { fill, size: 11, wrap: true, audio: this.audio, depth: 12 });
-      return { id, btn: b, tab, shown: false };
-    };
+    // Revizyon 97: TEK KART (öncelik sırasındaki ilk teklif) + "DİĞER TEKLİFLER (n)". Kart mağazaya değil DETAY penceresine gider.
+    const card = button(this, '', 170, 48, () => this._openOfferDetail(), { fill: SECTIONS.store.deep, size: 11, wrap: true, audio: this.audio, depth: 12 });
+    const more = button(this, '', 170, 48, () => this._openStore('offers'), { fill: COLORS.btn, size: 11, wrap: true, audio: this.audio, depth: 12 });
     this.offerSlots = [
-      mk('removeAds', SECTIONS.store.deep, 'tokens'),
-      mk('starter', SECTIONS.season.deep, 'offers'),
-      mk('weekly', SECTIONS.quests.deep, 'offers'),
+      { id: 'card', btn: card, shown: false },
+      { id: 'more', btn: more, shown: false },
     ];
+    this._offerNow = Date.now();
+    this._offerTick = 0;
   }
 
-  /** Şu an gösterilecek teklifler (saf veri): [{ id, label }]. */
+  /** Şu an gösterilecek teklifler (öncelik sırasıyla; saf veri: js/data/offerCard.js). */
   _offerList() {
     const w = this.world;
-    const p = w.profile;
-    const out = [];
-    if (!p.adsRemoved) out.push({ id: 'removeAds', label: `REKLAMSIZ PAKET\n$${STORE_CONFIG.removeAds.priceUSD.toFixed(2)}  •  tek sefer` });
     const o = typeof w.getOffers === 'function' ? w.getOffers() : null;
-    if (o && o.enabled) {
-      if (o.starter.available && !o.starter.bought) out.push({ id: 'starter', label: `BAŞLANGIÇ PAKETİ\n$${o.starter.priceUSD.toFixed(2)}  •  ${o.starter.daysLeft > 0 ? `${o.starter.daysLeft} gün` : 'sınırlı'}` });
-      if (o.weekly.available && !o.weekly.bought) out.push({ id: 'weekly', label: `HAFTALIK TEKLİF\n$${o.weekly.priceUSD.toFixed(2)}  •  bu hafta` });
-    }
-    return out;
+    return cardOffers(o, { adsRemoved: !!w.profile.adsRemoved, now: Date.now() });
   }
 
   _refreshOffers() {
     if (!this.offerSlots) return;
     const list = this._offerList();
     this._offerIds = list.map((x) => x.id);
-    for (const sl of this.offerSlots) {
-      const it = list.find((x) => x.id === sl.id);
-      sl.want = !!it;
-      if (it) sl.btn.setLabel(it.label);
-    }
+    this._offerData = list;
+    const [card, more] = this.offerSlots;
+    card.want = list.length > 0;
+    more.want = list.length > 1;
+    if (more.want) more.btn.setLabel(`DİĞER TEKLİFLER\n(${list.length - 1})`);
     this._layoutOffers(this._tabTop);
   }
 
@@ -8712,24 +8726,54 @@ export class MenuScene extends Phaser.Scene {
     const top = 8 + 44 + 8;                      // üst çubuğun (jeton / ses / ayar) altı
     const bottom = (tabY || this.h) - 24;        // sürüm yazısı ve sekmeler için pay
     const ok = colW >= 120;
-    const cardH = TOUCH.min;
+    const unit = TOUCH.min;
     const gap = 6;
-    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (cardH + gap)));
-    let k = 0;
+    const room = Math.max(0, Math.floor((bottom - (top + 16) + gap) / (unit + gap)));
     const x = W - 8 - colW;
-    for (const sl of this.offerSlots) {
-      const show = ok && sl.want === true && k < room;
-      sl.btn.setVisible(show);
-      if (show) {
-        sl.btn.resize(colW, cardH);
-        sl.btn.setPos(x, top + 16 + k * (cardH + gap));
-        k++;
-      }
-      sl.shown = show;
-    }
-    const any = k > 0;
-    this.offerTitle.setVisible(any);
-    if (any) this.offerTitle.setPosition(x, top);
+    const [card, more] = this.offerSlots;
+    const d = (this._offerData || [])[0] || null;
+    const showCard = ok && card.want === true && room >= 1 && !!d;
+    const big = showCard && room >= 2;           // yeterli yer varsa iki birim yükseklikte, 3 satırlı kart
+    let used = 0;
+    if (showCard) {
+      const h = big ? unit * 2 + gap : unit;
+      card.btn.setVisible(true);
+      card.btn.setFill(SECTIONS[d.tone] ? SECTIONS[d.tone].deep : SECTIONS.store.deep);
+      card.btn.setLabel(big ? d.label3 : d.label2);
+      card.btn.resize(colW, h);
+      card.btn.setPos(x, top + 16);
+      used = big ? 2 : 1;
+    } else card.btn.setVisible(false);
+    card.shown = showCard;
+    const showMore = ok && more.want === true && showCard && room - used >= 1;
+    if (showMore) {
+      more.btn.setVisible(true);
+      more.btn.resize(colW, unit);
+      more.btn.setPos(x, top + 16 + used * (unit + gap));
+    } else more.btn.setVisible(false);
+    more.shown = showMore;
+    this.offerTitle.setVisible(showCard);
+    if (showCard) this.offerTitle.setPosition(x, top);
+  }
+
+  /** Teklif DETAY penceresi: içerik, fiyat, (varsa) mağaza karşılığı. SATIN AL mağaza akışını o üründe açar. */
+  _openOfferDetail() {
+    if (this._busy || this._tutLocked() || (this.modal && this.modal.isOpen)) return;
+    const d = (this._offerList() || [])[0];
+    if (!d) return;
+    this.modal.confirm({
+      title: d.detail.heading,
+      body: detailBody(d),
+      yesLabel: `${d.detail.buyLabel}  $${Number(d.detail.price).toFixed(2)}`,
+      noLabel: 'KAPAT',
+      onYes: () => this._buyFromCard(d),
+    });
+  }
+
+  /** Mağazayı ilgili sekmede açar ve satın alma akışını (misafir kapısı, makbuz, hata metinleri) MAĞAZA sahnesine bırakır. */
+  _buyFromCard(d) {
+    if (this._busy) return;
+    fadeTo(this, 'StoreScene', { tab: d.tab, buy: d.product });
   }
 
   // -------------------------------------------------------------------
@@ -9287,6 +9331,7 @@ export class MenuScene extends Phaser.Scene {
     if (this.backdrop) this.backdrop.update(time);
     this.toasts.update(time, this.w / 2, (this._tabTop || this.h) - 10);
     this._drawStartRing();
+    if (this.offerSlots && time - (this._offerTick || 0) > 30000) { this._offerTick = time; this._refreshOffers(); } // geri sayım metni yarım dakikada bir tazelenir (≤3 Hz kuralı)
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
     if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {
@@ -9360,7 +9405,7 @@ import { formatNumber } from '../systems/ClientWorld.js';
 import { IAP_REASON_TEXT, ticketLabel } from '../systems/IAP.js';
 import { TR } from '../i18n/tr.js';
 import { groupThousands } from '../utils/format.js';
-import { OFFERS } from '../data/offers.js';
+import { OFFERS, isOfferProduct } from '../data/offers.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { ModalHost } from '../ui/Modal.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
@@ -9449,6 +9494,9 @@ export class StoreScene extends Phaser.Scene {
   init(data) {
     const t = data && data.tab;
     this._initTab = typeof t === 'string' && GROUP_OF[t] ? t : null;
+    // Revizyon 97: menü teklif kartından gelen SATIN AL (yalnızca bilinen ürün kimlikleri; satın almayı yine sunucu doğrular)
+    const b = data && data.buy;
+    this._initBuy = typeof b === 'string' && (isOfferProduct(b) || b === STORE_CONFIG.removeAds.id) ? b : null;
   }
 
   /** Şimdiki zaman (ms). Testlerde ezilebilir. */
@@ -9524,6 +9572,11 @@ export class StoreScene extends Phaser.Scene {
 
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
+    if (this._initBuy) {
+      const id = this._initBuy;
+      this._initBuy = null;
+      this.time.delayedCall(350, () => { if (id === STORE_CONFIG.removeAds.id) this._buyRemoveAds(); else this._buyOffer(id); });
+    }
   }
 
   _cleanup() {
@@ -55853,9 +55906,14 @@ export class SocialScene extends Phaser.Scene {
     this.sub.setPosition(104, 32);
     const cw = this.w / TABS.length;
     this.tabBtns.forEach((t, i) => {
-      t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
-      t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+      const key = `${Math.round(cw)}|${this.tab}`;
+      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince (lobi sayacı saniyede bir yeniden çizerken yazı yeniden üretilmesin)
+        t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
+        t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+        t._lay = key;
+      }
       t.btn.setLabel(this._tabLabel(t));
+      if (t.btn.txt) { t.btn.txt.setVisible(true).setAlpha(1).setDepth(23); }
     });
   }
 
@@ -60446,6 +60504,155 @@ export function clanProgressReason(r) {
     case 'offline': case 'no_connection': return 'Sunucu bağlantısı yok.';
     default: return 'İşlem yapılamadı.';
   }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/data"
+cat > "js/data/offerCard.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/data/offerCard.js
+// Revizyon 97: TEK TEKLİF KARTI. Menüdeki "ÖZEL TEKLİF" alanının saf (Phaser'sız) mantığı: hangi teklif, hangi sırayla,
+// kartta ne yazar, detay penceresinde ne gösterilir. İstemci yalnızca GÖSTERİR; fiyat / içerik / hak SUNUCUDAdır
+// (js/data/offers.js + server/offers.js). Burada hiçbir rastgelelik ve saat okuması yok: `now` dışarıdan verilir.
+//
+// SIRA (sabit): 1 Başlangıç (ilk 7 gün) -> 2 Haftalık -> 3 Maaş Kartı (yoksa / bitmişse / son 3 gün) -> 4 Reklamsız Paket.
+// Aciliyet YALNIZCA gerçektir: geri sayım sunucunun verdiği süreden (Başlangıç: kalan gün; Haftalık: hafta sonu) gelir.
+// Süresiz ürünlerde (Maaş, Reklamsız) geri sayım yazılmaz.
+// =====================================================================
+import { STORE_CONFIG } from '../config.js';
+import { OFFERS } from './offers.js';
+import { getCosmetic } from './cosmetics.js';
+
+export const RARITY_TR = Object.freeze({ basic: 'Temel', common: 'Yaygın', rare: 'Nadir', epic: 'Destansı', legendary: 'Efsanevi', mythic: 'Mitik' });
+export const TYPE_TR = Object.freeze({
+  frame: 'Çerçeve', trail: 'İz', emblem: 'Amblem', title: 'Unvan', border: 'Sınır', card: 'Kart', pattern: 'Desen',
+  blast: 'Bomba efekti', victory: 'Zafer', elim: 'Elenme', flag: 'Bayrak', maptheme: 'Harita teması',
+});
+
+/** Kalan süre metni: gün / saat / dakika ("6 gün", "5 sa 10 dk", "12 dk"). Bozuk / bitmiş süre "1 dk". */
+export function timeLeftText(ms) {
+  const m = Math.max(0, Math.floor((Number(ms) || 0) / 60000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  if (d >= 2) return `${d} gün`;
+  if (d === 1) return `1 gün ${h} sa`;
+  if (h > 0) return `${h} sa ${m % 60} dk`;
+  return `${Math.max(1, m)} dk`;
+}
+
+const usd = (n) => `$${Number(n).toFixed(2)}`;
+
+/** Kozmetik kimliklerinden gösterim satırları + (hepsinin fiyatı biliniyorsa) toplam Jeton karşılığı. */
+export function giftInfo(ids) {
+  const rows = [];
+  let value = 0;
+  let allPriced = true;
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const c = getCosmetic(id);
+    if (!c) continue;
+    rows.push({ id, name: c.name, rarity: RARITY_TR[c.rarity] || '', type: TYPE_TR[c.type] || '', price: c.price > 0 ? c.price : 0 });
+    if (c.price > 0) value += c.price; else allPriced = false;
+  }
+  return { rows, value: rows.length > 0 && allPriced ? value : null };
+}
+
+function giftLines(rows) {
+  return rows.map((r) => `• ${r.name}${r.type || r.rarity ? ` (${[r.type, r.rarity].filter(Boolean).join(', ')})` : ''}`);
+}
+
+/** "Nadir" gibi baskın nadirlik adıyla kısa içerik özeti: "450 Jeton + 3 Nadir ürün" / "400 Jeton + 2 ürün". */
+function giftSummary(tokens, rows) {
+  if (rows.length === 0) return `${tokens} Jeton`;
+  const names = new Set(rows.map((r) => r.rarity));
+  const word = names.size === 1 && [...names][0] ? `${[...names][0]} ürün` : 'ürün';
+  return `${tokens} Jeton + ${rows.length} ${word}`;
+}
+
+/**
+ * Gösterilecek teklifler, ÖNCELİK SIRASIYLA.
+ * @param {object} offers  world.getOffers() çıktısı
+ * @param {{adsRemoved?:boolean, now?:number}} [ctx]
+ * @returns {Array<{id:string, product:string|null, tab:string, tone:string, title:string, content:string, meta:string, label2:string, label3:string, detail:{heading:string, lines:string[], value:number|null, price:number, buyLabel:string}}>}
+ */
+export function cardOffers(offers, ctx = {}) {
+  const now = Number.isFinite(ctx.now) ? ctx.now : 0;
+  const out = [];
+  const o = offers && typeof offers === 'object' ? offers : null;
+  const live = !!o && o.enabled === true;
+
+  if (live && o.starter && o.starter.available && !o.starter.bought) {
+    const g = giftInfo(o.starter.gifts);
+    const left = o.starter.daysLeft > 0 ? (o.starter.daysLeft === 1 ? 'son gün' : `${o.starter.daysLeft} gün kaldı`) : 'sınırlı süre';
+    const content = giftSummary(o.starter.tokens, g.rows);
+    const value = g.value === null ? null : o.starter.tokens + g.value;
+    out.push({
+      id: 'starter', product: OFFERS.starter.id, tab: 'offers', tone: 'season', title: 'BAŞLANGIÇ PAKETİ', content,
+      meta: `${usd(o.starter.priceUSD)}  •  ${left}`,
+      detail: {
+        heading: 'BAŞLANGIÇ PAKETİ', price: o.starter.priceUSD, value, buyLabel: 'SATIN AL',
+        lines: [`${o.starter.tokens} Jeton`, ...giftLines(g.rows), 'Tek seferlik. Teklif ilk girişten sonra ' + OFFERS.starter.windowDays + ' gün açıktır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+      },
+    });
+  }
+
+  if (live && o.weekly && o.weekly.available && !o.weekly.bought) {
+    const g = giftInfo(o.weekly.gifts);
+    const content = giftSummary(o.weekly.tokens, g.rows);
+    const value = g.value === null ? null : o.weekly.tokens + g.value;
+    out.push({
+      id: 'weekly', product: OFFERS.weekly.id, tab: 'offers', tone: 'quests', title: 'HAFTALIK TEKLİF', content,
+      meta: `${usd(o.weekly.priceUSD)}  •  ${timeLeftText((o.weekly.endsAt || 0) - now)} kaldı`,
+      detail: {
+        heading: 'HAFTALIK TEKLİF', price: o.weekly.priceUSD, value, buyLabel: 'SATIN AL',
+        lines: [`${o.weekly.tokens} Jeton`, ...giftLines(g.rows), 'Her hafta Pazartesi 00:00 (Türkiye saati) yenilenir; haftada bir alınır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+      },
+    });
+  }
+
+  if (live && o.salary && o.salary.enabled && o.salary.canBuy) {
+    const s = o.salary;
+    const total = s.instant + s.daily * s.cycleDays;
+    out.push({
+      id: 'salary', product: OFFERS.salary.id, tab: 'offers', tone: 'store', title: s.renewing ? 'MAAŞ KARTI (YENİLE)' : 'MAAŞ KARTI',
+      content: `${s.instant} Jeton + günde ${s.daily} Jeton`,
+      meta: s.renewing ? `${usd(s.priceUSD)}  •  ${s.daysLeft} gün kaldı` : `${usd(s.priceUSD)}  •  ${s.cycleDays} gün`,
+      detail: {
+        heading: 'MAAŞ KARTI', price: s.priceUSD, value: null, buyLabel: s.renewing ? 'YENİLE' : 'SATIN AL',
+        lines: [
+          `${s.instant} Jeton hemen`, `${s.cycleDays} gün boyunca her gün ${s.daily} Jeton (toplam ${total} Jeton)`,
+          'Kaçırılan günlükler birikir, kaybolmaz.', 'Abonelik değildir; kendiliğinden yenilenmez.',
+        ],
+      },
+    });
+  }
+
+  if (!ctx.adsRemoved) {
+    const price = STORE_CONFIG.removeAds.priceUSD;
+    out.push({
+      id: 'removeAds', product: STORE_CONFIG.removeAds.id, tab: 'tokens', tone: 'store', title: 'REKLAMSIZ PAKET',
+      content: `Reklamsız + günde ${STORE_CONFIG.supporterDailyTokens} Jeton`, meta: `${usd(price)}  •  tek sefer`,
+      detail: {
+        heading: 'REKLAMSIZ PAKET', price, value: null, buyLabel: 'SATIN AL',
+        lines: [
+          'Geçiş reklamı yok; ödüller reklamsız, otomatik verilir.', `Her gün ${STORE_CONFIG.supporterDailyTokens} Jeton.`,
+          'İlk 3 maçta XP x2.', 'Destekçi amblem, çerçeve ve unvanı.', 'Tek seferlik, kalıcıdır.',
+        ],
+      },
+    });
+  }
+
+  for (const d of out) {
+    d.label2 = `${d.title}\n${d.meta}`;
+    d.label3 = `${d.title}\n${d.content}\n${d.meta}`;
+  }
+  return out;
+}
+
+/** Detay penceresi gövde metni (düz metin; emoji / ünlem yok). */
+export function detailBody(d) {
+  const lines = [`Fiyat: ${usd(d.detail.price)}`, '', ...d.detail.lines];
+  if (d.detail.value !== null && d.detail.value > 0) lines.push('', `Mağaza karşılığı: ${String(d.detail.value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} Jeton`);
+  return lines.join('\n');
 }
 __VANTAGE_EOF__
 

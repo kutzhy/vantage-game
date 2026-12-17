@@ -62,7 +62,8 @@ import { Tutorial } from '../ui/Tutorial.js';
 import { ContextHints } from '../ui/Hints.js';
 
 const TILE = 8;                         // 1 karo = 8 dünya pikseli
-const SCAFFOLD_ALPHA_MIN = 0.62;        // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_ALPHA_MIN = 0.8;         // Revizyon 44: iskele görselinin başlangıç saydamlığı (inşa bitince 1'e yaklaşır)
+const SCAFFOLD_TINT = 0xffffff;            // Revizyon 96: iskelede ek karartma YOK (koyu bina + düşük saydamlık + karartma = siyah leke)
 const ART_TINT = 0xd2d2d2;                 // Revizyon 50: bina görsellerine hafif karartma (çarpan; parlak / neon görünüm yok)
 const SCAFFOLD_ALPHA_MAX = 0.95;
 // Gemi gövdesi sanal kutuda (72x44) çizilir, ölçekle küçültülür (kozmetik süsleri bu kutuya göre tasarlıdır)
@@ -361,6 +362,8 @@ export class GameScene extends Phaser.Scene {
     this.consGfx = this._addWorld(this.add.graphics(), 2.2); // inşa ilerleme çubukları (her karede değil, 150 ms'de bir)
     this._consAcc = 0;
     this._consDrawn = false;
+    // Sahne nesnesi yeniden başlatmada AYNI kalır: önceki maçtan kalan (yok edilmiş) görseller / kayıtlar sıfırlanır
+    this._ghostArt = null; this._landings = null; this._shipSet = null; this._warshipObjs = null;
     this.ghostGfx = this._addWorld(this.add.graphics(), 7);  // sürükle-bırak bina hayaleti
     this.rangeGfx = this._addWorld(this.add.graphics(), 6.9); // Revizyon 53: seçili SAM / Karakol koruma alanı
     this.homeGfx = this._addWorld(this.add.graphics(), 4.4); // "Üssüme Dön" halkaları
@@ -490,13 +493,16 @@ export class GameScene extends Phaser.Scene {
         const artKey = ensureBuildingArt(this, id, size, accent);
         if (artKey) {
           // Revizyon 53: iskelede KOYU plaka çizilmez (düşük saydamlıkla birleşince bina siyah kalıyordu); yalnızca sahip renginde açık zemin
+          // Revizyon 96: açık "çizim kâğıdı" zemini (koyu görsel koyu araziyle birleşip siyah kalmasın) + sahip rengi
+          g.fillStyle(0xcdd3da, 0.3);
+          g.fillRect(px + 0.5, py + 0.5, size * TILE - 1, size * TILE - 1);
           g.fillStyle(accent, 0.16);
           g.fillRect(px + 0.5, py + 0.5, size * TILE - 1, size * TILE - 1);
         } else {
           this._drawBuildingShape(g, id, px, py, size, 0.6, accent, o ? this.world.ownerCosmetic(o, 'bldg') : null, false);
         }
         if (artKey) {
-          const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN);
+          const img = this._showArt(artUsed++, artKey, px, py, size, SCAFFOLD_ALPHA_MIN, SCAFFOLD_TINT);
           this._scaffoldArt.set(i, img);
         } else {
           this._drawScaffoldShape(g, px, py, size, accent);
@@ -658,7 +664,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Havuzdaki k. bina görselini yerleştirir (Image: yalnızca doku / konum / boyut / saydamlık atanır, çizim yok). */
-  _showArt(k, key, px, py, size, alpha = 1) {
+  _showArt(k, key, px, py, size, alpha = 1, tint = ART_TINT) {
     let img = this._artPool[k];
     if (!img) {
       img = this._addWorld(this.add.image(0, 0, key).setOrigin(0, 0), 2.05); // plakanın (2) üstünde, inşa çubuğunun (2.2) altında
@@ -668,6 +674,7 @@ export class GameScene extends Phaser.Scene {
     if (img._key !== key) { img.setTexture(key); img._key = key; }
     img.setPosition(px, py);
     img.setDisplaySize(size * TILE, size * TILE);
+    img.setTint(tint);
     img.setAlpha(alpha);
     img._used = true;
     img.setVisible(this._shownLod >= 1);
@@ -2933,6 +2940,7 @@ export class GameScene extends Phaser.Scene {
     if (this.input.keyboard && this.input.keyboard.off && this._onEsc) this.input.keyboard.off('keydown-ESC', this._onEsc);
     this.bombTargeting = null;
     this.buildDrag = null;
+    this._ghostArt = null; this._landings = null; this._shipSet = null; this._warshipObjs = null;
     if (this.tweens && this.tweens.killAll) this.tweens.killAll();
     if (this.tutorial) this.tutorial.destroy();
     this.tutorial = null;

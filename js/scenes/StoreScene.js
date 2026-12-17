@@ -53,7 +53,7 @@ import { formatNumber } from '../systems/ClientWorld.js';
 import { IAP_REASON_TEXT, ticketLabel } from '../systems/IAP.js';
 import { TR } from '../i18n/tr.js';
 import { groupThousands } from '../utils/format.js';
-import { OFFERS } from '../data/offers.js';
+import { OFFERS, isOfferProduct } from '../data/offers.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { ModalHost } from '../ui/Modal.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
@@ -142,6 +142,9 @@ export class StoreScene extends Phaser.Scene {
   init(data) {
     const t = data && data.tab;
     this._initTab = typeof t === 'string' && GROUP_OF[t] ? t : null;
+    // Revizyon 97: menü teklif kartından gelen SATIN AL (yalnızca bilinen ürün kimlikleri; satın almayı yine sunucu doğrular)
+    const b = data && data.buy;
+    this._initBuy = typeof b === 'string' && (isOfferProduct(b) || b === STORE_CONFIG.removeAds.id) ? b : null;
   }
 
   /** Şimdiki zaman (ms). Testlerde ezilebilir. */
@@ -217,6 +220,11 @@ export class StoreScene extends Phaser.Scene {
 
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
+    if (this._initBuy) {
+      const id = this._initBuy;
+      this._initBuy = null;
+      this.time.delayedCall(350, () => { if (id === STORE_CONFIG.removeAds.id) this._buyRemoveAds(); else this._buyOffer(id); });
+    }
   }
 
   _cleanup() {

@@ -148,9 +148,14 @@ export class SocialScene extends Phaser.Scene {
     this.sub.setPosition(104, 32);
     const cw = this.w / TABS.length;
     this.tabBtns.forEach((t, i) => {
-      t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
-      t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+      const key = `${Math.round(cw)}|${this.tab}`;
+      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince (lobi sayacı saniyede bir yeniden çizerken yazı yeniden üretilmesin)
+        t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
+        t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+        t._lay = key;
+      }
       t.btn.setLabel(this._tabLabel(t));
+      if (t.btn.txt) { t.btn.txt.setVisible(true).setAlpha(1).setDepth(23); }
     });
   }
 
