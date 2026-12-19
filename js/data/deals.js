@@ -17,6 +17,7 @@
 import { FLAG_CATALOG } from './flags.js';
 import { COSMETIC_CATALOG } from './cosmetics.js';
 import { dayKey, msUntilDayEnd } from '../config.js';
+import { hash32 } from './quests.js';
 
 export const DEAL = Object.freeze({
   discountPercent: 50,
@@ -57,15 +58,6 @@ const POOLS = Object.freeze({
 });
 
 // ---- Deterministik rastgelelik (FNV-1a + mulberry32) --------------------
-function hash32(str) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
-}
-
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -151,6 +143,3 @@ export function effectivePrice(id, regular, dateKey = dealDateKey()) {
   return p === null ? regular : p;
 }
 
-export function isDealItem(id, dateKey = dealDateKey()) {
-  return dealForDate(dateKey).id === id;
-}

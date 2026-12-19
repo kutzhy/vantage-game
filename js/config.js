@@ -8,9 +8,6 @@
 // 1) ANA OYUN KURALLARI
 // ---------------------------------------------------------------------
 export const GAME_RULES = Object.freeze({
-  // Oyun içinde geri sayım / maç sayacı GÖSTERİLMEZ.
-  showInGameTimer: false,
-
   // Maç, bir takım/oyuncu haritanın %60'ini fethedince biter.
   winConquestPercent: 60,
 
@@ -23,7 +20,6 @@ export const GAME_RULES = Object.freeze({
   // Normal modun süreleri aşağıdaki `modes` tablosundadır.
   // Altın çarpanı 1,5x: geç oyunda altın bolluğu bomba yağmuruna dönmesin.
   suddenDeath: Object.freeze({
-    triggerMinute: 15,
     goldMultiplier: 1.5,
     soldierMultiplier: 2,
     permanent: true,
@@ -449,13 +445,16 @@ export const LOBBY = Object.freeze({
 //   AI Komutanlar saldırmaz (yalnızca boş araziye yavaş genişler), oda tek insanlıdır, başlangıç altını artırılır.
 //   11 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57; Revizyon 89'da ödül AYNI kaldı).
 //   Adımlar: Genişle, Fabrika, Şehir, Fabrikayı ÜST ÜSTE koy (istifleme), Savunma Karakolu, Liman, Savaş Gemisi, SAM, Füze Silosu, Bomba at, Saldır.
-//   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER. Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
+//   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER (Revizyon B2a, kullanıcı kararı: görev kutusunda onaylı ATLA düğmesi vardır; sunucu
+//   tutorial:skip bayrağı kapatır, Jeton / XP vermez, eğitim bir daha açılmaz). Eğitimi yarıda bırakan sonraki normal maçta yine eğitim odasına düşer:
+//   deneme SINIRI YOK (eski maxAttempts vanası kalktı; takılan ya da istemeyen oyuncunun çıkışı ATLA'dır). Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
 // ---------------------------------------------------------------------
 export const TUTORIAL = Object.freeze({
   steps: Object.freeze(['expand', 'factory', 'city', 'stack', 'post', 'port', 'ship', 'sam', 'silo', 'bomb', 'attack']), // Revizyon 89: 11 adım (stack = aynı Fabrikanın üstüne ikinci Fabrika)
   bonusGold: 620000,         // başlangıç altınına eklenir (Revizyon 89: 60K + 620K = 680K; 11 adımlı eğitimin harcaması ~580K: Fabrika 55 + Şehir 65 + 2. Fabrika 69 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45; goldFloor ayrıca tıkanmayı önler)
   buildScale: 0.25,          // Revizyon 53: SADECE eğitimde bina inşa süresi x0,25 (örn. 20 sn -> 5 sn); normal / dereceli maçta 1
   speedScale: 2.5,           // Revizyon 53: SADECE eğitimde saldırı / fetih / genişleme / çıkarma / bomba hızı x2,5 (bomba bekleme süresi de bölünür)
+  claimRadius: 7,            // Revizyon 98: SADECE eğitim odasında oyuncunun başlangıç bölgesi yarıçapı (normal maçta 4; ~150 karo). 11 adımın tüm binaları (5x5 Silo dahil) rahat sığsın
   goldFloor: 150000,         // Revizyon 53: eğitim odasında insanın altını bunun altına düşmez (serbest inşa edilse bile görevler tıkanmaz)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
@@ -464,23 +463,7 @@ export const TUTORIAL = Object.freeze({
   rewardTokens: 10,          // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (Jeton)
   rewardXp: 50,              // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (XP)
   botTroopCap: 1200,         // Revizyon 57: eğitim botlarının askeri bu sayıyı geçmez (zayıf hedef: ilk zafer kolay)
-  maxAttempts: 5,            // Revizyon 48: eğitim ZORUNLU (atlama yok); yalnızca takılıp kalan oyuncu sonsuza dek hapsolmasın diye 5 başlatılmış denemeden sonra serbest
 });
-
-// Boş slotları dolduran Aktif AI Komutanlar. ESKİ sabit liste: Revizyon 48'den beri sunucu js/data/botNames.js (rütbe + soyad, 1000+ isim) kullanır;
-// bu liste yalnızca geriye dönük uyumluluk için durur.
-export const AI_COMMANDERS = Object.freeze([
-  'Kmd. Volkov',
-  'Kmd. Hayes',
-  'Kmd. Tanaka',
-  'Kmd. Okafor',
-  'Kmd. Silva',
-  'Kmd. Novak',
-  'Kmd. Rahman',
-  'Kmd. Lindqvist',
-  'Kmd. Duarte',
-  'Kmd. Petrov',
-]);
 
 // Pasif AI Kabileleri: fethedilmeyi bekleyen nötr kabileler.
 // 60 oyuncu slotundan BAĞIMSIZDIR; haritaya ayrıca yerleştirilir.
@@ -631,11 +614,6 @@ export const CITY_EFFECTS = Object.freeze({
   growthBonusMax: 0.5,
 });
 
-/** Bu tür, yığın sayısıyla çarpılan bir getiriye sahip mi? (Şehir, Fabrika, Liman) */
-export function hasStackYield(buildingId) {
-  return buildingId === 'CITY' || buildingId === 'FACTORY' || buildingId === 'PORT';
-}
-
 const kfmt = (n) => (n % 1000 === 0 ? `${n / 1000}K` : `${(n / 1000).toFixed(1).replace('.', ',')}K`);
 
 /**
@@ -785,7 +763,6 @@ export function getRankedInfo(lp) {
     icon: league.icon,
     color: league.color,
     tier,
-    tierName: RANKED_TIER_NAMES[tierIdx],
     label: `${league.name} ${RANKED_TIER_NAMES[tierIdx]}`,
     lpIntoTier,
     lpForTier: league.tierLp,
@@ -914,7 +891,7 @@ export const NET_EVENTS = Object.freeze({
   EMOTE_SHOW: 'emote:show',            // { from, id }  yalnızca sınır komşularına / sahibi kamerada görenlere
   TUTORIAL_PROGRESS: 'tutorial:progress', // { done:{expand,factory,city,attack} }  eğitim adımı sunucuda doğrulandı
   TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet, reward }  11 adım bitti (R89); bayrak kapandı, tek seferlik ödül
-  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon 48: eğitim atlanamaz; sunucu her zaman { ok:false, reason:'not_allowed' } döner (yalnızca eski istemciler için kayıtlı)
+  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon B2a: eğitim ATLANABİLİR; hesap bayrağı kapanır, ödül (Jeton / XP) VERİLMEZ; ikinci çağrı 'already_done'
   SESSION_RESUMED: 'session:resumed',
   SESSION_REJECTED: 'session:rejected',
 });
@@ -925,4 +902,9 @@ export const NET_EVENTS = Object.freeze({
 export const SERVER_CONFIG = Object.freeze({
   defaultPort: 3000,
   reconnectGraceMs: 30000, // bağlantı kopan oyuncuyu AI devralmadan önce bekleme süresi
+  // Revizyon B1: aynı anda açık oda üst sınırı (lobi + oynanan + özel). VANTAGE_MAX_ROOMS ile değişir.
+  // Her oda kendi 100 ms döngüsünü çalıştırır; sınırsız oda küçük bir sunucuyu (Render 512 MB) çökertir.
+  maxRooms: 8,
+  // Eğitim odaları (tek insan + 3 bot) ayrı sayılır: sınırı maxRooms x bu çarpan. Yeni oyuncular gerçek maçların yerini yemez.
+  tutorialRoomFactor: 4,
 });

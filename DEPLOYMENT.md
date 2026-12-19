@@ -161,6 +161,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 | `VANTAGE_LOG_IP` | kapalı | `1` yapılırsa her bağlantının `address` / `X-Forwarded-For` / kullanılan IP değeri günlüğe yazılır. YALNIZCA ilk kurulumda proxy sayısını doğrulamak için açın, sonra kapatın. |
 | `VANTAGE_SNAPSHOTS` | açık | `0` = oda yedeği kapalı. |
 | `VANTAGE_SNAPSHOT_MS` | `10000` | Oda yedeği aralığı (ms). |
+| `VANTAGE_MAX_ROOMS` | `8` | Aynı anda açık olabilecek GERÇEK maç odası sayısı (lobi + maç + bitiş bekleyen). Dolunca yeni lobi/parti başlatılmaz; oyuncuya "Sunucu yoğun. Biraz sonra tekrar denenebilir." gösterilir (`server_busy`). Eğitim (bot) odaları ayrı sayılır: sınır bunun 4 katıdır (varsayılan 32), böylece yeni oyuncular gerçek maç kapasitesini yemez. Geçersiz / 0 / negatif değer varsayılana döner. Yeniden başlatmada yedekten geri yüklenen odalar sınıra takılmaz. Render Starter (0,5 CPU / 512 MB) için 8 başlangıç değeridir; gerçek yük ölçülmeden artırılmamalıdır. |
 
 - **Oda yedeği** oynanmakta olan maçları `rooms.json` dosyasına (hesap dosyasıyla aynı klasör) yazar. Sunucu yeniden başlarsa maç geri yüklenir, oyuncular normal yeniden bağlanma akışıyla (45 sn içinde) döner; dönmeyenin yerine AI devralır. **Kalıcı disk (`VANTAGE_DATA_DIR`) şarttır**; geçici diskte yedek de silinir.
 - Render'da proxy sayısını doğrulamak için: `VANTAGE_LOG_IP=1` ile açın, telefondan bağlanın, günlükte `kullanılan=` değerinin kendi IP'niz olduğunu görün (bir IP sitesinden bakabilirsiniz). Başka bir sunucunun / proxy'nin IP'si görünüyorsa `VANTAGE_TRUST_PROXY_HOPS` değerini ayarlayın.
@@ -188,6 +189,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 ## Eğitim, Envanter, ekonomi ve denetim (Revizyon 28)
 - Yeni ağ olayları: `tutorial:progress`, `tutorial:complete`, `tutorial:skip` (hesap başına dakikada 6). Hesapta yeni alanlar: `hasCompletedTutorial`, `tutorialAttempts` (eski kayıtlar ilk girişte kendiliğinden tamamlanır; elle göç yok). Yeni dosya: `server/tutorial.js`. İstemcide yeni sahne: `InventoryScene` (ek ağ olayı yok; mevcut `account:equip*` kullanılır).
 - `VANTAGE_TUTORIAL=0` eğitimi kapatır (yalnızca test / acil durum). Eğitim odası `rooms.json` yedeğine yazılmaz.
+- Revizyon B2a: eğitimde deneme SINIRI yoktur (`tutorialAttempts` yalnızca sayaç); takılan oyuncu görev kutusundaki ATLA ile çıkar (`tutorial:skip`, ödül verilmez). Hızlı maçta insan oyunculardan biri 3'ten az maç oynadıysa botlar 4:00 yerine yaklaşık 6:00'da uyanır (kaynak bonusu yok; ayar kodda `NEWCOMER_AI`, ortam değişkeni yok).
 - **Jeton güvenliği (yayın öncesi zorunlu):**
   - [x] (Revizyon 40) Kapı artık fail-closed: Render'da `NODE_ENV=production` unutulsa bile (`RENDER` değişkeni algılanır) ve `ALLOW_*` bayrakları açık kalsa bile test satın alma / doğrulanmamış bağlama KAPALIDIR. Yine de `NODE_ENV=production` ayarlayın, `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` değişkenlerini SİLİN ve açılışta Logs'ta `[ortam] ÜRETİM` satırını görün.
   - [ ] Gerçek IAP için sunucu tarafı makbuz doğrulaması (Google Play Developer API / App Store Server API) yazılmadan satın alma açma; `server/database.js` -> `claim` -> `iap` dalındaki TODO.
@@ -397,9 +399,33 @@ Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "
 - **Sezon 1 başlangıcı yayın tarihine hizalandı mı?** Yayın tarihi netleşince `VANTAGE_SEASON_EPOCH_YEAR/QUARTER` ayarlanacak.
 - Kart metninde mağaza bağlantısı YOKTUR; oyuncu mağazadan elle günceller.
 
+## AdMob TEST reklamları (Revizyon 99) – telefonda denemek için
+Google'ın örnek (test) kimlikleri koda GÖMÜLÜDÜR; hesap / kayıt gerekmez, reklamlarda "Test Ad" etiketi görünür, tıklamak güvenlidir.
+1. `npm install` (artık `@capacitor-community/admob` bağımlılığı var) -> `npx cap add android` (ilk seferde) -> `npm run cap:sync`.
+   `cap:sync` sonunda `scripts/admobNative.mjs` çalışır: Android `AndroidManifest.xml` ve iOS `Info.plist` içine Google ÖRNEK uygulama kimliğini (+ iOS için SKAdNetwork ve izleme açıklaması) yazar. Betik tekrar çalıştırılabilir.
+2. Android Studio'dan telefona yükleyin. Menüde ilk açılışta (AB / ABD eyaletlerinde) rıza formu çıkabilir; sonra:
+   - Mağaza > JETON > REKLAM İZLE: Google test ödüllü reklamı; bitince +5 Jeton.
+   - Geçiş reklamı: ilk 3 maç reklamsız; 4. maçtan sonra (oturumun ilk 90 sn'sinden sonra) sonuç ekranında ~4 sn ya da menüye dönünce ~1 sn sonra; sonra her 3 maçta 1, oturumda en çok 4.
+3. Tarayıcıda (`npm run dev`) gerçek AdMob yoktur: sahte test penceresi kullanılır (bu normaldir).
+4. Kendi kodlarınıza geçiş: AdMob'da uygulama + ödüllü + geçiş birimlerini açın; `.env.production` içine `VITE_ADMOB_ANDROID_REWARDED / _INTERSTITIAL`, `VITE_ADMOB_IOS_...`, `ADMOB_ANDROID_APP_ID`, `ADMOB_IOS_APP_ID` ve `VITE_ADMOB_LIVE=1` yazın, `npm run cap:sync`. `VITE_ADMOB_LIVE=1` iken uygulama kimliği verilmezse betik hata verir (kazara örnek kimlikle canlıya çıkılmaz). Ödüllü birimde SSV'yi açmayı unutmayın (aşağıdaki bölüm).
+5. Test birimleri: Android ödüllü `ca-app-pub-3940256099942544/5224354917`, geçiş `.../1033173712`; iOS ödüllü `.../1712485313`, geçiş `.../4411468910`. Örnek uygulama kimlikleri: Android `ca-app-pub-3940256099942544~3347511713`, iOS `~1458002511`.
+
 ## AdMob (Revizyon 92) – yayın öncesi kurulum
-1. `npm i @capacitor-community/admob` + `npx cap sync` (bu depoda KURULU DEĞİL). Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
+1. `@capacitor-community/admob` package.json'da (R99); `npm install` + `npx cap sync`. Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
 2. AdMob konsolu: ödüllü + geçiş reklam birimleri; "Gizlilik ve mesajlaşma": AB düzenlemeleri mesajı + ABD eyalet mesajı + iOS IDFA açıklaması; ödüllü birimde SSV açık, geri çağrı URL'si `https://<alan-adı>/ssv/admob`.
 3. Sunucu ortamı: `VANTAGE_SSV=1`. Derleme ortamı: `VITE_ADMOB_ANDROID_REWARDED/INTERSTITIAL`, `VITE_ADMOB_IOS_REWARDED/INTERSTITIAL`, canlıya geçerken `VITE_ADMOB_LIVE=1`. Geliştirmede Google TEST birimleri kullanılır.
 4. Yaş kapısı KAPALI (js/systems/AgeGate.js AGE_GATE.enabled). Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
 5. Kill switch: `VANTAGE_FLAGS_OFF=ads` ödüllü talebi kapatır; istemci geçiş reklamını da durdurur.
+
+## Yazı tipleri oyunun içinde (Revizyon 91, @fontsource)
+
+Rajdhani (500/600/700) ve Black Ops One (400) artık Google Fonts CDN'inden değil, `@fontsource/rajdhani` ve `@fontsource/black-ops-one` npm paketlerinden gelir (SIL OFL 1.1; gömmeye izin verir). `js/fonts.js` yalnızca `latin` ve `latin-ext` alt kümelerini içe aktarır (Ç Ö Ü ı = latin; Ğ İ Ş = latin-ext; devanagari yok); Vite bunları `dist/assets` altına özet adlarıyla yazar. Sunucu `assets/` klasörünü zaten 1 yıl önbelleğe alır.
+
+1. **`npm install` gerekir** (yeni iki bağımlılık). Yapılmazsa `vite build` "Failed to resolve import @fontsource/..." ile durur (R99'daki AdMob eklentisiyle aynı durum).
+2. `npm run build` sonunda `verifyBuild` iki şeyi denetler: `dist/` içinde `fonts.googleapis.com` / `fonts.gstatic.com` kalıntısı YOK ve 8 yazı tipi dosyası (`rajdhani-latin-500-normal-*.woff2`, `rajdhani-latin-ext-500-...` vb. + `black-ops-one-latin-400-...`, `black-ops-one-latin-ext-400-...`) VAR.
+3. **İlk kurulumda doğrulanacak (bu ortamda npm kapalı, denenemedi):** paket içindeki CSS dosya adları (`latin-500.css`, `latin-ext-500.css`, `latin-400.css`...) ve woff2 dosya adları. Hata alırsan `ls node_modules/@fontsource/rajdhani/` çıktısını gönder; `js/fonts.js` ve `verifyBuild` adları buna göre ayarlanır.
+4. Kontrol: `npm run build` TAMAM yazmalı; tarayıcıda Ağ sekmesinde `fonts.googleapis.com` isteği görünmemeli; Android'de uçak modunda başlıklar stencil yazı ile açılmalı.
+
+## Revizyon E / F (harita 600x240, Voronoi başlangıç, kod temizliği)
+- **Harita 600x240** (144.000 karo): `rooms.json` yedekleri 380x150 (ve eski 240x95) sürümle UYUMSUZDUR; sunucu logda `[yedek] oda geri yüklenemedi: harita boyutu uyumsuz` yazıp o odayı atlar (zararsız, yedekler en çok 10 dk geçerli). Sunucu ve istemci AYNI sürümde olmalıdır. Bir maçın yedeği ~227 KB (eskiden ~90 KB).
+- **Yeni dosya:** `js/systems/spawnLayout.js` (Voronoi/Lloyd başlangıç dağılımı). **Silinen:** `js/ui/AuthArt.js`, `js/ui/TitleWorld.js` (kullanılmıyordu).

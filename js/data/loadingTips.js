@@ -11,15 +11,15 @@ export const SHOW_AFTER_MS = 250; // bundan kısa süren yüklemede ekran HİÇ 
 export const GIVE_UP_MS = 25000;  // sunucu yanıt vermezse ekran kendiliğinden kapanır (oyun kendi hata akışını yürütür)
 
 export const LOADING_TIPS = Object.freeze([
-  'Kıyı fethinde liman en kısa yoldur: limandan denizin ötesine çıkarma yapabilirsin.',
-  'İlk 45 sn doğuş korumasındasın; bu sürede kimse sana saldıramaz.',
-  'Erken genişleme çok altın verir; fazla yayılırsan asker seyrelir ve açık kalırsın.',
+  'Kıyı fethinde liman en kısa yoldur: limandan denizin ötesine çıkarma yapılabilir.',
+  'İlk 45 sn doğuş koruması vardır; bu sürede kimse saldıramaz.',
+  'Erken genişleme çok altın verir; fazla yayılınca asker seyrelir ve savunma açık kalır.',
   'Savunma Karakolu\'nu cepheye kur: menzilindeki düşman kaybı 3 katına çıkar.',
   'SAM\'ı Şehir, Füze Silosu ve Fabrika gibi değerli binalarının yakınına kur.',
-  'Fethettiğin bina yıkılmaz, sana geçer ve gelirine eklenir.',
+  'Fethedilen bina yıkılmaz, fetheden tarafa geçer ve gelirine eklenir.',
   'Fabrika dakikada +12K altın üretir; Şehir asker kapasitesini +25K artırır.',
   'Zafer için haritanın %60\'ını ele geçir; süre dolarsa en çok toprağı olan kazanır.',
-  'İttifakı bozarsan 60 sn [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
+  'İttifakı bozan 60 sn [HAİN] damgası alır: ona karşı fetih 2 kat kolaydır.',
   'Savaş gemisi düşman çıkarmasının %70\'ini yok eder ve yabancı ticaret gemilerini limanına çevirir.',
   'Bomba çarptığı yığını komple yıkar; atışlardan sonra ortak bekleme süresi vardır.',
   'Rakibe saldırdığında evdeki askerin %75\'i gider, %25\'i evde kalır.',

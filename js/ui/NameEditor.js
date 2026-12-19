@@ -8,7 +8,6 @@
 //   4) KAYIT: sunucuda doğrulanır / kaydedilir; başarıda yeni ad ve (varsa) düşen Jeton bildirilir.
 // Sunucu kuralları DEĞİŞMEDİ (ilk değişiklik ücretsiz, sonrası STORE_CONFIG.nameChange.price Jeton); burası yalnızca arayüzdür.
 // =====================================================================
-import { STORE_CONFIG } from '../config.js';
 import { NAME_RULES, validateName, nameReasonText } from '../data/names.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { fadeTo } from '../utils/Transitions.js';
@@ -17,13 +16,6 @@ import { openTextInput } from './InputModal.js';
 /** Kural cümlesi (pencerede ve giriş kutusunda ortak). */
 export function nameRulesText() {
   return `${NAME_RULES.minLength}-${NAME_RULES.maxLength} karakter; harf, rakam, boşluk, nokta, alt çizgi, tire. Küfür / hakaret içeren adlar kabul edilmez.`;
-}
-
-/** Bedel cümlesi: sıradaki değişikliğin bedeli (0 = ücretsiz). */
-export function nameCostLine(cost, price = STORE_CONFIG.nameChange.price) {
-  return cost === 0
-    ? `İlk isim değişikliğin ÜCRETSİZ. Sonraki her değişiklik ${price} Jeton.`
-    : `Bu değişiklik ${cost} Jeton.`;
 }
 
 export class NameEditor {
@@ -54,7 +46,7 @@ export class NameEditor {
     if (cost > 0 && p.tokens < cost) {
       this.modal.confirm({
         title: 'YETERSİZ JETON',
-        body: `İsim değişikliği ${cost} Jeton. Sende ${formatNumber(p.tokens)} Jeton var.`,
+        body: `İsim değişikliği ${cost} Jeton. Bakiye: ${formatNumber(p.tokens)} Jeton.`,
         yesLabel: 'JETON AL',
         noLabel: 'KAPAT',
         onYes: () => { if (this.canStart()) fadeTo(this.scene, 'StoreScene', { tab: 'tokens' }); },

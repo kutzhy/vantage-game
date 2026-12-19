@@ -1,6 +1,6 @@
 // =====================================================================
 // VANTAGE: World PvP - js/systems/Map.js
-// Gerçek dünya haritası (380x150), karo sahipliği, binalar, komşuluk,
+// Gerçek dünya haritası (600x240), karo sahipliği, binalar, komşuluk,
 // stratejik boğazlar ve deniz havzaları.
 //
 // Sunucu yetkilidir: harita durumu (owner/building) sadece sunucuda
@@ -12,12 +12,14 @@ import { BUILDINGS, GAME_RULES, LOBBY, PASSIVE_TRIBES, footprintOffset } from '.
 // ---------------------------------------------------------------------
 // SABİTLER
 // ---------------------------------------------------------------------
-export const MAP_WIDTH = 380;
-export const MAP_HEIGHT = 150;
+// Revizyon E (Harita B): 600x240 (eskiden 380x150). 1 karo ~0,6 derece boylam, ~0,59 derece enlem. Karo sayısı 144.000 (Uint16 sınırı 65.534'ü aşar:
+// binanın kök dizisi Uint32, sunucu chunk numarası Uint16).
+export const MAP_WIDTH = 600;
+export const MAP_HEIGHT = 240;
 export const MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
 const SPAWN_SAMPLES = 24; // Revizyon 45: başlangıç seçiminde her adım için çekilen aday sayısı
 
-// Projeksiyon: eşdikdörtgen. 1 karo ~ 0.95 derece.
+// Projeksiyon: eşdikdörtgen (Revizyon E: 600x240 haritada 1 karo ~ 0,6 derece boylam, ~0,59 derece enlem).
 const LON_MIN = -180;
 const LAT_TOP = 83;
 const LAT_BOTTOM = -58;
@@ -41,7 +43,6 @@ export const OWNER = Object.freeze({
 export const OWNER_ARRAY_SIZE = 256;
 
 export const ownerIdForSlot = (slot) => slot + 1;
-export const slotForOwnerId = (ownerId) => ownerId - 1;
 export const ownerIdForTribe = (tribeIndex) => OWNER.FIRST_TRIBE + tribeIndex;
 export const isPlayerOwner = (o) => o >= OWNER.FIRST_PLAYER && o <= OWNER.LAST_PLAYER;
 export const isTribeOwner = (o) => o >= OWNER.FIRST_TRIBE && o <= OWNER.LAST_TRIBE;
@@ -395,7 +396,7 @@ export class GameMap {
     // Değişken durum
     this.owner = new Uint8Array(MAP_SIZE);     // karo sahibi (0..255)
     this.building = new Uint8Array(MAP_SIZE);  // bina kodu (0 = yok); binanın TÜM karolarında yazılıdır
-    this.root = new Uint16Array(MAP_SIZE);     // binanın kök (sol-üst) karosu + 1 (0 = yok)
+    this.root = new Uint32Array(MAP_SIZE);     // binanın kök (sol-üst) karosu + 1 (0 = yok); Revizyon E: Uint16 65.534 karoyu aşamaz
     this.stack = new Uint32Array(MAP_SIZE);    // yığındaki AYNI türden bina sayısı (>= 1); SADECE kök karoda yazılıdır (0 = yok)
     this.ruinUntil = new Uint32Array(MAP_SIZE); // harabe (alınamaz) bitiş zamanı, oyun ms (0 = yok)
     this._ruinSet = new Set();                 // harabe karoları (yineleme için)
@@ -994,11 +995,24 @@ export class GameMap {
     return out;
   }
 
-  /** İki kıyı karosu aynı deniz havzasına açılıyor mu? */
+  /**
+   * Revizyon 100: bir BİNANIN (ör. 2x2 Liman) kaplama alanının tamamının açıldığı deniz havzaları. `i` bir bina karosuysa
+   * kök + tüm kaplama karoları taranır; değilse tek karo gibi davranır. Eskiden yalnızca kök karoya bakılıyordu:
+   * deniz limanın sağ / alt kenarındaysa liman "denize açılmıyor" sayılıyor, savaş gemisi kurulamıyordu.
+   */
+  getBuildingWaterBodies(i, out = new Set()) {
+    const root = this.building[i] !== 0 ? this.rootOf(i) : -1;
+    if (root < 0) return this.getAdjacentWaterBodies(i, out);
+    const size = BUILDING_SIZE_BY_CODE[this.building[root]] || 1;
+    for (const t of this.footprintTiles(root, size)) this.getAdjacentWaterBodies(t, out);
+    return out;
+  }
+
+  /** İki kıyı karosu (ya da bina) aynı deniz havzasına açılıyor mu? */
   sharesWaterBody(a, b) {
-    const setA = this.getAdjacentWaterBodies(a, new Set());
+    const setA = this.getBuildingWaterBodies(a, new Set());
     if (setA.size === 0) return false;
-    const setB = this.getAdjacentWaterBodies(b, new Set());
+    const setB = this.getBuildingWaterBodies(b, new Set());
     for (const w of setA) if (setB.has(w)) return true;
     return false;
   }
@@ -1069,7 +1083,7 @@ export class GameMap {
     for (let i = 0; i < MAP_SIZE; i++) {
       if (this.terrain[i] !== TERRAIN.PLAIN || this.owner[i] !== OWNER.NONE) continue;
       const y = this.yOf(i);
-      if (y < 6 || y > MAP_HEIGHT - 4) continue; // kutup bölgelerinden uzak dur
+      if (y < 6 || y > MAP_HEIGHT - 4) continue; // harita kenarından uzak dur (kutup karı serbest: Revizyon E kararı)
       if (this._landCountAround(i, 2) < 14) continue; // minik adalardan kaçın
       candidates.push(i);
     }

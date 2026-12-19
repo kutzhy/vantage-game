@@ -218,9 +218,6 @@ export function registerSeasonPool(pool) {
   DEF_CACHE.clear();
 }
 
-/** Havuz kayıtlı mı? (Testler için.) */
-export function hasSeasonPool() { return !!POOL; }
-
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -337,12 +334,6 @@ export function getSeasonDef(n) {
   }
   DEF_CACHE.set(num, def);
   return def;
-}
-
-/** "SEZON 1: BÜYÜK FETİH" */
-export function seasonTitle(n) {
-  const d = getSeasonDef(n);
-  return `Sezon ${d.n}: ${d.name}`;
 }
 
 /** Hat adı -> tanımdaki dizi ('free' | 'premium' (Elit) | 'command'). */

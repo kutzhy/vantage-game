@@ -28,9 +28,9 @@ export const GUIDE_PAGES = Object.freeze([
   Object.freeze({
     id: 'goal', title: 'AMAÇ VE ZAFER',
     items: Object.freeze([
-      'Küçük bir bölgeyle başlarsın. Asker ve altın zamanla kendiliğinden artar.',
+      'Küçük bir bölgeyle başlanır. Asker ve altın zamanla kendiliğinden artar.',
       'ZAFER: haritanın %60\'ını ele geçir. Süre dolarsa en çok toprağı olan kazanır (Normal 15 dk, Dereceli 22 dk).',
-      'İlk 45 sn doğuş korumasındasın: bu sürede kimse sana saldıramaz.',
+      'İlk 45 sn doğuş koruması vardır: bu sürede kimse saldıramaz.',
     ]),
   }),
   Object.freeze({
@@ -38,8 +38,8 @@ export const GUIDE_PAGES = Object.freeze([
     items: Object.freeze([
       'Boş araziye ÇİFT dokun: alttaki %, askerinin ne kadarını götüreceğini seçer (büyük % = büyük parça).',
       'Rakibe BİR kez dokun, kartta SALDIR\'a bas: evdeki askerin %75\'i gider, %25\'i evde kalır.',
-      'Saldırı bitene kadar sürer; GERİ ÇEK askeri döndürür. Fethettiğin bina sana geçer.',
-      'Erken genişleme çok altın verir (ilk 100 karo: karo başı 150). Çok yayılırsan asker seyrelir, açık kalırsın.',
+      'Saldırı bitene kadar sürer; GERİ ÇEK askeri döndürür. Fethedilen bina saldırana geçer.',
+      'Erken genişleme çok altın verir (ilk 100 karo: karo başı 150). Çok yayılınca asker seyrelir, savunma açık kalır.',
     ]),
   }),
   Object.freeze({
@@ -55,7 +55,7 @@ export const GUIDE_PAGES = Object.freeze([
     id: 'sea', title: 'LİMAN VE DENİZ',
     items: Object.freeze([
       'LİMAN kıyıya kurulur: dakikada +15K altın. Başka oyuncuların limanlarına TİCARET gemileri gider, ikinizin de kasasına altın taşır.',
-      'Limandan denizin ötesine ÇIKARMA yapabilirsin. Gemiler yalnızca denizde yol alır.',
+      'Limandan denizin ötesine ÇIKARMA yapılabilir. Gemiler yalnızca denizde yol alır.',
       'SAVAŞ GEMİSİ (60K, limana 1): yabancı ticaret gemilerini limanına çevirir, geçen düşman çıkarmasının %70\'ini yok eder.',
     ]),
   }),
@@ -73,14 +73,14 @@ export const GUIDE_PAGES = Object.freeze([
       'BOMBA AT için FÜZE SİLOSU (100K) gerekir: türü seç, hedefe dokun.',
       'Beş tür: Napalm, Kimyasal, Nükleer, Hidrojen, Yörünge. Ağır bomba daha geniş ve daha güçlü ama yavaştır.',
       'Çarptığı her yığını komple yıkar. Atışlardan sonra ortak bekleme süresi vardır.',
-      'Hedefteki oyuncuya siren çalar: FÜZE GELİYOR!',
+      'Hedefteki oyuncuya siren çalar: FÜZE GELİYOR.',
     ]),
   }),
   Object.freeze({
     id: 'diplomacy', title: 'İTTİFAK VE TEPKİ',
     items: Object.freeze([
       'İTTİFAK: rakip kartından teklif et; geçici ateşkes sağlar (Normal 90 sn, Dereceli 120 sn).',
-      'Bozarsan 60 sn [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
+      'Bozan taraf 60 sn [HAİN] damgası alır: ona karşı fetih 2 kat kolaydır.',
       'İki oyuncu aynı anda birbirine saldırırsa cephede çarpışırlar, fazlası devam eder.',
       'TEPKİ: alt çubuktaki balon düğmesiyle herkese kısa bir tepki gönder (8 sn\'de bir).',
     ]),
@@ -108,7 +108,7 @@ export const HOWTO_DOC = Object.freeze({
 export const HINTS = Object.freeze({
   port: Object.freeze({
     title: 'LİMAN HAZIR',
-    body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alırsan gümrük kurar, çıkarmaları durdurursun.',
+    body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alınırsa gümrük kurulur, çıkarmalar durdurulur.',
     short: 'Ticaret gemileri altın taşır. Savaş gemisi gümrük kurar.',
     at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'PORT',
@@ -135,7 +135,7 @@ export const HINTS = Object.freeze({
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'DEFENSE_POST',
   }),
   attacked: Object.freeze({
-    title: 'SANA SALDIRI VAR',
+    title: 'SALDIRI ALTINDA',
     body: 'Savunma Karakolu düşmanın kaybını 3 katına çıkarır. Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
     short: 'Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
     when: (e, me) => e.type === 'attack:start' && e.target === me && e.attacker !== me && e.attacker !== 0,
@@ -149,8 +149,8 @@ export const HINTS = Object.freeze({
   }),
   capture: Object.freeze({
     title: 'BİNA ELE GEÇİRİLDİ',
-    body: 'Fethettiğin bina yıkılmaz, sana geçer ve gelirine eklenir. İnşaat halindeki iskeleler kaybolur.',
-    short: 'Fethettiğin bina sana geçer, gelirine eklenir.',
+    body: 'Fethedilen bina yıkılmaz, fetheden tarafa geçer ve gelirine eklenir. İnşaat halindeki iskeleler kaybolur.',
+    short: 'Fethedilen bina fetheden tarafa geçer, gelirine eklenir.',
     at: (e) => e.root,
     when: (e, me) => e.type === 'building:captured' && e.attacker === me,
   }),
@@ -163,8 +163,8 @@ export const HINTS = Object.freeze({
   }),
   protection: Object.freeze({
     title: 'DOĞUŞ KORUMASI BİTTİ',
-    body: 'Artık rakipler sana saldırabilir. Sınırını Savunma Karakoluyla güçlendir, ittifak teklif et ya da önce sen saldır.',
-    short: 'Artık saldırı alabilirsin. Sınırını güçlendir.',
+    body: 'Artık rakipler saldırabilir. Sınır Savunma Karakoluyla güçlendirilebilir, ittifak teklif edilebilir ya da önce saldırılabilir.',
+    short: 'Artık saldırı alınabilir. Sınır güçlendirilmeli.',
     when: (e, me) => e.type === 'protection:end' && (e.owner === me || e.player === me),
   }),
 });

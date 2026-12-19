@@ -79,7 +79,7 @@ export function cardOffers(offers, ctx = {}) {
       meta: `${usd(o.starter.priceUSD)}  •  ${left}`,
       detail: {
         heading: 'BAŞLANGIÇ PAKETİ', price: o.starter.priceUSD, value, buyLabel: 'SATIN AL',
-        lines: [`${o.starter.tokens} Jeton`, ...giftLines(g.rows), 'Tek seferlik. Teklif ilk girişten sonra ' + OFFERS.starter.windowDays + ' gün açıktır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+        lines: [`${o.starter.tokens} Jeton`, ...giftLines(g.rows), 'Tek seferlik. Teklif ilk girişten sonra ' + OFFERS.starter.windowDays + ' gün açıktır.', 'Ürünler hesaba eklenir; kuşanma sonradan seçilir.'],
       },
     });
   }
@@ -93,7 +93,7 @@ export function cardOffers(offers, ctx = {}) {
       meta: `${usd(o.weekly.priceUSD)}  •  ${timeLeftText((o.weekly.endsAt || 0) - now)} kaldı`,
       detail: {
         heading: 'HAFTALIK TEKLİF', price: o.weekly.priceUSD, value, buyLabel: 'SATIN AL',
-        lines: [`${o.weekly.tokens} Jeton`, ...giftLines(g.rows), 'Her hafta Pazartesi 00:00 (Türkiye saati) yenilenir; haftada bir alınır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+        lines: [`${o.weekly.tokens} Jeton`, ...giftLines(g.rows), 'Her hafta Pazartesi 00:00 (Türkiye saati) yenilenir; haftada bir alınır.', 'Ürünler hesaba eklenir; kuşanma sonradan seçilir.'],
       },
     });
   }

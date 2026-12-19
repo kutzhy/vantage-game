@@ -1821,3 +1821,96 @@ Cihazda elle deneme (R97):
 3. Başlangıç alınınca kart Haftalık olur; Haftalık geri sayımı hafta sonunu gösterir.
 4. Küçük telefon: kart kompakt (2 satır) ya da gizli; yazı kesilmiyor mu?
 
+
+## Revizyon 98 testleri
+Çalıştırma: `cd /tmp && bash runall.sh c1` (yeni: `t144.mjs` = popup kararı + menü akışı, eğitim yarıçapı, Cephanelik dokunma alanları, JETON düğmesi, reklam kartı).
+
+Cihazda elle deneme (R98):
+1. 2+ maç oynamış hesap: menüye girince ~2 sn sonra ÖZEL TEKLİF popup'ı; KAPAT -> 3 gün çıkmaz; İNCELE -> detay penceresi; aynı gün yeniden girince çıkmaz.
+2. Yeni hesap / eğitim: popup yok. Maç sonu menü dönüşünde geçiş reklamı varsa popup yok.
+3. Eğitim: başlangıç toprağı belirgin büyük; Füze Silosu rahat sığar. Normal maç aynı büyüklükte.
+4. Cephanelik: çiplere, SAHİP OLDUKLARIM / SIRA düğmelerine ve kart düğmesine parmakla kolay basılıyor mu; küçük ekranda liste alanı yeterli mi.
+5. Mağaza: sağdaki JETON düğmesi büyük, simge + bakiye; diğer sekmeler kaymıyor.
+6. Mağaza > JETON: "ÜCRETSİZ JETON" başlığı, geniş reklam düğmesi, kalan hak, yenilenme sayacı (Türkiye gece yarısı).
+
+## Revizyon 99 testleri (AdMob test)
+`c1/t145.mjs`: test birimleri / örnek kimlikler, eklenti içe aktarımı, native yama betiği (idempotent, canlıda örnek kimlik yasağı), package.json bağımlılığı.
+Telefonda deneme: `npm install` -> `npx cap add android` -> `npm run cap:sync` -> Android Studio ile yükle. Mağaza > JETON > REKLAM İZLE (Google test ödüllü reklamı); 4. maçtan sonra geçiş reklamı ("Test Ad" etiketi).
+
+## Revizyon 100 — Savaş gemisi / liman denize açılma
+
+- [ ] Denize açılan kenarı limanın sağ ya da alt tarafında olan bir liman kur (liman bittikten sonra) ve İNŞA, SAVAŞ GEMİSİ ile limana yakın denize dokun: "uygun yer" yeşili çıkmalı, gemi kurulmalı.
+- [ ] Aynı liman ile ÇIKARMA başlat (karşı kıyıya): "deniz yolu yok" hatası çıkmamalı.
+Testler: `t146` (sunucu).
+
+## Revizyon 91 — Gömülü yazı tipleri
+
+- [ ] `npm install` sonra `npm run build`: "[verifyBuild] TAMAM ... 8 gömülü yazı tipi dosyası mevcut" yazmalı.
+- [ ] Tarayıcı Ağ sekmesi: `fonts.googleapis.com` / `fonts.gstatic.com` isteği OLMAMALI; `assets/rajdhani-...woff2` ve `black-ops-one-...woff2` yerelden gelmeli.
+- [ ] Menüde başlıklar stencil (Black Ops One) görünmeli; Ğ Ş İ ı Ö Ç Ü harfleri doğru çıkmalı (ör. oyuncu adı "ĞÜŞİÖÇ ı").
+- [ ] Android'de uçak modunda aç: yazılar aynı görünmeli (eskiden sistem yazısına düşerdi).
+Testler: `t147`, `t24`, `t77`.
+
+## Revizyon B1 — Kapasite, anayasa, boot, hitap dili
+
+- [ ] `VANTAGE_MAX_ROOMS=1` ile sunucuyu aç: ikinci eşzamanlı lobi isteğinde "Sunucu yoğun. Biraz sonra tekrar denenebilir." çıkmalı; mevcut lobiye katılma çalışmalı.
+- [ ] Eğitim (ilk maç) bu sınırdan etkilenmemeli (yeni hesap, `VANTAGE_MAX_ROOMS=1` iken eğitim açılır).
+- [ ] Öğretici son adımında "GERÇEK MAÇA GİR" düğmesi titremeden / büyüyüp küçülmeden durmalı.
+- [ ] Ayarlar > Hareketi azalt AÇIKKEN zafer ve fırtına animasyonu oynamamalı; KAPALIYKEN oynamalı.
+- [ ] Ayarlar > Ses: kaydırıcıyı parmakla iz çevresinden (yaklaşık 48 px bant) tutmak kolay olmalı.
+- [ ] Profil: İSİM DEĞİŞTİR düğmesinin alt / üst kenarına dokunmak da çalışmalı.
+- [ ] Metinlerde "sen / siz", "-sın / -sin" ve "SEN" kalmamalı; maç raporunda "Ben: ..." satırı, sohbette kendi mesajında "BEN" etiketi görünmeli.
+Testler: `t148` (sunucu), `t149`, `t98`, `t14`, `t32`, `t91` (istemci).
+
+
+## Revizyon B2a — Hijyen (dokunma, gri düğmeler, eğitim ATLA, bot gecikmesi)
+
+- [ ] Ana menüde kalem simgesine ve jeton chip'ine kenarlarından dokunmak çalışmalı (48 px alan); uzun isim kalemin altına girmemeli.
+- [ ] Sunucuda `VANTAGE_FLAGS_OFF=ranked` ile aç: ana menüde DERECELİ "ŞU AN KAPALI" gri görünmeli, dokununca "Bu özellik şu an kullanılamıyor." çıkmalı, sahne açılmamalı.
+- [ ] `VANTAGE_FLAGS_OFF=shop`: Mağaza jeton paketleri, ürün SATIN AL düğmesi ve Sezon Pası SATIN AL / ATLAT gri olmalı; `offers`: özel teklif / maaş kartlarındaki fiyat düğmeleri gri; `ads`: REKLAM İZLE (mağaza, çıkış penceresi, maç sonu XP x2) gri.
+- [ ] Yeni hesapla eğitimde görev kutusunda ATLA görünmeli; dokununca ödül kaybı yazan onay açılmalı; VAZGEÇ eğitimi sürdürmeli; ATLA ana menüye dönmeli ve Jeton / XP verilmemeli.
+- [ ] Eğitimi 6 kez yarım bırakıp yeniden gir: yine eğitim odası açılmalı (deneme sınırı yok).
+- [ ] 3'ten az maçı olan hesapla hızlı maç: botlar yaklaşık 6. dakikadan sonra saldırmalı; 3+ maçlı hesapla yaklaşık 4. dakikadan sonra.
+- [ ] Lobi ve klan üye listesinde kendi satırı altın çerçeveli, "(ben)" yazısı olmamalı.
+Testler: `t150` (istemci ve sunucu), `t98`, `t140`, `t141`, `t149`, `t46` (sunucu).
+
+
+## Revizyon B2b — Amblem simgeleri, süzgeç, kontrast, rozet, Fabrika botu
+
+- [ ] Mağaza > Amblem: tüm kartlarda emoji değil mat tek renkli simge görünmeli (hayvanlar, araçlar, semboller); rengi ürün vurgu rengini izlemeli; açılışta takılma / gecikme olmamalı (dokular tembel üretilir).
+- [ ] Envanter amblem sekmesi, şerit karoları, Sezon ödül kartı, haritada oyuncu plakasındaki rozet, seçili bölge panelindeki rozet: simge görünmeli, taşmamalı. Telefonda 26-40 px'te zayıf simgeler (palmiye, kanguru, kano, eldiven, kurdele, pazı) gözle denetlenmeli.
+- [ ] Ad / sohbet: "sikiş", "yarak", "siiiktir", Kiril eş görünümlü harflerle yazılmış küfür engellenmeli; "oynayarak", "Sikkim", "Shiitake", "Mall" geçmeli.
+- [ ] Ayarlar / mağaza / menüde soluk yazılar (sürüm numarası, ipuçları, Jeton / Dereceli vurgusu) önceki sürümden biraz açık ve okunur olmalı; renk tonu değişmemeli.
+- [ ] Başka hesaptan arkadaş isteği gönderilince ana menü SOSYAL sekmesinde rozet (1, 2 ... "9+") hemen görünmeli; geri alınınca / kabul edilince / engellenince silinmeli.
+- [ ] Ekonomist botlu maçta (hızlı / özel) bot Şehirlerinin yanında en çok 2 Fabrika kurmalı; diğer kişilikler Fabrika kurmamalı.
+- [ ] Sosyal sekmesinde KODU PAYLAŞ, KLANI PAYLAŞ vb. düğmelere kenarlarından dokunmak çalışmalı (48 px).
+Testler: `t153`, `t24`, `t4`, `t9`, `t30`, `t141`, `t151`, `t152` (istemci); `t10`, `t11`, `t131`, `t151`, `t152` (sunucu).
+
+## Revizyon B2c — Bakım modu gri, lobide Dereceli gri, bağlantı gelmeden düğmeler gri
+
+- [ ] Uygulamayı açarken (hello cevabı gelmeden, ör. yavaş ağ) ana menüde HIZLI MAÇ ve DERECELİ düğmeleri kısa süre GRİ olmalı, bilgi gelince normale dönmeli. Gri iken dokunuş "Sunucu bilgisi bekleniyor." demeli, maça girmemeli.
+- [ ] Sunucuda bakımı aç (`VANTAGE_MAINTENANCE`): ana menüde HIZLI MAÇ gri, DERECELİ etiketi "BAKIMDA"; Mağaza paketleri / teklifler / REKLAM İZLE gri ("Sunucu bakımda"); Sezon SATIN AL / ATLAT gri; dokunuş "Sunucu bakımda." demeli. Devam eden maç, giriş ve hesap görünümü etkilenmemeli.
+- [ ] Bakımı kapat: açık oturumda bir sonraki hesap yenilemesinde (ya da yeniden bağlanınca) düğmeler normale dönmeli.
+- [ ] Sosyal > LOBİ: `ranked` bayrağı kapalıyken (`VANTAGE_FLAGS_OFF=ranked`) DERECELİ seçeneği gri, dokunuş "kullanılamıyor" demeli; HIZLI MAÇ lobisinde BAŞLAT açık kalmalı; lobi modu DERECELİ iken BAŞLAT gri olmalı.
+- [ ] Wi-Fi'yi kapatıp aç: bağlantı geri gelene kadar bayrağa bağlı düğmeler gri, sonra normal.
+Testler: `t154`, `t141`, `t150`, `t132`, `t86` (istemci). Sunucu değişmedi.
+
+## Revizyon D — Biyom dokusu, kutup karı, renk dağıtımı, erişilebilirlik deseni
+
+- [ ] Haritada sahipli bölgede dağ / çöl / orman dokusu eskisinden biraz belirgin görünmeli; oyuncu rengi AYNI olmalı.
+- [ ] Kuzey ucu (Grönland, Kanada, Rusya kuzeyi) mat gri-mavi kar görünmeli; kenarı düz çizgi olmamalı; dağlar kutupta da dağ kalmalı. Kar üzerinde kendi halkan (soluk sarı) ve sahip rengi net okunmalı. Güneyde kar OLMAMALI.
+- [ ] Kutupta başlayan oyuncunun (sık görülür) bölgesi kar üzerinde ayrışmalı.
+- [ ] Ayarlar > Renk körlüğü (üç mod): yakın başlayan oyuncuların renkleri ayrışmalı; yine de ayrışmayan yan yana bölgeler birkaç saniye içinde çizgi / nokta vb. desen almalı; desen titremeden kalıcı olmalı; kozmetik desen kuşanmış oyuncuya ücretsiz desen verilmemeli. Mod kapalıyken hiç desen çıkmamalı.
+- [ ] Çoklu oyunculu maçlarda kalabalık başlangıçlarda komşu renkler eskisinden daha ayrışık olmalı.
+Testler: `t155`, `t52` (istemci); `t156`, `t59` (sunucu).
+
+## Revizyon E — Harita B (600x240), gerçek enlem biyomu, Voronoi başlangıç
+
+- Sunucu `t157` (Voronoi: 60 benzersiz ova, önbellek / dondurma, CV < eski, en az 12 aralık, insanlar >= 18, K=6/10/20/40) ve `t158` (kutup serbest, enlem kuralı yok).
+- Cihazda bak: (1) harita uzaklaşınca biyom kuşakları (çöl / tropik / tayga / kar) makul mü; (2) boğazlar geçilebilir mi; (3) 60 kişilik maçta başlangıçlar eşit dağılmış mı; (4) kar üstünde doğan oyuncunun rengi okunuyor mu; (5) 3000x1200 doku düşük cihazda akıcı mı; (6) lobi -> maç geçişinde ilk hesapta takılma var mı.
+- Bilinen: oyun hızı / ekonomi yeni alana göre ayarlanmadı.
+
+## Revizyon F — Kod temizliği
+
+- İstemci 115 süit (t74 silindi), sunucu 77 süit; ESLint 0 uyarı.
+- Cihazda ayrıca bakılacak yeni şey yok. Giriş ekranı, IAP ve Auth mod seçimi değişmedi (`DevTools.resolveServiceMode`): üretim derlemesinde yine 'live'.

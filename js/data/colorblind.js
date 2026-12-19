@@ -9,6 +9,8 @@
 //   simulateRgb(rgb, mode)   : o göz tipinin GÖRDÜĞÜ renk (test ve doğrulama için)
 //   separation(a, b)         : iki rengin algısal olarak ayrışması (basit Öklid uzaklığı, 0-441)
 // =====================================================================
+import { deltaE } from './colorMath.js';
+
 const RGB2LMS = [
   [17.8824, 43.5161, 4.1194],
   [3.4557, 27.1554, 3.8671],
@@ -43,8 +45,6 @@ const mul = (m, v) => [
 ];
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
-export const COLORBLIND_MODES = Object.freeze(['off', 'protan', 'deutan', 'tritan']);
-
 export function simulateRgb(rgb, mode) {
   if (!SIM[mode]) return [rgb[0], rgb[1], rgb[2]];
   const lms = mul(RGB2LMS, rgb);
@@ -78,4 +78,70 @@ export function adaptInt(n, mode) {
 
 export function separation(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+// ---------------------------------------------------------------------
+// Revizyon D 6-B: ERİŞİLEBİLİRLİK DESENİ. Renk körlüğü modundayken, haritada YAN YANA olan ve (o göz tipinin gördüğü renkte)
+// ayrışmayan iki oyuncudan birine ücretsiz bir toprak deseni verilir. Yalnızca görüntüleyenin ekranında çizilir; sunucu desen atamaz,
+// kuşanılmış kozmetik desene dokunulmaz. Atama KALICIDIR (maç boyunca değişmez: titreme yok).
+// ---------------------------------------------------------------------
+export const A11Y_PATTERNS = Object.freeze(['stripes', 'dots', 'grid', 'hex', 'chevron', 'plaid', 'zigzag', 'crosses']);
+/** Bu ΔE'nin (CIE76) altındaki, yan yana iki bölge "ayrışmıyor" sayılır. */
+export const A11Y_MIN_DELTA_E = 14;
+const A11Y_BASE = [136, 156, 110];     // ova zemini (MapRenderer.DEFAULT_TERRAIN_TABLE)
+const A11Y_MIX = 0.76;                 // MapRenderer.OWN_MIX
+
+const perceivedInt = (rgb, mode) => {
+  const mixed = [0, 1, 2].map((i) => Math.round(A11Y_BASE[i] + (rgb[i] - A11Y_BASE[i]) * A11Y_MIX));
+  const p = simulateRgb(mixed, mode);
+  return (p[0] << 16) | (p[1] << 8) | p[2];
+};
+
+/** Sahip dizisinde yan yana (sağ / alt komşu) farklı OYUNCU sahipleri: Map<owner, Set<owner>>. Kara olmayan / sahipsiz karolar atlanır. */
+export function ownerAdjacency(owner, width, height, isPlayer) {
+  const adj = new Map();
+  const add = (a, b) => {
+    if (a === b || !isPlayer(a) || !isPlayer(b)) return;
+    if (!adj.has(a)) adj.set(a, new Set());
+    if (!adj.has(b)) adj.set(b, new Set());
+    adj.get(a).add(b); adj.get(b).add(a);
+  };
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const o = owner[row + x];
+      if (!o) continue;
+      if (x + 1 < width) { const r = owner[row + x + 1]; if (r && r !== o) add(o, r); }
+      if (y + 1 < height) { const d = owner[row + width + x]; if (d && d !== o) add(o, d); }
+    }
+  }
+  return adj;
+}
+
+/**
+ * @param {Map<number,Set<number>>} adj      ownerAdjacency sonucu
+ * @param {(o:number)=>number[]} rgbOf        sahibin (uyarlanmış) RGB'si
+ * @param {string} mode                       'protan' | 'deutan' | 'tritan' ('off' ise boş plan)
+ * @param {(o:number)=>boolean} hasPattern    sahip kozmetik desen kuşanmış mı
+ * @param {Map<number,string>} current        önceki atamalar (korunur)
+ * @returns {Map<number,string>} sahip -> desen türü (önceki atamalar + yeniler)
+ */
+export function a11yPatternPlan(adj, rgbOf, mode, hasPattern, current) {
+  const plan = new Map(current || []);
+  if (!SIM[mode] || !adj) return plan;
+  const owners = [...adj.keys()].sort((a, b) => a - b);
+  const kindOf = (o) => plan.get(o) || null;
+  for (const a of owners) {
+    for (const b of [...adj.get(a)].sort((x, y) => x - y)) {
+      if (b < a) continue;
+      if (hasPattern(a) || hasPattern(b) || plan.has(a) || plan.has(b)) continue; // zaten ayrışıyor: biri desenli
+      if (deltaE(perceivedInt(rgbOf(a), mode), perceivedInt(rgbOf(b), mode)) >= A11Y_MIN_DELTA_E) continue;
+      const target = b; // sabit kural: büyük kimlik desen alır
+      const used = new Set();
+      for (const n of adj.get(target)) { const k = kindOf(n); if (k) used.add(k); }
+      const kind = A11Y_PATTERNS.find((k) => !used.has(k)) || A11Y_PATTERNS[target % A11Y_PATTERNS.length];
+      plan.set(target, kind);
+    }
+  }
+  return plan;
 }

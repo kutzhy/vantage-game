@@ -10,7 +10,9 @@
 // Performans: en çok STORM_MAX_OBJECTS (~100) nesne, hepsi basit şekil, süre sonunda kendini yok eder.
 // Yalnızca süs: tıklama almaz. Neon / parıltı serbesttir (prestij ürün).
 // Plan (konumlar, süreler) SAF fonksiyondur ve test edilebilir; çizim playStorm() içindedir.
+// Revizyon B1: "Hareketi azalt" açıksa playStorm hiçbir şey çizmez (null döner); şimşek flaşı, sarsıntı ve parçacıklar oynamaz.
 // =====================================================================
+import { runtime } from './UiRuntime.js';
 
 export const STORM_MAX_OBJECTS = 110;
 export const STORM_MAX_MS = 5200; // en geç biten nesnenin (gecikme + süre) üst sınırı
@@ -153,6 +155,7 @@ function strokePath(g, pts, width, color, alpha) {
  *   release : nesne yok olurken HUD kaydından çıkarır
  */
 export function playStorm(sc, W, H, pal, reg, release, rnd = Math.random) {
+  if (runtime.reduceMotion) return null; // Revizyon B1: Hareketi azalt
   if (!sc || !sc.tweens || typeof sc.tweens.add !== 'function') return null;
   const plan = stormPlan(W, H, pal, rnd);
 

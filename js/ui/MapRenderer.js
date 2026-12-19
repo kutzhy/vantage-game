@@ -1,12 +1,12 @@
 // =====================================================================
 // VANTAGE: World PvP - js/ui/MapRenderer.js   (Revizyon 36-9: "organik harita")
 //
-// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (380x150 ızgara,
+// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (600x240 ızgara,
 // sahiplik, savaş) AYNEN kalır; bu dosya yalnızca o veriyi "boyanmış" bir haritaya çevirir.
 // Eski sistem: karo başına 1 piksel + 8x NEAREST büyütme + 4 px'lik blok katmanlar (kare kare görünüm).
 //
 // YENİ SİSTEM
-//   * Karo başına R = 6 piksel (1440 x 570) dört katman dokusu; hepsi LINEAR süzülür, hiçbir yerde fillRect yok.
+//   * Karo başına R = 5 piksel (3000 x 1200) dört katman dokusu; hepsi LINEAR süzülür, hiçbir yerde fillRect yok.
 //   * Her piksel, KARO MERKEZLERİNDEN bilinear örneklenir. Koordinat önce düşük frekanslı bir gürültüyle
 //     (warp) hafifçe kaydırılır -> kıyılar ve bölge sınırları "boya / metaball" gibi akıcı ve organik olur,
 //     merdiven basamağı görünmez. Piksel başına sınıf ağırlıkları (su / sahipsiz kara / her sahip) toplanır;
@@ -28,14 +28,14 @@
 // =====================================================================
 import { MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { runtime } from './UiRuntime.js';
-import { BIOME, biomeAt, tileBaseRgb, computeWaterDistance, hash2, valueNoise } from './MapStyle.js';
+import { BIOME, biomeAt, tileBaseRgb, computeWaterDistance, hash2, valueNoise, DEFAULT_TERRAIN_TABLE } from './MapStyle.js';
 import { patternFactor, PATTERN_KINDS } from './CosmeticArt.js';
 
 export const TILE = 8;                 // dünya pikseli / karo
-export const R = 6;                    // doku pikseli / karo
+export const R = 5;                    // doku pikseli / karo (Revizyon E: 600x240 harita için 6 -> 5; doku 3000x1200, 4096 sınırı içinde)
 export const CH = 16;                  // parça (chunk) kenarı, karo
-export const PW = MAP_WIDTH * R;       // 1440
-export const PH = MAP_HEIGHT * R;      // 570
+export const PW = MAP_WIDTH * R;       // 3000 (600x240 harita)
+export const PH = MAP_HEIGHT * R;      // 1200
 export const CHUNKS_X = Math.ceil(MAP_WIDTH / CH);
 export const CHUNKS_Y = Math.ceil(MAP_HEIGHT / CH);
 export const CHUNK_COUNT = CHUNKS_X * CHUNKS_Y;
@@ -55,7 +55,9 @@ const WARP_AMP = 0.42;        // koordinat kaydırma (karo): kıyı / sınır da
 const WARP_K = WARP_AMP / 127;
 const SOFT = 0.17;            // kara/su kenarı yumuşaklığı (kapsama eşiği etrafında)
 const OWN_MIX = 0.76;         // sahip rengi, arazi rengine karışma oranı
+export const OWN_TEX_BOOST = 1.5; // Revizyon D 4-B: sahipli karoda biyom doku çarpanları (kumul / dağ / orman / kar) bu kat güçlenir
 const PATTERN_MIX = 0.14;
+const PATTERN_MIX_A11Y = 0.26; // Revizyon D 6-B: erişilebilirlik deseni (renk körlüğü modu) daha belirgin
 
 const OWN_RIM_R = 255;
 const OWN_RIM_G = 240;
@@ -189,11 +191,11 @@ export class MapPainter {
       }
       this.wdSmooth = src;
     }
-    this.bio = new Uint8Array(SIZE);                    // 0 çimen, 1 orman, 2 çöl, 3 dağ
+    this.bio = new Uint8Array(SIZE);                    // 0 çimen, 1 orman, 2 çöl, 3 dağ, 4 kutup (kar)
     for (let i = 0; i < SIZE; i++) {
       if (!this.land[i]) continue;
       const bi = biomeAt(i % MAP_WIDTH, (i / MAP_WIDTH) | 0, map.terrain[i]);
-      this.bio[i] = bi === BIOME.FOREST ? 1 : bi === BIOME.DESERT ? 2 : bi === BIOME.MOUNTAIN ? 3 : 0;
+      this.bio[i] = bi === BIOME.FOREST ? 1 : bi === BIOME.DESERT ? 2 : bi === BIOME.MOUNTAIN ? 3 : bi === BIOME.POLAR ? 4 : 0;
     }
     this.baseRGB = new Uint8Array(SIZE * 3);
     this.waterLut = { r: new Float32Array(256), g: new Float32Array(256), b: new Float32Array(256), k: 1 };
@@ -203,6 +205,7 @@ export class MapPainter {
     this.patF = new Float32Array(SIZE);
     this.ownerRGB = new Uint8Array(256 * 3);
     this.patOwner = new Uint8Array(256);                // sahip -> desen indeksi + 1
+    this.patStrong = new Uint8Array(256);               // sahip -> erişilebilirlik deseni mi (güçlü çizim)
     this.override = new Map();                          // sahip -> 0xRRGGBB sınır rengi
     this.bcR = new Uint8Array(256);
     this.bcG = new Uint8Array(256);
@@ -227,12 +230,7 @@ export class MapPainter {
   /** Arazi / harita teması renk tablosu. Statik katmanlar + kara yeniden boyanır. */
   setTerrainTable(table) {
     const map = this.map;
-    const tb = table || {
-      [TERRAIN.WATER]: [21, 63, 94],
-      [TERRAIN.PLAIN]: [136, 156, 110],
-      [TERRAIN.HIGHLAND]: [147, 135, 102],
-      [TERRAIN.STRAIT]: [213, 202, 159],
-    };
+    const tb = table || DEFAULT_TERRAIN_TABLE;
     this.table = tb;
     for (let i = 0; i < SIZE; i++) {
       if (!this.land[i]) continue;
@@ -319,11 +317,13 @@ export class MapPainter {
   }
 
   /** Sahip -> desen indeksi (+1). Değiştiyse true. */
-  setPatterns(arr) {
+  setPatterns(arr, strong = null) {
     let changed = false;
     for (let o = 1; o < 256; o++) {
       const v = arr && arr[o] ? arr[o] : 0;
       if (this.patOwner[o] !== v) { this.patOwner[o] = v; changed = true; }
+      const st = strong && strong[o] && v ? 1 : 0;
+      if (this.patStrong[o] !== st) { this.patStrong[o] = st; changed = true; }
     }
     if (changed) this.markAll();
     return changed;
@@ -561,6 +561,7 @@ export class MapPainter {
     const scarA = this.scar;
     const ownerRGB = this.ownerRGB;
     const patOwner = this.patOwner;
+    const patStrong = this.patStrong;
     const bcR = this.bcR;
     const bcG = this.bcG;
     const bcB = this.bcB;
@@ -697,7 +698,8 @@ export class MapPainter {
           gA += (ownerRGB[cA * 3 + 1] - gA) * OWN_MIX;
           bA += (ownerRGB[cA * 3 + 2] - bA) * OWN_MIX;
           if (patOwner[cA]) {
-            if (pf > 0) { rA += (255 - rA) * PATTERN_MIX * pf; gA += (255 - gA) * PATTERN_MIX * pf; bA += (255 - bA) * PATTERN_MIX * pf; } else if (pf < 0) { const q = 1 + PATTERN_MIX * pf; rA *= q; gA *= q; bA *= q; }
+            const pmA = patStrong[cA] ? PATTERN_MIX_A11Y : PATTERN_MIX;
+            if (pf > 0) { rA += (255 - rA) * pmA * pf; gA += (255 - gA) * pmA * pf; bA += (255 - bA) * pmA * pf; } else if (pf < 0) { const q = 1 + pmA * pf; rA *= q; gA *= q; bA *= q; }
           }
         }
         let r = rA; let g = gA; let b = bA;
@@ -709,7 +711,8 @@ export class MapPainter {
             gB += (ownerRGB[cB * 3 + 1] - gB) * OWN_MIX;
             bB += (ownerRGB[cB * 3 + 2] - bB) * OWN_MIX;
             if (patOwner[cB]) {
-              if (pf > 0) { rB += (255 - rB) * PATTERN_MIX * pf; gB += (255 - gB) * PATTERN_MIX * pf; bB += (255 - bB) * PATTERN_MIX * pf; } else if (pf < 0) { const q = 1 + PATTERN_MIX * pf; rB *= q; gB *= q; bB *= q; }
+              const pmB = patStrong[cB] ? PATTERN_MIX_A11Y : PATTERN_MIX;
+              if (pf > 0) { rB += (255 - rB) * pmB * pf; gB += (255 - gB) * pmB * pf; bB += (255 - bB) * pmB * pf; } else if (pf < 0) { const q = 1 + pmB * pf; rB *= q; gB *= q; bB *= q; }
             }
           }
           const t = wA / (wA + wB);
@@ -727,16 +730,19 @@ export class MapPainter {
         const gr = grain[((py & 127) << 7) | (px & 127)] * (1 / 127);
         const nz = detail[idx] * (1 / 255) - 0.5;
         let mult = 1 - 0.22 * own * dk + 0.14 * own * lt + gr * 0.04 + nz * 0.06;
-        let dW = 0; let mW = 0; let fW = 0;
+        let dW = 0; let mW = 0; let fW = 0; let pW = 0;
         const b00 = bio[i00]; const b10 = bio[i10]; const b01 = bio[i01]; const b11 = bio[i11];
-        if (b00 === 2) dW += lw00; else if (b00 === 3) mW += lw00; else if (b00 === 1) fW += lw00;
-        if (b10 === 2) dW += lw10; else if (b10 === 3) mW += lw10; else if (b10 === 1) fW += lw10;
-        if (b01 === 2) dW += lw01; else if (b01 === 3) mW += lw01; else if (b01 === 1) fW += lw01;
-        if (b11 === 2) dW += lw11; else if (b11 === 3) mW += lw11; else if (b11 === 1) fW += lw11;
-        dW *= invc; mW *= invc; fW *= invc;
-        if (dW > 0.02) mult += dW * 0.05 * Math.sin((v * 2.6 + nz * 6) * Math.PI);   // kumul dalgaları
-        if (mW > 0.02) mult += mW * nz * 0.3;                                        // dağ yüzeyi
-        if (fW > 0.02) mult += fW * (nz * 0.14 - 0.015);                             // orman benekleri (düşük kontrast)
+        if (b00 === 2) dW += lw00; else if (b00 === 3) mW += lw00; else if (b00 === 1) fW += lw00; else if (b00 === 4) pW += lw00;
+        if (b10 === 2) dW += lw10; else if (b10 === 3) mW += lw10; else if (b10 === 1) fW += lw10; else if (b10 === 4) pW += lw10;
+        if (b01 === 2) dW += lw01; else if (b01 === 3) mW += lw01; else if (b01 === 1) fW += lw01; else if (b01 === 4) pW += lw01;
+        if (b11 === 2) dW += lw11; else if (b11 === 3) mW += lw11; else if (b11 === 1) fW += lw11; else if (b11 === 4) pW += lw11;
+        dW *= invc; mW *= invc; fW *= invc; pW *= invc;
+        // Revizyon D 4-B: sahipli karoda biyom dokusu (yalnız parlaklık çarpanı; renk OWN_MIX ile aynı) OWN_TEX_BOOST kat güçlenir
+        const bt = cA > 0 ? OWN_TEX_BOOST : 1;
+        if (dW > 0.02) mult += bt * dW * 0.05 * Math.sin((v * 2.6 + nz * 6) * Math.PI);   // kumul dalgaları
+        if (mW > 0.02) mult += bt * mW * nz * 0.3;                                        // dağ yüzeyi
+        if (fW > 0.02) mult += bt * fW * (nz * 0.14 - 0.015);                             // orman benekleri (düşük kontrast)
+        if (pW > 0.02) mult += bt * pW * (nz * 0.12 + 0.01 * Math.sin((u * 1.7 + nz * 4) * Math.PI)); // kar: hafif rüzgâr izi
 
         // ---- İç gölge: kıyıda ve bölge kenarında; kıyıda ıslak kum parıltısı ----
         const ev = ((edge[i00] * lw00 + edge[i10] * lw10 + edge[i01] * lw01 + edge[i11] * lw11) * invc) * (1 / 64);

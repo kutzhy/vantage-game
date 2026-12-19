@@ -18,7 +18,7 @@ const HEAD_H = 46;
 export const COPY_FEEDBACK_MS = 2000;
 export const GUEST_WARN_TITLE = 'MİSAFİR HESAP';
 export const GUEST_WARN_BODY = 'Misafir hesap bu cihaza bağlı. Silinirse ilerleme kaybolur.\n\n' +
-  'Hesabını bağlarsan ilerlemen güvende olur; telefon değiştirsen de geri gelir.';
+  'Hesap bağlanırsa ilerleme güvende olur; telefon değişse de geri gelir.';
 export const GUEST_WARN_SHORT = 'Misafir hesap bu cihaza bağlı. Silinirse ilerleme kaybolur.';
 
 // ---------------------------------------------------------------------
@@ -102,9 +102,9 @@ export function shouldWarnGuest(auth) {
 
 /** Bağlama sonuç metni. */
 export function linkResultText(res, address) {
-  let msg = 'İlerlemen artık bu hesapta güvende.';
+  let msg = 'İlerleme artık bu hesapta güvende.';
   if (res && res.mode === 'merged') msg = 'Misafir ilerlemesi hesaba eklendi.';
-  else if (res && res.mode === 'switched') msg = 'Hesabına giriş yapıldı.';
+  else if (res && res.mode === 'switched') msg = 'Hesaba giriş yapıldı.';
   if (res && res.bonus) msg += `\n+${res.bonus} Jeton hesaba eklendi.`;
   return `${address}\n\n${msg}`;
 }
@@ -160,13 +160,13 @@ export class AuthModals {
   recoveryShow(o) {
     const { pw, ph, W } = this._dims(480, 330);
     const compact = ph < 320;
-    const { add, px, py } = this.modal._frame(pw, ph, 'KURTARMA KODUN', PAL.info);
+    const { add, px, py } = this.modal._frame(pw, ph, 'KURTARMA KODU', PAL.info);
     const d = this.depth;
     const size = compact ? 24 : 30;
     const blocks = this._codeBlocks(add, px, py, pw, py + HEAD_H + 2, o.code, size);
     const wy = py + HEAD_H + 2 + blocks.h + 10;
     const note = add(text(this.scene, px + PAD, wy,
-      'Bu kodu güvenli bir yere yaz; bir daha GÖSTERİLMEZ. Kodu bilen herkes hesabına girebilir: kimseyle paylaşma. Kaybedersen kod kurtarılamaz.',
+      'Bu kodu güvenli bir yere yaz; bir daha GÖSTERİLMEZ. Kodu bilen herkes hesabına girebilir: kimseyle paylaşma. Kod kaybolursa kurtarılamaz.',
       compact ? 11 : 12, PAL_CSS.warn, false, d + 2));
     note.setWordWrapWidth(pw - PAD * 2);
     note.setLineSpacing(2);
@@ -207,7 +207,7 @@ export class AuthModals {
     const st = { code: '' };
     const blocks = this._codeBlocks(add, px, py, pw, py + HEAD_H + 2, '', size);
     const hint = add(text(this.scene, px + PAD, py + HEAD_H + 2 + blocks.h + 8,
-      'Hesabı oluştururken aldığın 10 haneli kodu YAPIŞTIR ya da YAZ.', compact ? 11 : 12, THEME_CSS.textDim, false, d + 2));
+      'Hesap oluşturulurken alınan 10 haneli kodu YAPIŞTIR ya da YAZ.', compact ? 11 : 12, THEME_CSS.textDim, false, d + 2));
     hint.setWordWrapWidth(pw - PAD * 2);
     const bh = compact ? 40 : 44;
     const gap = 8;

@@ -648,7 +648,8 @@ export class ClanStore {
     c.chat.push(msg);
     if (c.chat.length > CHAT_RULES.keep) c.chat.splice(0, c.chat.length - CHAT_RULES.keep);
     this._dirty();
-    const { by, ...pubMsg } = msg;
+    // eslint-disable-next-line no-unused-vars
+    const { by, ...pubMsg } = msg; // `by` kasıtlı atılır (istemciye gönderilmez)
     return { ok: true, message: pubMsg };
   }
 

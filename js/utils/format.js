@@ -33,20 +33,6 @@ export function fmtPercent(p) {
   return `%${Number.isInteger(p) ? p : decimalComma(p)}`;
 }
 
-/**
- * Süre (ms): "35 sn" / "42 dk 10 sn" / "12 sa 30 dk" / "3 gün 5 sa". En çok iki birim.
- */
-export function fmtSpan(ms) {
-  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const d = Math.floor(total / 86400);
-  const h = Math.floor((total % 86400) / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (d > 0) return `${d} gün ${h} sa`;
-  if (h > 0) return `${h} sa ${m} dk`;
-  if (m > 0) return `${m} dk ${s} sn`;
-  return `${s} sn`;
-}
 
 /** Sayaç: 754000 -> "12:34" (dk:sn). */
 export function fmtClock(ms) {

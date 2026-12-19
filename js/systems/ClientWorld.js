@@ -64,7 +64,7 @@ import {
   unpackPending,
 } from './Map.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
-import { TR, ALERTS } from '../i18n/tr.js';
+import { TR, ALERTS, COMMON } from '../i18n/tr.js';
 import { COMBAT_CONFIG, neutralPackagePlan, neutralPackageTiles } from './Combat.js';
 import { TRADE_CONFIG, warshipStationCheck } from './Trade.js';
 import { runtime } from '../ui/UiRuntime.js';
@@ -181,6 +181,7 @@ const DEFAULT_PROFILE = Object.freeze({
   name: 'Komutan',
   nameChanges: 0,            // sunucudaki isim değişikliği sayısı (ilki ücretsiz; Revizyon 35)
   nameChangeCost: 0,         // sıradaki isim değişikliğinin Jeton bedeli (sunucu bildirir)
+  friendInCount: 0,          // yanıt bekleyen gelen arkadaş isteği sayısı (sunucu bildirir; menü SOSYAL rozeti, Revizyon B2b-4)
   xp: 0,
   tokens: 0,
   ownedFlags: [],            // satın alınan bayrak ID'leri
@@ -266,6 +267,13 @@ function loadProfile() {
 // ---------------------------------------------------------------------
 // CLIENT WORLD
 // ---------------------------------------------------------------------
+/**
+ * Revizyon B2c-1: sunucuda BAKIM açıkken reddedilen YENİ eylemler (server/server.js: joinLobby + partyLiveBlock = 'play' / 'ranked';
+ * denyAck = 'ads' / 'offers' / 'shop'). 'bombs' (havadaki bomba / maç içi) ve 'link' (hesap bağlama) bakımda AÇIK kalır.
+ * 'play' bir sunucu bayrağı değil, istemci takma adıdır: yeni maç / eğitim / lobi başlatma.
+ */
+export const LIVE_MAINTENANCE_BLOCKS = Object.freeze(['play', 'ranked', 'shop', 'offers', 'ads']);
+
 export class ClientWorld extends Emitter {
   /** @param {import('./Network.js').Network} network */
   constructor(network) {
@@ -285,6 +293,7 @@ export class ClientWorld extends Emitter {
     this.lastLostTile = new Int32Array(256).fill(-1); // sahip -> kaybettiği son karo
     this.you = null;
     this.live = { off: [], maintenance: false, message: '' }; // Revizyon 86: sunucudan gelen kapalı özellikler / bakım
+    this.liveKnown = false; // Revizyon B2c-3: hello cevabı (hesap durumu) gelene kadar canlı bayrak bilgisi YOK: bayrağa bağlı düğmeler pasif / gri
     this.updateRequired = null;
 
     // Sahip tablosu (0..255)
@@ -390,7 +399,14 @@ export class ClientWorld extends Emitter {
     if (p && p.ok && p.live && typeof p.live === 'object') {
       const off = Array.isArray(p.live.off) ? p.live.off.filter((x) => typeof x === 'string').slice(0, 12) : [];
       const m = p.live.maintenance && p.live.maintenance.on === true;
-      this.live = { off, maintenance: m, message: m && typeof p.live.maintenance.msg === 'string' ? p.live.maintenance.msg.slice(0, 120) : '' };
+      const next = { off, maintenance: m, message: m && typeof p.live.maintenance.msg === 'string' ? p.live.maintenance.msg.slice(0, 120) : '' };
+      const changed = !this.liveKnown || next.maintenance !== this.live.maintenance || next.message !== this.live.message || next.off.join(',') !== this.live.off.join(',');
+      this.live = next;
+      this.liveKnown = true;
+      if (changed) this.emit('live', this.live); // B2c: yalnızca değişince (her cüzdan yenilemesinde sahneler yeniden çizilmez)
+    } else if (p && p.ok && !this.liveKnown) {
+      // Eski sunucu (live alanı yok): hesap durumu geldi, bilgi "hepsi açık" varsayılır; yine de bir kez bildirilir
+      this.liveKnown = true;
       this.emit('live', this.live);
     }
     // Sunucu hesap açmayı / doğrulamayı sınırladı (IP sınırı, hız sınırı): oyuncuya kısa bir bildirim
@@ -426,6 +442,7 @@ export class ClientWorld extends Emitter {
       adsWatched: w.adsWatched,
       xpBoost: w.xpBoost || { date: '', count: 0 },
       loginClaimedToday: !!w.loginClaimedToday,
+      friendInCount: Number.isInteger(w.friendInCount) ? Math.max(0, Math.min(99, w.friendInCount)) : 0, // Revizyon B2b-4: menü sosyal rozeti
       loginDay: w.loginDay || 0,
       authBonusClaimed: w.authBonusClaimed,
       recoverySet: w.recoverySet === true,
@@ -481,6 +498,53 @@ export class ClientWorld extends Emitter {
   markTutorialDone() {
     const k = this._tutKey();
     try { if (k && typeof localStorage !== 'undefined') localStorage.setItem(k, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
+  }
+
+  /**
+   * Revizyon B2a: sunucu bu özelliği kapattı mı (VANTAGE_FLAGS_OFF: offers | ads | ranked | shop | bombs | link)? Hello cevabındaki `live.off`
+   * listesine bakar (ağ isteği yok). Eski sunucuda liste yoktur: hepsi açık sayılır. Düğmeler bununla ÖNCEDEN gri çizilir; reddetme metni beklenmez.
+   */
+  isFeatureOff(flag) {
+    return this.featureState(flag) !== 'open';
+  }
+
+  /**
+   * Revizyon B2c: bayrağa bağlı bir düğmenin durumu (ağ isteği yok):
+   *   'unknown'     : hello cevabı henüz gelmedi (ya da bağlantı koptu) -> bilgi yok, düğme pasif / gri (B2c-3)
+   *   'maintenance' : sunucu bakımda ve bu eylem bakımda reddedilir (B2c-1; bkz. LIVE_MAINTENANCE_BLOCKS)
+   *   'off'         : sunucu bu özelliği kapattı (live.off; B2a)
+   *   'open'        : açık
+   * Bakım ayrı bayraktır (live.off kapsamaz); öncelik: unknown > maintenance > off.
+   */
+  featureState(flag) {
+    if (!this.liveKnown) return 'unknown';
+    const live = this.live || {};
+    if (live.maintenance === true && LIVE_MAINTENANCE_BLOCKS.includes(flag)) return 'maintenance';
+    if (Array.isArray(live.off) && live.off.includes(flag)) return 'off';
+    return 'open';
+  }
+
+  /** Gri düğmeye dokununca gösterilen sakin metin (durumdan): bakım / bilgi bekleniyor / kapalı. */
+  featureOffText(flag) {
+    const st = this.featureState(flag);
+    if (st === 'maintenance') {
+      const m = this.live && typeof this.live.message === 'string' ? this.live.message.trim() : '';
+      return m && m !== COMMON.maintenance ? `${COMMON.server_maintenance} ${m}` : COMMON.server_maintenance; // sunucunun özel mesajı varsa eklenir
+    }
+    if (st === 'unknown') return COMMON.server_connecting;
+    return COMMON.feature_disabled;
+  }
+
+  /** Gri düğme / hap üzerindeki kısa etiket (durumdan). */
+  featureOffLabel(flag) {
+    const st = this.featureState(flag);
+    return st === 'maintenance' ? 'BAKIMDA' : st === 'unknown' ? 'BEKLENİYOR' : 'ŞU AN KAPALI';
+  }
+
+  /** Gri düğmenin ikinci satırındaki kısa not (ör. reklam düğmesi): durumdan. */
+  featureOffNote(flag) {
+    const st = this.featureState(flag);
+    return st === 'maintenance' ? 'Sunucu bakımda' : st === 'unknown' ? 'Bilgi bekleniyor' : 'Şu an kapalı';
   }
 
   /** Eğitimi ATLA (Revizyon 57): sunucu bayrağı kapatır, ödül VERİLMEZ. */
@@ -699,6 +763,12 @@ export class ClientWorld extends Emitter {
       this._lbCache.set(`${category}:${scope}`, { t: now, res: out });
     }
     return out;
+  }
+
+  /** Revizyon B2b-4: yanıt bekleyen gelen arkadaş isteği sayısı (sunucu cüzdanından; menü SOSYAL rozeti). */
+  getFriendInCount() {
+    const n = this.profile && this.profile.friendInCount;
+    return Number.isInteger(n) && n > 0 ? Math.min(99, n) : 0;
   }
 
   /** Toplanmayı bekleyen sezon kademesi sayısı (menü rozeti). */
@@ -942,6 +1012,8 @@ export class ClientWorld extends Emitter {
     const n = this.network;
     n.on('status', (status, info) => {
       if (status !== 'connected') this._partySynced = false; // bağlantı yenilenince lobi durumu yeniden istenir
+      // Revizyon B2c-3: bağlantı koptu / yenileniyor -> canlı bayrak bilgisi eskidi; yeni hello cevabı gelene kadar bayrağa bağlı düğmeler gri
+      if (status !== 'connected' && this.liveKnown) { this.liveKnown = false; this.emit('live', this.live); }
       this.emit('connection', status, info);
     });
     n.on('sessionLost', () => {

@@ -402,5 +402,3 @@ export const COUNTRY_FLAG_SPECS = Object.freeze({
   ZW: H([0x006400, 0xffd200, 0xd40000, BLACK, 0xd40000, 0xffd200, 0x006400], [poly([[0, 0], [0.4, 0.5], [0, 1]], WHITE), poly([[0, 0.1], [0.32, 0.5], [0, 0.9]], BLACK), poly([[0, 0.16], [0.26, 0.5], [0, 0.84]], WHITE), star(0.1, 0.5, 0.09, 0xd40000)]),
 });
 
-/** Ülke kodlarının tamamı (testler: katalogdaki her ülkenin bir spec'i olmalı). */
-export const COUNTRY_FLAG_CODES = Object.freeze(Object.keys(COUNTRY_FLAG_SPECS));

@@ -25,7 +25,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon, rankIconId, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
 import { PAL, PAL_CSS } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
-import { applySafeViewport } from '../ui/Layout.js';
+import { applySafeViewport, hitPadFor } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const PAD = 12;
@@ -212,7 +212,11 @@ export class ProfileScene extends Phaser.Scene {
     const rowY = y + H - 40;
     this._add(rect(this, left + 8, rowY - 6, total - 16, 1, THEME.line, 1, 6));
     const btnW = 148;
-    const nb = this._add(rect(this, left + 14, rowY, btnW, 32, THEME.btn, 1, 6, PAL.info));
+    const btnH = 32;
+    this._add(rect(this, left + 14, rowY, btnW, btnH, THEME.btn, 1, 6, PAL.info));
+    // Revizyon B1: görsel 148x32 kalır, dokunma alanı hitPadFor ile en az 48 px'e tamamlanır (kartın dışına taşmaz: rowY - 8 .. rowY + 40)
+    const pad = hitPadFor(btnW, btnH);
+    const nb = this._add(rect(this, left + 14 - pad.x, rowY - pad.y, btnW + 2 * pad.x, btnH + 2 * pad.y, 0xffffff, 0.001, 8));
     nb.setInteractive({ useHandCursor: true });
     nb.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this.nameEditor.start(); });
     this._nameBtn = nb;

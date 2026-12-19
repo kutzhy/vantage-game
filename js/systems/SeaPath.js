@@ -214,7 +214,7 @@ export function seaRoute(map, fromTile, toTile) {
   }
   let cache = caches.get(map.waterBody);
   if (!cache) { cache = new Map(); caches.set(map.waterBody, cache); }
-  const key = a * 100000 + b;
+  const key = a * map.size + b;
   let r = cache.get(key);
   if (!r) {
     const raw = aStar(map, a, b);
@@ -226,14 +226,6 @@ export function seaRoute(map, fromTile, toTile) {
     cache.set(key, r);
   }
   return r;
-}
-
-/** İki rotayı uç noktada birleştirir (ortak nokta bir kez). */
-export function joinRoutes(first, second) {
-  if (!first.length) return second.slice();
-  if (!second.length) return first.slice();
-  const tail = first[first.length - 1] === second[0] ? second.slice(1) : second;
-  return first.concat(tail);
 }
 
 /** Rotanın f (0..1) oranındaki konumu: { x, y } karo koordinatı (karo merkezi) ve gidiş yönü (dx, dy). */

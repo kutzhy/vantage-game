@@ -23,7 +23,7 @@ import { NET_STATUS } from '../systems/Emitter.js';
 import { TRADE_CONFIG } from '../systems/Trade.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
 import { TR, t, ALERTS } from '../i18n/tr.js';
-import { pressFeedback } from './Widgets.js';
+import { pressFeedback, dimOff } from './Widgets.js';
 import { Haptics } from '../utils/Haptics.js';
 import { VolumePanel } from './VolumePanel.js';
 import { plate, PAL, PAL_CSS, accentFor, flagGlyph, cssColor } from './Plates.js';
@@ -36,6 +36,7 @@ import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, weightFor, onFill } from './Theme.js';
 import { playStorm } from './Storm.js';
 import { makeIcon, setIcon, BOMB_ICON, rankIconId } from './Icons.js';
+import { makeEmblemGlyph, setEmblemGlyph, emblemInk } from './EmblemIcons.js';
 import { ensureBuildingArt } from './BuildingArt.js';
 import { ensureShipArt, SHIP_TEX_W, SHIP_TEX_H } from './ShipArt.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
@@ -677,7 +678,7 @@ export class HUD {
   }
 
   // -------------------------------------------------------------------
-  // "FÜZE GELİYOR!" UYARISI (kırmızı kenar parlaması + başlık)
+  // "FÜZE GELİYOR" UYARISI (kırmızı kenar parlaması + başlık)
   // -------------------------------------------------------------------
   _buildAlarm() {
     this.alarmGfx = this._reg(this.scene.add.graphics(), 50);
@@ -733,7 +734,7 @@ export class HUD {
       for (const a of this.incoming.values()) soon = Math.min(soon, a);
       const sec = Math.max(0, Math.ceil((soon - now) / 1000));
       const multi = this.incoming.size > 1 ? ` x${this.incoming.size}` : '';
-      const label = `FÜZE GELİYOR!${multi}  ${sec} sn`;
+      const label = `${ALERTS.missile}${multi}  ${sec} sn`; // tek kaynak: tr.js ALERTS.missile (ünlemsiz)
       if (this.alarmTxt.text !== label) this.alarmTxt.setText(label);
       const show = sec <= ALARM_MAX_S; // en fazla 8 sn önceden
       this.alarmTxt.setVisible(show);
@@ -754,7 +755,7 @@ export class HUD {
     this.selCardG = this._reg(this.scene.add.graphics(), 10.4); // kart zemini (kozmetik)
     this._selCardItem = null;
     this.selBadge = this._reg(this.scene.add.graphics(), 11);
-    this.selBadgeTxt = this._text('', 18, THEME_CSS.text, false, 12).setOrigin(0.5); // yalnızca kozmetik amblem karakteri
+    this.selBadgeTxt = this._reg(makeEmblemGlyph(this.scene, '', 0, 0, 22, 0xffffff), 12); // yalnızca kozmetik amblem simgesi (B2b-1: vektör; alan adı eski kodla uyumlu)
     this.selBadgeIcon = this._icon('rank_0', 20, THEME.text, 12);                 // rütbe / kabile / bayrak ikonu
     this.selTroopsIc = this._icon('soldier', 14, THEME.green, 12);
     this.selTitle = this._text('', 15, THEME_CSS.text, true);
@@ -785,12 +786,13 @@ export class HUD {
     this.selBadge.clear();
     const bx = x + 26;
     const by = y + 28;
-    this.selBadgeTxt.setVisible(false);
+    setEmblemGlyph(this.selBadgeTxt, '');
     this.selBadgeIcon.setVisible(false);
     if (emblem) {
-      // Kozmetik amblem (satın alınan karakter) - ikon seti 2. turda vektöre çevrilecek
+      // Kozmetik amblem (satın alınan simge: B2b-1'den beri mat vektör)
       drawEmblemBadge(this.selBadge, bx, by, 16, emblem.color, isPrestigeItem(emblem));
-      this.selBadgeTxt.setText(emblem.icon).setPosition(bx, by + 1).setVisible(true);
+      setEmblemGlyph(this.selBadgeTxt, emblem.icon, emblemInk(emblem.color));
+      this.selBadgeTxt.setPosition(bx, by);
     } else if (rank) {
       drawEmblemBadge(this.selBadge, bx, by, 16, rank.color);
       setIcon(this.selBadgeIcon, rank.icon, rank.color);
@@ -1259,7 +1261,7 @@ export class HUD {
       const st = w.warshipBuildState();
       if (!st.ok) {
         this._toast(st.reason === 'no_port' ? 'Savaş gemisi için önce bitmiş bir Liman gerekir.'
-          : st.reason === 'too_many_warships' ? 'Savaş gemisi sınırına ulaştınız.'
+          : st.reason === 'too_many_warships' ? 'Savaş gemisi sınırına ulaşıldı.'
           : 'Bitmiş her limanın zaten savaş gemisi var.', 'warn');
         return;
       }
@@ -1860,7 +1862,7 @@ export class HUD {
       this._protWasOn = true;
       this._protEndUntil = 0;
       this._setProtStyle(false);
-      const label = `DOĞUŞ KORUMASI  •  ${Math.ceil(ms / 1000)} sn  •  saldırırsan biter`;
+      const label = `DOĞUŞ KORUMASI  •  ${Math.ceil(ms / 1000)} sn  •  saldırıda biter`;
       if (this.protBanner.text !== label) this.protBanner.setText(label);
       this.protBanner.setPosition(this.w / 2, stackY());
       if (!this.protBanner.visible) this.protBanner.setVisible(true);
@@ -2069,7 +2071,7 @@ export class HUD {
       fill: COLOR.btnGood,
       size: 13,
     });
-    this.enSelf = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // "Sen: 500 Karo, 3 Bomba, 12 Eleme"
+    this.enSelf = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // "Ben: 500 Karo, 3 Bomba, 12 Eleme"
     this.enReportBtn = this._button('MAÇ RAPORU', EN_BTN_W, 48, () => this._openReport(), {
       depth: 72,
       fill: THEME.goldDeep,
@@ -2089,7 +2091,7 @@ export class HUD {
     this._xpBtnShown = false;
     this._xpState = { e: null, bonus: 0, busy: false };
     this._reportAvail = false; // sunucu bu maç için rapor gönderdi mi
-    this._selfLine = '';       // "Sen: ..." satırı (ekrana sığarsa gösterilir)
+    this._selfLine = '';       // "Ben: ..." satırı (ekrana sığarsa gösterilir)
     this.report = new MatchReportPanel(this); // Maç Raporu paneli (js/ui/MatchReport.js)
   }
 
@@ -2107,6 +2109,7 @@ export class HUD {
   _playVictory(skin) {
     const sc = this.scene;
     if (!skin || !sc.tweens || typeof sc.tweens.add !== 'function') return;
+    if (runtime.reduceMotion) return; // Revizyon B1: Hareketi azalt: zafer teması (fırtına / şimşek / yağmur / havai fişek / alev / taç) hiç oynamaz
     const W = this.w;
     const H = this.h;
     const pal = skin.palette && skin.palette.length ? skin.palette : [0xffffff];
@@ -2296,6 +2299,9 @@ export class HUD {
     const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
     this._xpBtnShown = !!(rw && rw.xp > 0 && !(rw.xpBonus > 0) && adXp === 0 && ads && ads.canWatchXp && ads.canWatchXp());
     this.enXpBtn.setLabel(`REKLAM İZLE: XP x2  (+${rw && rw.xp > 0 ? rw.xp : 0})`);
+    // Revizyon B2a: sunucu 'ads' özelliğini kapattıysa düğme ÖNCEDEN gri (dokunuş nedeni söyler); açıksa normal görünüm
+    if (this._adsOff()) dimOff(this.enXpBtn);
+    else { this.enXpBtn.setFill(COLOR.btnGood); this.enXpBtn.bg.setAlpha(1); this.enXpBtn.txt.setAlpha(1); }
 
     // Ranked sonucu
     const rk = rw && rw.ranked;
@@ -2303,7 +2309,7 @@ export class HUD {
     if (rk) {
       const before = getRankedInfo(rk.lpBefore);
       const after = getRankedInfo(rk.lp);
-      this.enRank.setText(rk.left ? 'MAÇTAN AYRILDIN' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
+      this.enRank.setText(rk.left ? 'MAÇTAN AYRILINDI' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
       const d = rk.delta;
       const cutTxt = rk.partyCut > 0 ? `  (grup kesintisi -${rk.partyCut})` : '';
       this.enLp.setText((d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP') + cutTxt);
@@ -2319,7 +2325,7 @@ export class HUD {
           if (this.audio) this.audio.play('seal');
         } catch (e) { /* damga görsel süs; hata maç sonunu bozmaz */ }
       } else if (after.index < before.index) {
-        this.enLeague.setText(`DÜŞTÜN: ${before.label}  >>  ${after.label}`);
+        this.enLeague.setText(`DÜŞÜŞ: ${before.label}  >>  ${after.label}`);
         this.enLeague.setColor(PAL_CSS.danger);
       } else {
         this.enLeague.setText(
@@ -2332,7 +2338,7 @@ export class HUD {
       this.enLpBar.fg.setFillStyle(after.color, 1);
       this.enLpBar.setRatio(after.progress);
     }
-    // Maç Raporu: sunucu gönderdiyse düğme + "Sen: ..." satırı
+    // Maç Raporu: sunucu gönderdiyse düğme + "Ben: ..." satırı
     const rp = e.report;
     this._reportAvail = !!(rp && Array.isArray(rp.rows) && rp.rows.length > 0);
     this._selfLine = this._reportAvail && rp.me ? reportYouLine(rp.me) : '';
@@ -2377,7 +2383,7 @@ export class HUD {
     const pd = bonusOn ? 20 : 0;
     const gd = progOn ? 18 : 0;
     const base = (ranked ? 292 : 194) + pd + gd + (boostOn ? 44 : 0); // bonus + görev satırı + XP x2 düğmesi için ek yükseklik
-    // "Sen: 500 Karo, 3 Bomba, 12 Eleme" satırı yalnızca ekrana sığıyorsa (küçük ekranda Maç Raporu panelinde görünür)
+    // "Ben: 500 Karo, 3 Bomba, 12 Eleme" satırı yalnızca ekrana sığıyorsa (küçük ekranda Maç Raporu panelinde görünür)
     const selfOn = this._selfLine !== '' && base + 18 <= h - 8;
     const sd = selfOn ? 18 : 0;
     this.enSelf.setText(selfOn ? this._selfLine : '');
@@ -2421,10 +2427,16 @@ export class HUD {
   }
 
   /** Maç sonu "REKLAM İZLE: XP x2": sunucu son maçın XP'sini bir kez ikiye katlar. */
+  /** Revizyon B2a: sunucu ödüllü reklamı kapattı mı? (world.live.off) */
+  _adsOff() {
+    return !!(this.world && typeof this.world.isFeatureOff === 'function' && this.world.isFeatureOff('ads'));
+  }
+
   async _watchXpAd() {
     const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
     const st = this._xpState;
     if (!ads || !st || st.busy) return;
+    if (this._adsOff()) { this._toast(this.world.featureOffText('ads'), 'warn'); return; }
     st.busy = true;
     try {
       const res = await ads.showRewarded({ placement: 'xp2' });
@@ -2478,7 +2490,7 @@ export class HUD {
     this.elDim = this._rect(this.w, this.h, COLOR.dim, 0.6, 90);
     this.elDim.setInteractive();
     this.elPanel = this._panel(EL_W, EL_H, 91, PAL.danger);
-    this.elTitle = this._title('ELENDİN', 24, PAL_CSS.danger, 92).setOrigin(0.5, 0);
+    this.elTitle = this._title('ELENDİ', 24, PAL_CSS.danger, 92).setOrigin(0.5, 0);
     this.elBody = this._text('', 13, THEME_CSS.text, false, 92).setOrigin(0.5, 0);
     this.elBody.setAlign('center');
     this.elBody.setWordWrapWidth(EL_W - 40);
@@ -2490,7 +2502,7 @@ export class HUD {
     // izleme çubuğu (üstte, haritayı kapatmaz)
     this.spBar = this._rect(10, 52, COLOR.panel, 0.94, 60, null);
     this.spIc = this._icon('eye', 16, THEME.gold, 61);
-    this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
+    this.spText = this._text('İZLEME MODU', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
     this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
     this.spAgain = this._button(this._againLabel(), 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
     this.spExit = this._button('ÇIK', 60, 44, () => this._elExit(), { depth: 61, fill: COLOR.btnDanger, size: 12 });
@@ -2736,7 +2748,7 @@ export class HUD {
       return;
     }
     const top = this.world.getTopOwners(1)[0];
-    const lead = top ? `${top.isMe ? 'SEN' : top.name} %${top.pct.toFixed(1)}` : '';
+    const lead = top ? `${top.isMe ? 'BEN' : top.name} %${top.pct.toFixed(1)}` : '';
     const sec = Math.ceil(rem / 1000);
     this.clBanner.setText(`SON ${sec} SANİYE  •  ÖNDE: ${lead}`);
     const hot = sec <= 10;
@@ -2926,7 +2938,7 @@ export class HUD {
     on('combat', (e) => {
       const me = this.world.youOwner;
       if ((e.type === 'bomb:warning' || e.type === 'bomb:launch') && e.target === me && e.attacker !== me) {
-        this.incoming.set(e.id, e.arriveAt); // uyarı olayı yalnızca hedefe gider (siren + FÜZE GELİYOR!)
+        this.incoming.set(e.id, e.arriveAt); // uyarı olayı yalnızca hedefe gider (siren + FÜZE GELİYOR)
       } else if (e.type === 'bomb:explode' || e.type === 'bomb:intercepted') {
         this.incoming.delete(e.id);
         if (e.type === 'bomb:explode' && Array.isArray(e.victims) && e.victims.includes(me)) {
@@ -3097,7 +3109,7 @@ export class HUD {
     const alive = me !== 0 && w.isAlive(me);
 
     // ---- Başlık ve bilgi satırları ----
-    this.selTitle.setText(mine ? 'Senin Toprağın' : o === OWNER.NONE ? 'Sahipsiz Toprak' : w.ownerName(o));
+    this.selTitle.setText(mine ? 'Kendi Toprağı' : o === OWNER.NONE ? 'Sahipsiz Toprak' : w.ownerName(o));
     this._selHasId = o !== OWNER.NONE;
     if (o !== OWNER.NONE) {
       this._drawSelectionIdentity(o);
@@ -3166,7 +3178,7 @@ export class HUD {
       if (binfo.pending > 0) {
         // İSKELE: "İNŞAYI İPTAL ET" altının %50'sini iade eder (aynı iki adımlı onay)
         actions.push({
-          label: armed ? 'EMİN MİSİN? DOKUN' : 'İNŞAYI İPTAL ET',
+          label: armed ? 'ONAYLA: DOKUN' : 'İNŞAYI İPTAL ET',
           enabled: alive,
           fill: COLOR.btnDanger,
           fn: () => this._cancelBuildTap(binfo.root, t),
@@ -3174,7 +3186,7 @@ export class HUD {
       }
       if (binfo.built > 0) {
         actions.push({
-          label: armed && binfo.pending === 0 ? 'EMİN MİSİN? DOKUN' : 'YIK',
+          label: armed && binfo.pending === 0 ? 'ONAYLA: DOKUN' : 'YIK',
           enabled: alive,
           fill: COLOR.btnDanger,
           fn: () => this._demolishTap(binfo.root, t),

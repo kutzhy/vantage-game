@@ -9,6 +9,8 @@
 //   1) 0-2 dk    : Uykuda (hiçbir şey yapmaz)
 //   2) 2-4 dk    : Yavaş büyüme (sadece sahipsiz toprağa, düşük yüzdeyle)
 //   3) Aktif saldırı ve genişleme: bot başına 3:30-5:00 arasında başlar (Revizyon 85; hepsi aynı anda uyanmaz)
+//      Revizyon B2a (2-B): odada ilk 3 maçını oynayan (yeni) oyuncu varsa aktif aşama NOMİNAL 4:00 yerine 6:00'da başlar (bot başına 5:30-7:00;
+//      kişilik farkları korunur). YALNIZCA zaman kayar: altın / asker / hız bonusu YOKTUR (setNewcomerDelay).
 //
 // Revizyon 85: 4 kişilik (Saldırgan / Savunmacı / Ekonomist / Fırsatçı) + nötr (devralınan oyuncu, eski yedek). Kişilik yalnızca KARAR
 // ağırlıklarını değiştirir; altın / asker / hız bonusu YOKTUR. Bir botun karar hatası tick'i düşürmez (tick içinde yakalanır).
@@ -16,9 +18,8 @@
 // Performans: AI karar döngüsü seyrek çalışır. Ekranda olmayan AI'lar
 // 3 saniyede bir, ekranda olanlar 1 saniyede bir düşünür.
 // =====================================================================
-import { PASSIVE_TRIBES, BUILDINGS, buildingCost } from '../config.js';
+import { PASSIVE_TRIBES, buildingCost } from '../config.js';
 import {
-  GameMap,
   OWNER,
   TERRAIN,
   MAP_SIZE,
@@ -26,10 +27,18 @@ import {
   isTribeOwner,
   mulberry32,
 } from './Map.js';
-import { TroopSystem, OWNER_KIND, TROOP_CONFIG } from './Troops.js';
-import { Combat, COMBAT_CONFIG } from './Combat.js';
+import { OWNER_KIND } from './Troops.js';
 
 export const AI_PHASE = Object.freeze({ DORMANT: 1, SLOW_GROWTH: 2, ACTIVE: 3 });
+
+/**
+ * Revizyon B2a (2-B): yeni oyuncu koruması. Odada SAYILAN maçı `matches`'ten az olan insan varsa botların aktif aşaması geç başlar
+ * (nominal 4:00 -> `activeStartMs`). Altın / asker / hız bonusu YOK; yalnızca saldırıya geçiş gecikir. Karar sunucudadır (server.js createGame).
+ */
+export const NEWCOMER_AI = Object.freeze({
+  matches: 3,                    // sayılan (eğitim / özel / terk edilen hariç) maç sayısı eşiği: bu kadar maç oynayan artık yeni değildir
+  activeStartMs: 6 * 60 * 1000,  // yeni oyuncu odasında nominal aktif aşama başlangıcı
+});
 
 export const AI_BEHAVIOR = Object.freeze({
   slowGrowthStartMs: 2 * 60 * 1000,  // 2. dakika
@@ -41,7 +50,7 @@ export const AI_BEHAVIOR = Object.freeze({
   thinkJitter: 0.15,
   slowPhaseIntervalMultiplier: 2,
 
-  tribeSpawnMinDistance: 9,   // Revizyon 44: harita 380x150 (eskiden 6)
+  tribeSpawnMinDistance: 9,   // Revizyon 44 (harita 380x150 iken; B haritasında 600x240 aynı değer geçerli) (eskiden 6)
   tribeClaimRadius: 2,
   commanderSpawnMinDistance: 14,  // Revizyon 45 (R44: 12; eskiden 7): en-iyi-aday örneklemesiyle birlikte düzgün dağılım
   commanderClaimRadius: 4,   // 4: 5x5 Füze Silosu başlangıç bölgesine sığar
@@ -61,32 +70,33 @@ export const AI_BEHAVIOR = Object.freeze({
 //   cautionShift    : + ise güçlü komşudan daha çok kaçınır, - ise cesur
 //   neutralBonus / tribeBonus / traitorBonus / weakWeight : hedef puanı ağırlıkları
 //   buildIntervalScale, cityCap, portCap, postCap          : inşa temposu ve üst sınırlar (fiyat merdiveni yine geçerlidir)
+//   factoryCap, factoryPerCity (Revizyon B2b-5)            : Fabrika sayısı hedefi = min(factoryCap, ceil(Şehir sayısı x factoryPerCity)); 0 = Fabrika kurmaz
 // ---------------------------------------------------------------------
 export const AI_PERSONALITIES = Object.freeze({
   neutral: Object.freeze({
     id: 'neutral', label: 'Dengeli', aggression: [0.7, 0.7], activeAt: [4 * 60 * 1000, 4 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 0, tribeBonus: 0, traitorBonus: 0, weakWeight: 1,
-    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 6,
+    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 6, factoryCap: 0, factoryPerCity: 0,
   }),
   aggressive: Object.freeze({
     id: 'aggressive', label: 'Saldırgan', aggression: [0.75, 0.95], activeAt: [3.5 * 60 * 1000, 4 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 10, tribeBonus: 10, traitorBonus: 10, weakWeight: 1,
-    buildIntervalScale: 1.1, cityCap: 4, portCap: 1, postCap: 4,
+    buildIntervalScale: 1.1, cityCap: 4, portCap: 1, postCap: 4, factoryCap: 0, factoryPerCity: 0,
   }),
   defensive: Object.freeze({
     id: 'defensive', label: 'Savunmacı', aggression: [0.55, 0.7], activeAt: [4.25 * 60 * 1000, 5 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0.05, cautionShift: 0.1, neutralBonus: 10, tribeBonus: 0, traitorBonus: 0, weakWeight: 1,
-    buildIntervalScale: 0.9, cityCap: 4, portCap: 1, postCap: 6,
+    buildIntervalScale: 0.9, cityCap: 4, portCap: 1, postCap: 6, factoryCap: 0, factoryPerCity: 0,
   }),
   economist: Object.freeze({
     id: 'economist', label: 'Ekonomist', aggression: [0.55, 0.75], activeAt: [4 * 60 * 1000, 5 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0.05, cautionShift: 0.05, neutralBonus: 10, tribeBonus: 0, traitorBonus: 0, weakWeight: 0.9,
-    buildIntervalScale: 0.85, cityCap: 4, portCap: 1, postCap: 5,
+    buildIntervalScale: 0.85, cityCap: 4, portCap: 1, postCap: 5, factoryCap: 2, factoryPerCity: 0.5,
   }),
   opportunist: Object.freeze({
     id: 'opportunist', label: 'Fırsatçı', aggression: [0.65, 0.9], activeAt: [3.75 * 60 * 1000, 4.75 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 0, tribeBonus: 15, traitorBonus: 20, weakWeight: 1.3,
-    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 5,
+    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 5, factoryCap: 0, factoryPerCity: 0,
   }),
 });
 /** Atama sırası (4 kişilik takım; "neutral" atanmaz). */
@@ -122,6 +132,7 @@ export class AIManager {
     // araziye yavaşça genişler, oyunculara / kabilelere saldırmaz, bina kurmaz, çıkarma yapmaz.
     this.safeMode = false;
     this.passive = false; // Revizyon 57: eğitimde botlar HİÇBİR şey yapmaz (ne saldırı ne genişleme)
+    this.activeShiftMs = 0; // Revizyon B2a: yeni oyuncu odasında aktif aşama kayması (setNewcomerDelay); 0 = normal oda
   }
 
   // -------------------------------------------------------------------
@@ -146,14 +157,17 @@ export class AIManager {
   }
 
   /** Boş slotları dolduracak AI Komutanları yerleştirir ve yönetime alır. */
-  setupCommanders(ownerIds, excludeTiles = []) {
+  setupCommanders(ownerIds, excludeTiles = [], presetTiles = null) {
     const cfg = AI_BEHAVIOR;
-    const tiles = this.map.findSpawnTiles(
-      ownerIds.length,
-      cfg.commanderSpawnMinDistance,
-      this.rng,
-      excludeTiles
-    );
+    // Revizyon E: simetrik dağılım (spawnLayout.js) hazır bot karoları verirse onlar kullanılır; yoksa eski en-iyi-aday yöntemi
+    const tiles = presetTiles && presetTiles.length >= ownerIds.length
+      ? presetTiles
+      : this.map.findSpawnTiles(
+        ownerIds.length,
+        cfg.commanderSpawnMinDistance,
+        this.rng,
+        excludeTiles
+      );
     const placed = [];
     ownerIds.forEach((owner, i) => {
       if (i >= tiles.length) return;
@@ -177,7 +191,7 @@ export class AIManager {
     }
     const P = AI_PERSONALITIES[pid];
     const between = (r) => r[0] + this.rng() * (r[1] - r[0]);
-    const activeAt = between(P.activeAt);
+    const activeAt = between(P.activeAt) + this.activeShiftMs;
     this.commanders.set(owner, {
       owner,
       personality: pid,
@@ -213,6 +227,7 @@ export class AIManager {
   exportState() {
     return {
       elapsedMs: this.elapsedMs,
+      activeShiftMs: this.activeShiftMs,
       tribes: this.tribes.map((t) => ({ owner: t.owner, name: t.name, tile: t.tile })),
       commanders: [...this.commanders.values()].map((c) => ({ ...c })),
     };
@@ -222,6 +237,7 @@ export class AIManager {
   importState(s) {
     const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
     this.elapsedMs = num(s && s.elapsedMs);
+    this.activeShiftMs = Math.max(0, Math.min(10 * 60 * 1000, num(s && s.activeShiftMs))); // eski yedek: 0
     this.tribes = [];
     this.commanders = new Map();
     for (const t of (s && Array.isArray(s.tribes) ? s.tribes : [])) {
@@ -233,7 +249,7 @@ export class AIManager {
         owner: c.owner,
         personality: AI_PERSONALITIES[c.personality] ? c.personality : 'neutral', // eski yedek: nötr
         aggression: num(c.aggression, 0.7),
-        activeAt: num(c.activeAt, AI_BEHAVIOR.activeStartMs),
+        activeAt: num(c.activeAt, AI_BEHAVIOR.activeStartMs + this.activeShiftMs),
         nextThinkAt: num(c.nextThinkAt),
         nextBuildAt: num(c.nextBuildAt),
         nextNavalAt: num(c.nextNavalAt),
@@ -252,10 +268,16 @@ export class AIManager {
   /** Eğitim: tamamen pasif komutanlar (düşünmezler). */
   setPassive(on) { this.passive = !!on; }
 
+  /**
+   * Yeni oyuncu odası (Revizyon B2a, 2-B): aktif aşama nominal 4:00 yerine 6:00'da başlar (kayma = NEWCOMER_AI.activeStartMs - activeStartMs).
+   * Komutanlar EKLENMEDEN ÖNCE çağrılmalıdır (activeAt eklenirken hesaplanır). Altın / asker / hız bonusu VERMEZ.
+   */
+  setNewcomerDelay(on) { this.activeShiftMs = on ? Math.max(0, NEWCOMER_AI.activeStartMs - AI_BEHAVIOR.activeStartMs) : 0; }
+
   getPhase() {
     if (this.safeMode && this.elapsedMs >= AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.SLOW_GROWTH;
     if (this.elapsedMs < AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.DORMANT;
-    if (this.elapsedMs < AI_BEHAVIOR.activeStartMs) return AI_PHASE.SLOW_GROWTH;
+    if (this.elapsedMs < AI_BEHAVIOR.activeStartMs + this.activeShiftMs) return AI_PHASE.SLOW_GROWTH;
     return AI_PHASE.ACTIVE;
   }
 
@@ -266,7 +288,7 @@ export class AIManager {
   getPhaseFor(ent) {
     if (this.elapsedMs < AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.DORMANT;
     if (this.safeMode) return AI_PHASE.SLOW_GROWTH;
-    return this.elapsedMs < (Number.isFinite(ent.activeAt) ? ent.activeAt : AI_BEHAVIOR.activeStartMs) ? AI_PHASE.SLOW_GROWTH : AI_PHASE.ACTIVE;
+    return this.elapsedMs < (Number.isFinite(ent.activeAt) ? ent.activeAt : AI_BEHAVIOR.activeStartMs + this.activeShiftMs) ? AI_PHASE.SLOW_GROWTH : AI_PHASE.ACTIVE;
   }
 
   tick(dtSeconds) {
@@ -447,7 +469,12 @@ export class AIManager {
 
     // Fiyat merdiveni nedeniyle sınırlar: en çok 4 Şehir, 1 Liman, 6 Savunma Karakolu
     const wantOrder = [];
-    if (map.countBuildings(owner, 'CITY') < P.cityCap) wantOrder.push('CITY');
+    // Revizyon B2b-5: Fabrika (yalnızca factoryCap > 0 olan kişilik: Ekonomist). Hedef Şehir sayısıyla orantılıdır; ilk Şehirden
+    // sonra devreye girer ve bir sonraki Şehirden ÖNCE sıraya konur (Şehir kamyon gelirini Fabrikadan alır). Fiyat merdiveni geçerlidir.
+    const cities = map.countBuildings(owner, 'CITY');
+    const factoryWant = P.factoryCap > 0 ? Math.min(P.factoryCap, Math.ceil(cities * P.factoryPerCity)) : 0;
+    if (map.countBuildings(owner, 'FACTORY') < factoryWant) wantOrder.push('FACTORY');
+    if (cities < P.cityCap) wantOrder.push('CITY');
     if (map.countBuildings(owner, 'PORT') < P.portCap) wantOrder.push('PORT');
     if (map.countBuildings(owner, 'DEFENSE_POST') < P.postCap) wantOrder.push('DEFENSE_POST');
 

@@ -14,7 +14,6 @@
 // =====================================================================
 
 export const QUALITY_LEVELS = Object.freeze(['low', 'medium', 'high']);
-export const QUALITY_CHOICES = Object.freeze(['auto', 'low', 'medium', 'high']);
 /** Revizyon 52: GÜÇ MODU (eski "Pil tasarrufu" aç/kapa yerine). Kullanıcının kalite / FPS seçimi SAKLI kalır, mod yalnızca üstüne biner. */
 export const POWER_MODES = Object.freeze(['performance', 'balanced', 'saver']);
 

@@ -38,7 +38,6 @@ export const EMOTES = Object.freeze([
   Object.freeze({ id: 'em_eagle',  name: 'Kartal',       meaning: 'Hâkimiyet',  free: false, rarity: 'epic',   icon: 'em_eagle',       color: 0xc28b35 }),
 ]);
 
-export const EMOTE_IDS = Object.freeze(EMOTES.map((e) => e.id));
 export const FREE_EMOTE_IDS = Object.freeze(EMOTES.filter((e) => e.free).map((e) => e.id));
 export const STORE_EMOTES = Object.freeze(EMOTES.filter((e) => !e.free));
 
@@ -54,12 +53,6 @@ export function emotePrice(id) {
   if (!e) return null;
   if (e.free) return 0;
   return STORE_CONFIG.cosmeticPrices[e.rarity] ?? null;
-}
-
-/** Geçerli bir ücretsiz işaret mi? */
-export function isFreeEmote(id) {
-  const e = BY_ID.get(id);
-  return !!(e && e.free);
 }
 
 /**

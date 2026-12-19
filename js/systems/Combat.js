@@ -21,7 +21,6 @@
 // =====================================================================
 import { GAME_RULES, DIPLOMACY, BOMBS, conquestRatioMultiplier, neutralConquestGold, neutralGoldMultiplier } from '../config.js';
 import {
-  GameMap,
   OWNER,
   TERRAIN,
   BUILDING_CODE,
@@ -30,7 +29,7 @@ import {
   isPlayerOwner,
   OWNER_ARRAY_SIZE,
 } from './Map.js';
-import { TroopSystem, OWNER_KIND } from './Troops.js';
+import { OWNER_KIND } from './Troops.js';
 import { ConstructionSystem } from './Construction.js';
 import { seaRoute } from './SeaPath.js';
 
@@ -203,7 +202,6 @@ export const COMBAT_CONFIG = Object.freeze({
 
   diplomacy: Object.freeze({
     ceasefireMs: DIPLOMACY.ceasefireMs,                    // ateşkes süresi moda göre: normal 90 sn, ranked 120 sn (Revizyon 29)
-    allianceDurationMs: DIPLOMACY.ceasefireMs.casual,      // (eski ad) varsayılan = normal mod süresi
     proposalTtlMs: DIPLOMACY.proposalTtlMs,                // teklif 20 sn geçerli
     reproposeCooldownMs: DIPLOMACY.reproposeCooldownMs,    // aynı oyuncuya yeniden teklif için 60 sn bekleme
     maxCeasefires: DIPLOMACY.maxCeasefires,                // eşzamanlı en çok 2 ateşkes (her iki taraf için)

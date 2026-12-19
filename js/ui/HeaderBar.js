@@ -19,7 +19,6 @@ import { fadeTo } from '../utils/Transitions.js';
 export const HEADER_BAND_H = 4;   // renk bandı yüksekliği
 export const HEADER_BACK = Object.freeze({ x: 8, y: 7, w: 84, h: 36 });
 export const HEADER_TITLE = Object.freeze({ x: 104, y: 8 });
-export const HEADER_SUB_Y = 32;
 
 /**
  * Bölüm renkleri. accent: bant / çizgi, soft: başlık metni (panelde >= 4.5:1), deep: ana menü düğmesi dolgusu.

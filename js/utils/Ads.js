@@ -67,7 +67,7 @@ export class AdsService extends Emitter {
     this.mode = options.mode || resolveMode();
     // Test modunda sahte sağlayıcı; canlı modda AdMob (Capacitor eklentisi yoksa null = "beklemede"). Banner YOK.
     this.provider = options.provider !== undefined ? options.provider
-      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider();
+      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider(undefined, null, options.adMobPlugin || null);
     this.ageGate = options.ageGate || new AgeGate();
     this.policy = options.policy || new InterstitialPolicy({ now: options.now });
     this.storage = options.storage !== undefined ? options.storage : (() => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; } })();
@@ -132,7 +132,16 @@ export class AdsService extends Emitter {
     if (!armed) return false;
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     setTimeout(() => { this.showInterstitial({ placement: 'menu_return', armed: true }); }, INTERSTITIAL.menuReturnDelayMs);
-    return true;
+    // Revizyon 98: dönüş değeri "bu varışta reklam GERÇEKTEN gösterilecek mi" (eskiden her maç sonrası true idi; menüdeki özel teklif
+    // popup'ı bu yüzden her maç sonrası bastırılıyordu). Politika şimdi uygunsa true.
+    return this._menuAdDue();
+  }
+
+  _menuAdDue() {
+    if (!this.provider || typeof this.provider.showInterstitial !== 'function' || !this.enabled) return false;
+    const was = this.policy.menuArmed;
+    this.policy.menuArmed = true;
+    try { return this.policy.check('menu_return', this._interstitialCtx()).ok === true; } finally { this.policy.menuArmed = was; }
   }
 
   _interstitialCtx() {

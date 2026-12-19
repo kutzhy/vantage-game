@@ -212,7 +212,7 @@ export class LeaderboardScene extends Phaser.Scene {
   _buildFooter() {
     this.footBg = rect(this, 0, 0, this.w, FOOT_H, THEME.goldDeep, 1, 20, THEME.gold);
     this.footBg.setInteractive();
-    this.footTag = text(this, 0, 0, 'SEN', 10, PAL_CSS.gold, true, 22);
+    this.footTag = text(this, 0, 0, 'BEN', 10, PAL_CSS.gold, true, 22);
     this.footRank = text(this, 0, 0, '-', 18, PAL_CSS.gold, true, 22);
     this.footName = text(this, 0, 0, '', 14, THEME_CSS.text, true, 22);
     this.footLeague = text(this, 0, 0, '', 12, THEME_CSS.textSoft, true, 22);
@@ -249,22 +249,22 @@ export class LeaderboardScene extends Phaser.Scene {
       this.footRank.setText('-');
       this.footLeague.setText('');
       this.footValue.setText('');
-      this.footNote.setText(this.state === 'loading' ? 'Sıralaman yükleniyor…' : 'Sıralaman alınamadı.');
+      this.footNote.setText(this.state === 'loading' ? 'Sıralama yükleniyor…' : 'Sıralama alınamadı.');
       return;
     }
     if (me.listed && me.rank) {
       this.footRank.setText(`#${fmtInt(me.rank)}`);
       this.footLeague.setText(this._entryLeague(me));
       this.footValue.setText(this._entryValue(me));
-      this.footNote.setText(me.rank <= LEADERBOARD.size ? 'En İyi 100 içindesin' : `${fmtInt(d.total)} oyuncu arasında`);
+      this.footNote.setText(me.rank <= LEADERBOARD.size ? 'En İyi 100 içinde' : `${fmtInt(d.total)} oyuncu arasında`);
     } else {
       this.footRank.setText('-');
       this.footLeague.setText('');
       this.footValue.setText('');
       this.footNote.setText(
         this.category === 'lp'
-          ? 'Sıralamada değilsin: listeye girmek için bir Dereceli maç oyna.'
-          : 'Sıralamada değilsin: listeye girmek için bir maç oyna ve XP kazan.'
+          ? 'Sıralamada yer alınmıyor: listeye girmek için bir Dereceli maç oynanmalı.'
+          : 'Sıralamada yer alınmıyor: listeye girmek için bir maç oynanıp XP kazanılmalı.'
       );
     }
   }
@@ -289,7 +289,7 @@ export class LeaderboardScene extends Phaser.Scene {
       const msg = this.state === 'loading'
         ? 'Sıralama yükleniyor…'
         : this.errorReason === 'rate_limited'
-          ? 'Çok sık istedin, birkaç saniye sonra tekrar dene.'
+          ? 'Çok sık istek yapıldı, birkaç saniye sonra tekrar denenmeli.'
           : 'Sıralama alınamadı. Bağlantı kontrol edilip ekran yeniden açılmalı.';
       this._add(text(this, c.left + 8, y + 16, msg, 14, THEME_CSS.textSoft, false, 6));
       y += 56;

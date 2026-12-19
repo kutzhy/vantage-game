@@ -2,7 +2,7 @@
 // VANTAGE: World PvP - js/ui/Slider.js
 // Yatay kaydırıcı (Ayarlar ekranı): etiket + yüzde + iz çubuğu + köşeli tuş kolu.
 //   - İz çubuğuna dokun / sürükle; sürükleme iz dışında da sürer ve her yerde biter
-//   - Parmak için geniş görünmez dokunma alanı (en az 34 px yükseklik)
+//   - Parmak için geniş görünmez dokunma alanı (Revizyon B1: 48 px yükseklik = TOUCH.min; iz çubuğunun ortasına hizalı)
 //   - Bırakınca onRelease (EFEKT için örnek ses)
 // Kendi giriş dinleyicilerini destroy() ile temizler.
 // =====================================================================
@@ -12,6 +12,7 @@ import { PAL } from './Plates.js';
 
 export const SLIDER_TRACK_H = 8;
 export const SLIDER_HEIGHT = 44; // etiket + iz çubuğu + dokunma payı
+export const SLIDER_HIT_H = 48;  // görünmez dokunma alanı yüksekliği (Revizyon B1: eskiden 34; TOUCH.min = 48)
 
 export class Slider {
   /**
@@ -34,7 +35,7 @@ export class Slider {
     this.fill = rect(scene, 0, 0, 1, SLIDER_TRACK_H, PAL.info, 1, depth + 1);
     this.knob = scene.add.rectangle(0, 0, 14, 22, THEME.text, 1).setDepth(depth + 2);
     this.knob.setStrokeStyle(2, THEME.shadow, 1);
-    this.hit = rect(scene, 0, 0, this.w + 20, 34, 0xffffff, 0.001, depth + 3);
+    this.hit = rect(scene, 0, 0, this.w + 20, SLIDER_HIT_H, 0xffffff, 0.001, depth + 3);
     this.hit.setInteractive({ useHandCursor: true });
     this.hit.on('pointerdown', (pointer) => {
       this._drag = true;
@@ -56,8 +57,8 @@ export class Slider {
     this.val.setPosition(x + this.w, y);
     this.track.setPosition(x, y + 22).setSize(this.w, SLIDER_TRACK_H);
     this.fill.setPosition(x, y + 22);
-    this.hit.setPosition(x - 10, y + 11).setSize(this.w + 20, 34);
-    if (this.hit.input && this.hit.input.hitArea && this.hit.input.hitArea.setSize) this.hit.input.hitArea.setSize(this.w + 20, 34);
+    this.hit.setPosition(x - 10, y + 22 + SLIDER_TRACK_H / 2 - SLIDER_HIT_H / 2).setSize(this.w + 20, SLIDER_HIT_H); // iz çubuğunun ortasına hizalı
+    if (this.hit.input && this.hit.input.hitArea && this.hit.input.hitArea.setSize) this.hit.input.hitArea.setSize(this.w + 20, SLIDER_HIT_H);
     this.refresh();
   }
 

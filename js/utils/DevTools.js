@@ -16,3 +16,17 @@ export const DEV_TOOLS =
   typeof __VANTAGE_DEV_TOOLS__ === 'undefined'
     ? typeof document === 'undefined'
     : __VANTAGE_DEV_TOOLS__ === true;
+
+/**
+ * Servis modu (Auth / IAP; Revizyon F ortak yardımcı). ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_*_MODE=test bile olsa
+ * 'test' SEÇİLMEZ: 'live' döner. Geliştirmede `import.meta.env[envKey]` varsa o, yoksa 'test'.
+ * @param {string} envKey ör. 'VITE_AUTH_MODE'
+ */
+export function resolveServiceMode(envKey) {
+  if (!DEV_TOOLS) return 'live';
+  try {
+    const env = import.meta.env;
+    if (env && env[envKey]) return env[envKey];
+  } catch (_) { /* Vite dışı ortam */ }
+  return 'test';
+}

@@ -5,7 +5,8 @@
 // oyun kayıt defterine (registry) konması.
 // =====================================================================
 import Phaser from 'phaser';
-import { installCrashGuard } from './utils/CrashGuard.js';
+import './fonts.js'; // Revizyon 91: Rajdhani + Black Ops One oyunun içinde (Google Fonts CDN'i yok)
+import { installCrashGuard, guardedBoot } from './utils/CrashGuard.js';
 import { Network } from './systems/Network.js';
 import { ClientWorld } from './systems/ClientWorld.js';
 import { GameScene } from './scenes/GameScene.js';
@@ -25,6 +26,7 @@ import { RankedScene } from './scenes/RankedScene.js';
 import { LoadingScene } from './scenes/LoadingScene.js';
 import { AudioManager } from './utils/AudioManager.js';
 import { AdsService } from './utils/Ads.js';
+import { AdMob } from './utils/AdMobPlugin.js';
 import { IAPService } from './systems/IAP.js';
 import { AuthService } from './systems/Auth.js';
 import { Haptics } from './utils/Haptics.js';
@@ -44,7 +46,7 @@ const audio = new AudioManager();
 audio.attachToWorld(world);
 Haptics.attachToWorld(world);
 const ageGate = new AgeGate();
-const ads = new AdsService(world, { ageGate });
+const ads = new AdsService(world, { ageGate, adMobPlugin: AdMob }); // R99: eklenti açıkça içe aktarılır (js/utils/AdMobPlugin.js)
 if (ageGate.isOk()) ads.init(); // R92: UMP + ATT + AdMob yalnızca yaş kapısı geçildikten sonra
 ads.on('adStart', () => audio.setAdSilence(true)); // Revizyon 82: reklam ekrandayken oyun sesi kesilir
 ads.on('adEnd', () => audio.setAdSilence(false));
@@ -133,15 +135,22 @@ function hideBootScreen() {
 }
 
 async function boot() {
-  await loadFonts(2500);
-  game = new Phaser.Game(config);
-  window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
-  installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
-  installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
-  // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
+  // Yedek: açılış ekranı ne olursa olsun sonsuza dek kalmaz. Revizyon B1: beklemelerden ÖNCE kurulur.
   setTimeout(hideBootScreen, 6000);
-  applyOrientationState();
-  syncCanvasBoundsSoon();
+  // Revizyon B1: yazı tipi doğrulaması patlarsa oyun yine başlar; oyun kurulumu patlarsa sakin hata ekranı çıkar (utils/CrashGuard.js guardedBoot)
+  await guardedBoot({
+    loadFonts: () => loadFonts(2500),
+    start: () => {
+      game = new Phaser.Game(config);
+      window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
+      installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
+      installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
+      applyOrientationState();
+      syncCanvasBoundsSoon();
+    },
+    guard: crashGuard,
+    hideBoot: hideBootScreen,
+  });
 }
 
 // ---------------------------------------------------------------------

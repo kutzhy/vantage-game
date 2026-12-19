@@ -187,11 +187,6 @@ export function reportFor(report, ownerId) {
   };
 }
 
-/** Raporun belirli bir oyuncu satırı (kariyer işleme için; bomba türleri dahil). */
-export function rowOf(report, ownerId) {
-  return report.rows.find((r) => r.o === ownerId) || null;
-}
-
 /** Bu oyuncu hangi MVP kategorilerinde 1. oldu? (kariyer "MVP sayısı" için) */
 export function mvpCategoriesOf(report, ownerId) {
   return MVP_CATEGORIES.filter((c) => report.mvp[c.id] && report.mvp[c.id].o === ownerId).map((c) => c.id);

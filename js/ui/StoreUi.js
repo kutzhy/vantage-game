@@ -25,8 +25,8 @@ export const TAB_ICONS = Object.freeze({
 export const TAB = Object.freeze({
   h: 48,          // ana şerit yüksekliği (simge + 10 px yazı)
   subH: 32,
-  minW: 56,       // bir sekmenin en az genişliği (dokunma alanı hitPad ile en az 44 px)
-  pinnedW: 72,    // JETON sabit sekmesi
+  minW: 52,       // bir sekmenin en az genişliği (dokunma alanı hitPad ile en az 44 px); Revizyon 98: JETON büyüdü, diğerleri 56 -> 52
+  pinnedW: 104,   // JETON sabit sekmesi (Revizyon 98: 72 -> 104; simge + JETON + bakiye)
   gap: 2,
   shade: 12,      // "devamı var" kenar şeridi (mat, sabit; yanıp sönmez)
 });

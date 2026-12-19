@@ -3,7 +3,7 @@
 // HARİTA PANELİ (Revizyon 76): dünyanın tamamını tek bakışta gösteren, HUD'dan açılan "komuta ekranı".
 // Kalıcı ekran öğesi DEĞİL (HUD'u doldurmaz); açıkken: 1 piksel / karo mat harita (su koyu lacivert, sahipsiz kara gri-zeytin,
 // sahipli kara sahibin rengi), ince açık kamera çerçevesi, kendi üssüm için mat işaretçi. Dokunulan noktaya kamera kayar, panel kapanır.
-// Performans: kapalıyken SIFIR maliyet (doku bile çizilmez). Açıkken harita 1,5 sn'de bir yeniden boyanır (380x150 = 57 bin piksel);
+// Performans: kapalıyken SIFIR maliyet (doku bile çizilmez). Açıkken harita 1,5 sn'de bir yeniden boyanır (600x240 = 144 bin piksel);
 // çerçeve / işaretçi çizimi yalnızca iki küçük şekildir. Animasyon, parlama, neon YOK; "Hareketi azalt" için ayrı bir kol gerekmez.
 // Saf işlevler (Phaser yok) testlerde doğrudan çalışır: paintMini, miniLayout, miniTileAt, cameraFrameRect.
 // =====================================================================

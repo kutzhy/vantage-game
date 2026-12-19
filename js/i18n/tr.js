@@ -11,6 +11,9 @@ export const COMMON = Object.freeze({
   busy: 'Önceki işlem sürüyor.',
   feature_disabled: 'Bu özellik şu an kullanılamıyor.',
   maintenance: 'Bakım yapılıyor. Kısa süre sonra tekrar denenebilir.',
+  // Revizyon B2c: düğme önceden gri iken dokunulunca gösterilen sakin metinler (hitapsız)
+  server_maintenance: 'Sunucu bakımda.',
+  server_connecting: 'Sunucu bilgisi bekleniyor.',
   update_required: 'Uygulamayı güncelle.',
   no_account: 'Hesap doğrulanamadı.',
   not_enough_gold: 'Yeterli Altın yok.',
@@ -21,16 +24,6 @@ export const COMMON = Object.freeze({
 /** Tek kaynaklı uyarı başlıkları (HUD alarmı, saha yazısı, toast aynı metni kullanır). */
 export const ALERTS = Object.freeze({
   missile: 'FÜZE GELİYOR',
-});
-
-/** Buton sözlüğü: aynı işlev her yerde aynı etiket. */
-export const BTN = Object.freeze({
-  cancel: 'VAZGEÇ',
-  close: 'KAPAT',
-  buy: 'SATIN AL',
-  collect: 'TOPLA',
-  retry: 'TEKRAR DENE',
-  next: 'DEVAM ET',
 });
 
 export const TR = Object.freeze({

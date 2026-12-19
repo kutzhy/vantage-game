@@ -118,7 +118,7 @@ export function buildFatalScreen(doc, onReload) {
   h.textContent = 'BEKLENMEYEN HATA';
   h.style.cssText = 'font-size:20px;font-weight:700;letter-spacing:2px;margin-bottom:10px;';
   const p = doc.createElement('div');
-  p.textContent = 'Oyunda bir sorun oluştu. Menüye dönüp devam edebilirsin. Hata ayrıntısı bu cihazda kayıtlıdır: Ayarlar > Performans > Hata kaydı.';
+  p.textContent = 'Oyunda bir sorun oluştu. Menüye dönülüp devam edilebilir. Hata ayrıntısı bu cihazda kayıtlıdır: Ayarlar > Performans > Hata kaydı.';
   p.style.cssText = 'font-size:14px;line-height:1.4;max-width:420px;color:#aab4be;margin-bottom:16px;';
   const b = doc.createElement('button');
   b.type = 'button';
@@ -178,9 +178,17 @@ export function installCrashGuard({ win, doc, storage, reload, now = () => Date.
     win.addEventListener('unhandledrejection', onRejection);
   }
 
+  /** Yalnız kayıt (ekran açmaz): beklenen / önemsiz hatalar için (Revizyon B1: yazı tipi doğrulaması). */
+  function log(kind, err, extra = {}) {
+    const entry = makeEntry(kind, err, { ...extra, ready }, now());
+    appendCrash(storage, entry);
+    return entry;
+  }
+
   return {
     markReady() { ready = true; },
     record,
+    log,
     showFatal,
     isFatalShown: () => shown,
     dispose() {
@@ -190,4 +198,28 @@ export function installCrashGuard({ win, doc, storage, reload, now = () => Date.
       }
     },
   };
+}
+
+/**
+ * Açılışı korur (Revizyon B1; main.js boot()).
+ *  - loadFonts patlarsa: yalnız KAYIT düşülür, oyun yine başlar (yazı tipleri paketin içinde; bu adım yalnız doğrulamadır).
+ *  - start() (Phaser oyununun kurulumu) patlarsa: hata kaydı + sakin hata ekranı + açılış ekranı kapanır; sonsuz açılış ekranı kalmaz.
+ * @param {{loadFonts:()=>Promise<any>, start:()=>void, guard:{log:Function, record:Function, showFatal:Function}, hideBoot:()=>void}} o
+ * @returns {Promise<boolean>} oyun başladı mı
+ */
+export async function guardedBoot({ loadFonts, start, guard, hideBoot }) {
+  try {
+    await loadFonts();
+  } catch (err) {
+    try { guard.log('boot', err, { at: 'loadFonts' }); } catch (_) { /* yok say */ }
+  }
+  try {
+    start();
+    return true;
+  } catch (err) {
+    try { guard.record('boot', err, { at: 'start' }); } catch (_) { /* yok say */ }
+    try { guard.showFatal(); } catch (_) { /* yok say */ }
+    try { hideBoot(); } catch (_) { /* yok say */ }
+    return false;
+  }
 }

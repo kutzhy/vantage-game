@@ -11,13 +11,18 @@
 import { MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { BIOME_TINT } from './Theme.js';
 
-const LAT_TOP = 83;      // Map.js ile aynı projeksiyon (1 karo ~ 1,5 derece)
-const LAT_STEP = 1.5;
+const LAT_TOP = 83;      // Map.js ile aynı projeksiyon (Revizyon D+1: enlem artık MAP_HEIGHT'tan hesaplanır)
+const LAT_BOTTOM = -58; // Map.js ile aynı
+/** Gürültü ölçeği: biyom lekeleri eski 380 karo genişlikteki harita ile dünya oranında aynı boyda kalır. */
+const NOISE_SCALE = MAP_WIDTH / 380;
 
 // ---------------------------------------------------------------------
 // BİYOM (yalnızca görsel): 0 = ova/çimen, 1 = orman, 2 = çöl, 3 = dağ, -1 = su
 // ---------------------------------------------------------------------
-export const BIOME = Object.freeze({ WATER: -1, GRASS: 0, FOREST: 1, DESERT: 2, MOUNTAIN: 3 });
+export const BIOME = Object.freeze({ WATER: -1, GRASS: 0, FOREST: 1, DESERT: 2, MOUNTAIN: 3, POLAR: 4 });
+/** Revizyon D 4-C: kutup biyomu eşiği (derece). Kenar, nem gürültüsüyle +-POLAR_JITTER derece oynar (düz çizgi olmasın). */
+export const POLAR_LAT = 66;
+export const POLAR_JITTER = 2;
 
 export function hash2(x, y) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263);
@@ -58,7 +63,8 @@ export function tileBaseRgb(x, y, terrain, table, waterDist = 0, coastal = false
   const biome = biomeAt(x, y, terrain);
   const tint = biome === BIOME.FOREST ? BIOME_TINT.forest
     : biome === BIOME.DESERT ? BIOME_TINT.desert
-      : biome === BIOME.MOUNTAIN ? BIOME_TINT.mountain : null;
+      : biome === BIOME.MOUNTAIN ? BIOME_TINT.mountain
+        : biome === BIOME.POLAR ? BIOME_TINT.polar : null;
   let out = rgb;
   if (tint) {
     out = [
@@ -106,13 +112,23 @@ export function computeWaterDistance(map) {
   return dist;
 }
 
+/** Varsayılan arazi renk tablosu (MapRenderer ve sunucu renk dağıtımı aynı tabloyu kullanır). */
+export const DEFAULT_TERRAIN_TABLE = Object.freeze({
+  [TERRAIN.WATER]: [21, 63, 94],
+  [TERRAIN.PLAIN]: [136, 156, 110],
+  [TERRAIN.HIGHLAND]: [147, 135, 102],
+  [TERRAIN.STRAIT]: [213, 202, 159],
+});
+
 /** Karonun biyomu (deterministik; sunucu ve istemci aynı sonucu verir). */
 export function biomeAt(x, y, terrain) {
   if (terrain === TERRAIN.WATER) return BIOME.WATER;
   if (terrain === TERRAIN.HIGHLAND) return BIOME.MOUNTAIN;
-  const lat = LAT_TOP - (y + 0.5) * LAT_STEP;
+  // Revizyon D+1: GERÇEK enlem (Map.js tileToLonLat ile aynı projeksiyon). Eskiden 1,5 derece / karo sanılıyordu: kuşaklar kaymıştı.
+  const lat = LAT_TOP - ((y + 0.5) / MAP_HEIGHT) * (LAT_TOP - LAT_BOTTOM);
   const alat = Math.abs(lat);
-  const m = valueNoise(x / 8 + 40, y / 8 + 17) * 0.65 + valueNoise(x / 3.2, y / 3.2) * 0.35; // 0..1 nem
+  const m = valueNoise(x / (8 * NOISE_SCALE) + 40, y / (8 * NOISE_SCALE) + 17) * 0.65 + valueNoise(x / (3.2 * NOISE_SCALE), y / (3.2 * NOISE_SCALE)) * 0.35; // 0..1 nem
+  if (alat >= POLAR_LAT + (m - 0.5) * 2 * POLAR_JITTER) return BIOME.POLAR;       // Revizyon D 4-C: kar / buz (yayla yukarıda dağ kaldı)
   if (alat >= 12 && alat <= 36) {                    // subtropik kuşak: çöl ağırlıklı
     if (m < 0.6) return BIOME.DESERT;
     return m > 0.82 ? BIOME.FOREST : BIOME.GRASS;

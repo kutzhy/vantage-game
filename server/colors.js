@@ -7,7 +7,8 @@
 // Her palet rengi tam bir kez kullanılır (renkler oda içinde benzersiz kalır). İnsanlar önce renk seçer: en ayrışan
 // renkler onlara düşer.
 // =====================================================================
-import { deltaE, mixOver } from '../js/data/colorMath.js';
+import { rgbToLab, hexToInt } from '../js/data/colorMath.js';
+import { adaptRgb, simulateRgb } from '../js/data/colorblind.js';
 
 export const COLOR_ASSIGN = Object.freeze({
   // Bu uzaklığın (ΔE, zeminle karışmış renkler) altındaki çift "çok benzer" sayılır ve ceza alır.
@@ -20,27 +21,89 @@ export const COLOR_ASSIGN = Object.freeze({
   maxPasses: 12,
   // Karo üzerindeki oyuncu rengi bu zeminle %80 karışır (GameScene._paintTile ile aynı).
   baseLand: 0x889c6e,
+  // Revizyon D 6-B: gerçek harita karışımı (MapRenderer.OWN_MIX) ve renk körlüğü (protan / deutan / tritan) ölçütleri.
+  // Renk körlüğünde ΔE doğal olarak küçülür: hedef daha düşük (12), cezası normal görüşün cezasının cvdWeight katı.
+  ownMix: 0.76,
+  wantDeltaECvd: 12,
+  cvdWeight: 0.35,
 });
+
+/** Renk körlüğü kipleri (istemci Ayarlar > Renk körlüğü ile aynı adlar). */
+export const CVD_MODES = Object.freeze(['protan', 'deutan', 'tritan']);
+
+const mixInt = (c, base, k) => {
+  const ch = (sh) => Math.round(((c >> sh) & 255) * k + ((base >> sh) & 255) * (1 - k));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+const toInt = (rgb) => (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
 
 /**
  * @param {{key:any, tile:number, human:boolean, slot:number}[]} entries Oyuncular (başlangıç karosu ile)
  * @param {string[]} palette Palet (hex dizeleri)
  * @param {number} mapWidth Harita genişliği (karo)
+ * @param {{baseAt?:(tile:number)=>number, cvd?:boolean}} [opts] Revizyon D 6-B: baseAt = başlangıç karosunun GERÇEK taban rengi
+ *   (biyom tonlu, 0xRRGGBB); cvd = renk körlüğü simülasyonu da hesaba katılsın. Verilmezse eski davranış (sabit zemin, yalnız normal görüş).
  * @returns {Map<any,string>} key -> renk (her palet rengi en çok bir kez)
  */
-export function assignSpawnColors(entries, palette, mapWidth) {
+export function assignSpawnColors(entries, palette, mapWidth, opts = null) {
   const out = new Map();
   if (!Array.isArray(entries) || !entries.length || !Array.isArray(palette) || !palette.length) return out;
-  const eff = palette.map((c) => mixOver(c, COLOR_ASSIGN.baseLand));
   const n = palette.length;
-  const de = [];
-  for (let i = 0; i < n; i++) {
-    de.push(new Float64Array(n));
-    for (let j = 0; j < n; j++) de[i][j] = i === j ? 0 : deltaE(eff[i], eff[j]);
-  }
+  const useBase = !!(opts && typeof opts.baseAt === 'function');
+  const useCvd = !!(opts && opts.cvd && useBase);
+  const mixK = useBase ? COLOR_ASSIGN.ownMix : 0.8;
+  const palInt = palette.map((c) => hexToInt(c));
+  // Taban sınıfları: aynı taban rengine sahip başlangıçlar tek ceza matrisini paylaşır (tembel hesap)
+  const baseList = [];
+  const classOfBase = new Map();
+  const classFor = (base) => {
+    let k = classOfBase.get(base);
+    if (k === undefined) { k = baseList.length; baseList.push(base); classOfBase.set(base, k); }
+    return k;
+  };
+  const labCache = new Map();
+  const labsFor = (cls, mode) => {
+    const key = cls * 4 + mode;
+    let arr = labCache.get(key);
+    if (arr) return arr;
+    arr = palInt.map((c) => {
+      if (mode === 0) return rgbToLab(mixInt(c, baseList[cls], mixK));
+      const m = CVD_MODES[mode - 1];
+      const ad = toInt(adaptRgb([(c >> 16) & 255, (c >> 8) & 255, c & 255], m));
+      const mixed = mixInt(ad, baseList[cls], mixK);
+      return rgbToLab(toInt(simulateRgb([(mixed >> 16) & 255, (mixed >> 8) & 255, mixed & 255], m)));
+    });
+    labCache.set(key, arr);
+    return arr;
+  };
+  const labD = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const penCache = [];
+  /** (sınıf A, sınıf B) için n*n ceza matrisi: ci A'nın rengi, cj B'nin rengi. */
+  const penMatrix = (ca, cb) => {
+    const key = ca * 64 + cb;
+    let mat = penCache[key];
+    if (mat) return mat;
+    mat = new Float64Array(n * n);
+    const modes = useCvd ? 4 : 1;
+    for (let mode = 0; mode < modes; mode++) {
+      const la = labsFor(ca, mode);
+      const lb = labsFor(cb, mode);
+      const want = mode === 0 ? COLOR_ASSIGN.wantDeltaE : COLOR_ASSIGN.wantDeltaECvd;
+      const w = mode === 0 ? 1 : COLOR_ASSIGN.cvdWeight;
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < n; j++) {
+          const gap = want - (i === j ? 0 : labD(la[i], lb[j]));
+          if (gap > 0) mat[i * n + j] += w * gap * gap;
+        }
+      }
+    }
+    penCache[key] = mat;
+    return mat;
+  };
   // insanlar önce, sonra slot sırası
   const order = [...entries].sort((a, b) => (a.human === b.human ? a.slot - b.slot : a.human ? -1 : 1));
   const m = order.length;
+  const cls = order.map((e) => classFor(useBase ? (Number(opts.baseAt(e.tile)) | 0) : COLOR_ASSIGN.baseLand));
   const px = order.map((e) => e.tile % mapWidth);
   const py = order.map((e) => (e.tile / mapWidth) | 0);
   // Komşu çiftlerin ağırlığı (yakın = ağır); yarıçap dışı 0
@@ -53,10 +116,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
       weight[i][j] = d >= COLOR_ASSIGN.neighborRadius ? 0 : 0.25 + (1 - d / COLOR_ASSIGN.neighborRadius);
     }
   }
-  const pen = (ci, cj) => {
-    const gap = COLOR_ASSIGN.wantDeltaE - de[ci][cj];
-    return gap > 0 ? gap * gap : 0;
-  };
+  const pen = (i, j, ci, cj) => penMatrix(cls[i], cls[j])[ci * n + cj];
 
   // 1) Açgözlü ilk dağıtım (insanlar önce, her renk bir kez)
   const colorOf = new Int32Array(m).fill(-1);
@@ -67,7 +127,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
     for (let ci = 0; ci < n; ci++) {
       if (used.has(ci)) continue;
       let cost = ci * COLOR_ASSIGN.indexBias;
-      for (let j = 0; j < i; j++) if (weight[i][j] > 0) cost += weight[i][j] * pen(ci, colorOf[j]);
+      for (let j = 0; j < i; j++) if (weight[i][j] > 0) cost += weight[i][j] * pen(i, j, ci, colorOf[j]);
       if (cost < bestCost) { bestCost = cost; best = ci; }
     }
     if (best < 0) best = i % n; // palet tükendi (60'tan fazla oyuncu): renk tekrar kullanılır
@@ -78,7 +138,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
   // 2) Yerel iyileştirme: iki oyuncunun (ya da oyuncu ile kullanılmayan rengin) renklerini değiş tokuş et
   const playerCost = (i, ci) => {
     let c = 0;
-    for (let j = 0; j < m; j++) if (j !== i && weight[i][j] > 0) c += weight[i][j] * pen(ci, colorOf[j]);
+    for (let j = 0; j < m; j++) if (j !== i && weight[i][j] > 0) c += weight[i][j] * pen(i, j, ci, colorOf[j]);
     return c;
   };
   for (let pass = 0; pass < COLOR_ASSIGN.maxPasses; pass++) {

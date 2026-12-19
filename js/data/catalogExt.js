@@ -66,7 +66,6 @@ export const COLORWAYS = Object.freeze({
   gul: Object.freeze(['Gül', 0xe88aa0, 0x8a3a50]),
 });
 
-const cw = (key) => COLORWAYS[key];
 /** Renk yolundan sevk satırı: [anahtar, ad, renk1, renk2]. */
 const ways = (keys) => keys.map((k) => ({ key: k, name: COLORWAYS[k][0], c1: COLORWAYS[k][1], c2: COLORWAYS[k][2] }));
 
@@ -78,60 +77,60 @@ const emblemBlock = (rarity, rows) => rows.map(([id, name, icon, color]) => [id,
 export const EMBLEMS_EXT = Object.freeze([
   // TEMEL
   ...emblemBlock('basic', [
-    ['rooster', 'Horoz', '🐓', 0xd08a52], ['hound', 'Av Köpeği', '🐕', 0xa8855a], ['cat', 'Kedi', '🐈', 0x9aa3ad],
-    ['duck', 'Yaban Ördeği', '🦆', 0x6aa070], ['fish', 'Balık', '🐟', 0x5aa9e6], ['pine', 'Çam', '🌲', 0x3f8a4a],
-    ['cactus', 'Kaktüs', '🌵', 0x7a9a4a], ['mountain', 'Dağ', '⛰️', 0x8a94a0], ['bell', 'Çan', '🔔', 0xd6b25a],
-    ['key', 'Anahtar', '🔑', 0xc8a85a], ['target', 'Hedef', '🎯', 0xc84a4a], ['brick', 'Tuğla', '🧱', 0xb45f3c],
-    ['camp', 'Kamp', '⛺', 0x9a8a5a], ['wheat', 'Başak', '🌾', 0xd6b25a], ['leaf', 'Yaprak', '🍂', 0xb4783a],
-    ['shell', 'Deniz Kabuğu', '🐚', 0xe0c8a8], ['magnet', 'Mıknatıs', '🧲', 0xc84a4a], ['wrench', 'İngiliz Anahtarı', '🔧', 0x9aa3ad],
-    ['gear', 'Dişli', '⚙️', 0x8a94a0], ['pickaxe', 'Kazma', '⛏️', 0x9a8a7a],
+    ['rooster', 'Horoz', 'eg_rooster', 0xd08a52], ['hound', 'Av Köpeği', 'eg_dog', 0xa8855a], ['cat', 'Kedi', 'eg_cat', 0x9aa3ad],
+    ['duck', 'Yaban Ördeği', 'eg_duck', 0x6aa070], ['fish', 'Balık', 'eg_fish', 0x5aa9e6], ['pine', 'Çam', 'eg_pine', 0x3f8a4a],
+    ['cactus', 'Kaktüs', 'eg_cactus', 0x7a9a4a], ['mountain', 'Dağ', 'eg_mountain', 0x8a94a0], ['bell', 'Çan', 'eg_bell', 0xd6b25a],
+    ['key', 'Anahtar', 'eg_key', 0xc8a85a], ['target', 'Hedef', 'eg_target', 0xc84a4a], ['brick', 'Tuğla', 'eg_brick', 0xb45f3c],
+    ['camp', 'Kamp', 'eg_tent', 0x9a8a5a], ['wheat', 'Başak', 'eg_wheat', 0xd6b25a], ['leaf', 'Yaprak', 'eg_leaf', 0xb4783a],
+    ['shell', 'Deniz Kabuğu', 'eg_shell', 0xe0c8a8], ['magnet', 'Mıknatıs', 'eg_magnet', 0xc84a4a], ['wrench', 'İngiliz Anahtarı', 'eg_wrench', 0x9aa3ad],
+    ['gear', 'Dişli', 'eg_gear', 0x8a94a0], ['pickaxe', 'Kazma', 'eg_pickaxe', 0x9a8a7a],
   ]),
   // YAYGIN
   ...emblemBlock('common', [
-    ['swan', 'Kuğu', '🦢', 0xe6edf3], ['squirrel', 'Sincap', '🐿️', 0xc08a4a], ['hedgehog', 'Kirpi', '🦔', 0xa8855a],
-    ['kangaroo', 'Kanguru', '🦘', 0xc4955a], ['giraffe', 'Zürafa', '🦒', 0xe0b36a], ['bull', 'Boğa', '🐂', 0xa8651f],
-    ['gorilla', 'Goril', '🦍', 0x6b7280], ['monkey', 'Maymun', '🐒', 0xa8855a], ['zebra', 'Zebra', '🦓', 0xe6edf3],
-    ['parrot', 'Papağan', '🦜', 0x3ddc97], ['flamingo', 'Flamingo', '🦩', 0xf08ab8], ['penguin', 'Penguen', '🐧', 0x7dd3fc],
-    ['turtle', 'Kaplumbağa', '🐢', 0x4caf6a], ['crab', 'Yengeç', '🦀', 0xe0453a], ['lobster', 'Istakoz', '🦞', 0xd04a3a],
-    ['dolphin', 'Yunus', '🐬', 0x38bdf8], ['whale', 'Balina', '🐋', 0x5aa9e6], ['lizard', 'Kertenkele', '🦎', 0x84cc16],
-    ['bee', 'Arı', '🐝', 0xf5b83d], ['butterfly', 'Kelebek', '🦋', 0x7dd3fc], ['ant', 'Karınca', '🐜', 0xb45f3c],
-    ['palm', 'Palmiye', '🌴', 0x3f8a4a], ['maple', 'Akçaağaç', '🍁', 0xd0603a], ['sunflower', 'Ayçiçeği', '🌻', 0xf5b83d],
-    ['bolt2', 'Cıvata', '🔩', 0x9aa3ad], ['pin', 'İğne', '📍', 0xe0453a], ['nazar', 'Nazar', '🧿', 0x3b82f6],
-    ['hammer', 'Çekiç', '🔨', 0x9a8a7a], ['axe', 'Balta', '🪓', 0xb4783a], ['lantern', 'Fener', '🏮', 0xe0453a],
+    ['swan', 'Kuğu', 'eg_swan', 0xe6edf3], ['squirrel', 'Sincap', 'eg_squirrel', 0xc08a4a], ['hedgehog', 'Kirpi', 'eg_hedgehog', 0xa8855a],
+    ['kangaroo', 'Kanguru', 'eg_kangaroo', 0xc4955a], ['giraffe', 'Zürafa', 'eg_giraffe', 0xe0b36a], ['bull', 'Boğa', 'eg_bull', 0xa8651f],
+    ['gorilla', 'Goril', 'eg_gorilla', 0x6b7280], ['monkey', 'Maymun', 'eg_monkey', 0xa8855a], ['zebra', 'Zebra', 'eg_zebra', 0xe6edf3],
+    ['parrot', 'Papağan', 'eg_parrot', 0x3ddc97], ['flamingo', 'Flamingo', 'eg_flamingo', 0xf08ab8], ['penguin', 'Penguen', 'eg_penguin', 0x7dd3fc],
+    ['turtle', 'Kaplumbağa', 'eg_turtle', 0x4caf6a], ['crab', 'Yengeç', 'eg_crab', 0xe0453a], ['lobster', 'Istakoz', 'eg_lobster', 0xd04a3a],
+    ['dolphin', 'Yunus', 'eg_dolphin', 0x38bdf8], ['whale', 'Balina', 'eg_whale', 0x5aa9e6], ['lizard', 'Kertenkele', 'eg_lizard', 0x84cc16],
+    ['bee', 'Arı', 'eg_bee', 0xf5b83d], ['butterfly', 'Kelebek', 'eg_butterfly', 0x7dd3fc], ['ant', 'Karınca', 'eg_ant', 0xb45f3c],
+    ['palm', 'Palmiye', 'eg_palm', 0x3f8a4a], ['maple', 'Akçaağaç', 'eg_maple', 0xd0603a], ['sunflower', 'Ayçiçeği', 'eg_sunflower', 0xf5b83d],
+    ['bolt2', 'Cıvata', 'eg_nutbolt', 0x9aa3ad], ['pin', 'İğne', 'eg_pin', 0xe0453a], ['nazar', 'Nazar', 'eg_evileye', 0x3b82f6],
+    ['hammer', 'Çekiç', 'eg_hammer', 0x9a8a7a], ['axe', 'Balta', 'eg_axe', 0xb4783a], ['lantern', 'Fener', 'eg_lantern', 0xe0453a],
   ]),
   // NADİR
   ...emblemBlock('rare', [
-    ['peacock', 'Tavus', '🦚', 0x2ec4c4], ['trex', 'Dev Sürüngen', '🦖', 0x6aa070], ['sauropod', 'Uzun Boyun', '🦕', 0x4caf6a],
-    ['unicorn', 'Tek Boynuz', '🦄', 0xe0c0f0], ['pufferfish', 'Kirpi Balığı', '🐡', 0xd6b25a], ['squid', 'Mürekkep Balığı', '🦑', 0xb06bff],
-    ['dove', 'Güvercin', '🕊️', 0xe6edf3], ['hammerpick', 'Çekiç ve Kazma', '⚒️', 0x9aa3ad], ['tools', 'Alet Takımı', '🛠️', 0x8aa0b8],
-    ['firecracker', 'Fişek', '🧨', 0xe0453a], ['fist', 'Yumruk', '🥊', 0xc84a4a], ['canoe', 'Kano', '🛶', 0xb4783a],
-    ['sailboat', 'Yelkenli', '⛵', 0x7dd3fc], ['ship', 'Muharebe Gemisi', '🚢', 0x8aa0b8], ['plane', 'Uçak', '✈️', 0xcbd5e1],
-    ['heli', 'Helikopter', '🚁', 0x6aa070], ['train', 'Lokomotif', '🚂', 0x6b7280], ['motorbike', 'Motosiklet', '🏍️', 0xe0453a],
-    ['tractor', 'Traktör', '🚜', 0xc8a85a], ['blast', 'Patlama', '💥', 0xf08a2a], ['scale', 'Terazi', '⚖️', 0xd6b25a],
-    ['orb', 'Küre', '🔮', 0xb06bff], ['telescope', 'Dürbün', '🔬', 0x9aa3ad], ['hourglass', 'Kum Saati', '⏳', 0xd6b25a],
-    ['amphora', 'Amfora', '🏺', 0x9a8a7a], ['tent', 'Karargâh Çadırı', '🎪', 0xe0453a], ['ring', 'Mühür Yüzüğü', '💍', 0xf5b83d],
-    ['anchor2', 'Gemi Çapası', '🛟', 0xe0453a], ['badge', 'Rozet', '🏵️', 0xd6b25a], ['rosette', 'Madalya Gülü', '🎗️', 0xe0453a],
-    ['fireext', 'Yangın Tüpü', '🧯', 0xe0453a], ['radio', 'Telsiz', '📻', 0x8a94a0], ['binoc', 'Çift Dürbün', '🔎', 0x9aa3ad],
+    ['peacock', 'Tavus', 'eg_peacock', 0x2ec4c4], ['trex', 'Dev Sürüngen', 'eg_trex', 0x6aa070], ['sauropod', 'Uzun Boyun', 'eg_sauropod', 0x4caf6a],
+    ['unicorn', 'Tek Boynuz', 'eg_unicorn', 0xe0c0f0], ['pufferfish', 'Kirpi Balığı', 'eg_puffer', 0xd6b25a], ['squid', 'Mürekkep Balığı', 'eg_squid', 0xb06bff],
+    ['dove', 'Güvercin', 'eg_dove', 0xe6edf3], ['hammerpick', 'Çekiç ve Kazma', 'eg_pickhammer', 0x9aa3ad], ['tools', 'Alet Takımı', 'eg_tools', 0x8aa0b8],
+    ['firecracker', 'Fişek', 'eg_dynamite', 0xe0453a], ['fist', 'Yumruk', 'eg_glove', 0xc84a4a], ['canoe', 'Kano', 'eg_canoe', 0xb4783a],
+    ['sailboat', 'Yelkenli', 'eg_sailboat', 0x7dd3fc], ['ship', 'Muharebe Gemisi', 'eg_ship', 0x8aa0b8], ['plane', 'Uçak', 'eg_airplane', 0xcbd5e1],
+    ['heli', 'Helikopter', 'eg_heli', 0x6aa070], ['train', 'Lokomotif', 'eg_train', 0x6b7280], ['motorbike', 'Motosiklet', 'eg_motorbike', 0xe0453a],
+    ['tractor', 'Traktör', 'eg_tractor', 0xc8a85a], ['blast', 'Patlama', 'eg_blast', 0xf08a2a], ['scale', 'Terazi', 'eg_scales', 0xd6b25a],
+    ['orb', 'Küre', 'eg_crystal', 0xb06bff], ['telescope', 'Dürbün', 'eg_microscope', 0x9aa3ad], ['hourglass', 'Kum Saati', 'eg_hourglass', 0xd6b25a],
+    ['amphora', 'Amfora', 'eg_amphora', 0x9a8a7a], ['tent', 'Karargâh Çadırı', 'eg_circus', 0xe0453a], ['ring', 'Mühür Yüzüğü', 'eg_ring', 0xf5b83d],
+    ['anchor2', 'Gemi Çapası', 'eg_lifebuoy', 0xe0453a], ['badge', 'Rozet', 'eg_rosette', 0xd6b25a], ['rosette', 'Madalya Gülü', 'eg_awareness', 0xe0453a],
+    ['fireext', 'Yangın Tüpü', 'eg_extinguisher', 0xe0453a], ['radio', 'Telsiz', 'eg_radio', 0x8a94a0], ['binoc', 'Çift Dürbün', 'eg_magnifier', 0x9aa3ad],
   ]),
   // DESTANSI
   ...emblemBlock('epic', [
-    ['sparkles', 'Kıvılcım Yağmuru', '✨', 0xffd37a], ['swirl', 'Girdap', '🌀', 0x38bdf8], ['thunder', 'Gök Gürültüsü', '🌩️', 0xfde047],
-    ['newmoon', 'Kararan Ay', '🌘', 0x7c3aed], ['fullmoon', 'Dolunay', '🌕', 0xffe29a], ['ufo', 'Uçan Daire', '🛸', 0x4df0ff],
-    ['dna', 'Zincir', '🧬', 0x3ddc97], ['atom', 'Atom Çekirdeği', '⚛️', 0x4df0ff], ['fireworks', 'Havai Fişek', '🎆', 0xff4dd2],
-    ['sparkler', 'Meşale Yağmuru', '🎇', 0xf5b83d], ['crossbones', 'Çarpraz Kemik', '☠️', 0xe5e7eb], ['eye', 'Göz', '👁️', 0xa78bfa],
-    ['candle', 'Mum', '🕯️', 0xffb066], ['rainbow', 'Gökkuşağı', '🌈', 0xff9a5a], ['sunrise', 'Şafak', '🌅', 0xff9a5a],
-    ['mask', 'Maske', '🎭', 0xe0245e], ['vase', 'Kadim Vazo', '⚱️', 0xd08a52], ['snowman', 'Kardan Adam', '⛄', 0xbfeaff],
-    ['meridian', 'Meridyen', '🌐', 0x5aa9e6], ['fogwall', 'Sis Duvarı', '🌫️', 0x2ec4c4], ['lightbulb', 'Parlak Fikir', '💡', 0xfde047],
-    ['hourglass2', 'Kader Saati', '⌛', 0xb06bff], ['stars3', 'Üç Yıldız', '💫', 0xffd37a], ['bell2', 'Savaş Çanı', '🛎️', 0xf5b83d],
-    ['flagcheck', 'Bitiş Bayrağı', '🏁', 0xe6edf3], ['barricade', 'Barikat', '🚧', 0xe0245e], ['gemstone', 'Mavi Elmas', '🔷', 0xb06bff],
-    ['blackhole', 'Kara Delik', '⚫', 0x9aa3ad],
+    ['sparkles', 'Kıvılcım Yağmuru', 'eg_sparkles', 0xffd37a], ['swirl', 'Girdap', 'eg_cyclone', 0x38bdf8], ['thunder', 'Gök Gürültüsü', 'eg_storm', 0xfde047],
+    ['newmoon', 'Kararan Ay', 'eg_moonwane', 0x7c3aed], ['fullmoon', 'Dolunay', 'eg_moonfull', 0xffe29a], ['ufo', 'Uçan Daire', 'eg_ufo', 0x4df0ff],
+    ['dna', 'Zincir', 'eg_dna', 0x3ddc97], ['atom', 'Atom Çekirdeği', 'eg_atom', 0x4df0ff], ['fireworks', 'Havai Fişek', 'eg_fireworks', 0xff4dd2],
+    ['sparkler', 'Meşale Yağmuru', 'eg_sparkler', 0xf5b83d], ['crossbones', 'Çarpraz Kemik', 'eg_skullbones', 0xe5e7eb], ['eye', 'Göz', 'eg_eye', 0xa78bfa],
+    ['candle', 'Mum', 'eg_candle', 0xffb066], ['rainbow', 'Gökkuşağı', 'eg_rainbow', 0xff9a5a], ['sunrise', 'Şafak', 'eg_sunrise', 0xff9a5a],
+    ['mask', 'Maske', 'eg_mask', 0xe0245e], ['vase', 'Kadim Vazo', 'eg_urn', 0xd08a52], ['snowman', 'Kardan Adam', 'eg_snowman', 0xbfeaff],
+    ['meridian', 'Meridyen', 'eg_meridian', 0x5aa9e6], ['fogwall', 'Sis Duvarı', 'eg_fog', 0x2ec4c4], ['lightbulb', 'Parlak Fikir', 'eg_bulb', 0xfde047],
+    ['hourglass2', 'Kader Saati', 'eg_hourglass2', 0xb06bff], ['stars3', 'Üç Yıldız', 'eg_dizzy', 0xffd37a], ['bell2', 'Savaş Çanı', 'eg_servicebell', 0xf5b83d],
+    ['flagcheck', 'Bitiş Bayrağı', 'eg_chequered', 0xe6edf3], ['barricade', 'Barikat', 'eg_barrier', 0xe0245e], ['gemstone', 'Mavi Elmas', 'eg_bluediamond', 0xb06bff],
+    ['blackhole', 'Kara Delik', 'eg_blackcircle', 0x9aa3ad],
   ]),
   // EFSANEVİ
   ...emblemBlock('legendary', [
-    ['dawnpeak', 'Yüce Zirve', '🏔️', 0xbfeaff], ['mountainrise', 'Doruk Şafağı', '🌄', 0xffb066], ['moonview', 'Ay Seyri', '🎑', 0xffb066],
-    ['hourglass3', 'Zamanın Efendisi', '⏰', 0xf5b83d], ['sunburst', 'Güneş Patlaması', '🌞', 0xffd37a], ['fullstar', 'Parlak Yıldız', '🔆', 0xfff3b0],
-    ['phoenix', 'Anka', '🐦', 0xff7a1a], ['juggernaut', 'Dev Heykel', '🗽', 0xf5b83d], ['pegasus', 'Kanatlı At', '🐴', 0xe6edf3],
-    ['titan', 'Titan', '💪', 0xf5b83d],
+    ['dawnpeak', 'Yüce Zirve', 'eg_snowpeak', 0xbfeaff], ['mountainrise', 'Doruk Şafağı', 'eg_dawnhills', 0xffb066], ['moonview', 'Ay Seyri', 'eg_moonview', 0xffb066],
+    ['hourglass3', 'Zamanın Efendisi', 'eg_alarm', 0xf5b83d], ['sunburst', 'Güneş Patlaması', 'eg_sunface', 0xffd37a], ['fullstar', 'Parlak Yıldız', 'eg_brightbtn', 0xfff3b0],
+    ['phoenix', 'Anka', 'eg_bird', 0xff7a1a], ['juggernaut', 'Dev Heykel', 'eg_liberty', 0xf5b83d], ['pegasus', 'Kanatlı At', 'eg_horse', 0xe6edf3],
+    ['titan', 'Titan', 'eg_biceps', 0xf5b83d],
   ]),
 ]);
 
@@ -227,9 +226,6 @@ export const PATTERNS_EXT = Object.freeze([
   ['rings', 'Halkalar', 'epic'],
   ['stars', 'Yıldızlı Gece', 'legendary'],
 ]);
-
-/** Ultra setlerin MİTİK desenleri için ek çizim türleri (ürünleri ULTRA_THEMES'tan üretilir; burada yalnızca tür listesi). */
-export const ULTRA_PATTERN_KINDS = Object.freeze(['embers', 'frost', 'void']);
 
 // ---------------------------------------------------------------------
 // BOMBA EFEKTLERİ: parçacık şekli x renk yolu
@@ -481,25 +477,25 @@ export const SHIPS_EXT = Object.freeze([
  */
 export const ULTRA_THEMES = Object.freeze([
   Object.freeze({
-    id: 'ultra_kizil', name: 'Kızıl Hükümdar', icon: '🐉', color: 0xe0245e, way: 'yakut', way2: 'lav',
-    emblem: ['Kızıl Ejder', '🐲'], frameKind: 'plasma', borderName: 'Kızıl Hükümdar Hattı', trailName: 'Kızıl Hükümdar İzi',
+    id: 'ultra_kizil', name: 'Kızıl Hükümdar', icon: 'eg_dragon', color: 0xe0245e, way: 'yakut', way2: 'lav',
+    emblem: ['Kızıl Ejder', 'eg_dragon2'], frameKind: 'plasma', borderName: 'Kızıl Hükümdar Hattı', trailName: 'Kızıl Hükümdar İzi',
     pattern: 'embers', blastShape: 'ring', victoryShape: 'flame', elimShape: 'ash', cardKind: 'flame', shipKind: 'glow', title: 'Kızıl Hükümdar',
   }),
   Object.freeze({
-    id: 'ultra_buzul', name: 'Kutup Egemeni', icon: '🧊', color: 0xbfeaff, way: 'buz', way2: 'safir',
-    emblem: ['Kutup Zirvesi', '🧊'], frameKind: 'plasma', borderName: 'Kutup Egemeni Hattı', trailName: 'Kutup Egemeni İzi',
+    id: 'ultra_buzul', name: 'Kutup Egemeni', icon: 'eg_ice', color: 0xbfeaff, way: 'buz', way2: 'safir',
+    emblem: ['Kutup Zirvesi', 'eg_ice'], frameKind: 'plasma', borderName: 'Kutup Egemeni Hattı', trailName: 'Kutup Egemeni İzi',
     pattern: 'frost', blastShape: 'snow', victoryShape: 'firework', elimShape: 'shatter', cardKind: 'aurora', shipKind: 'ornate', title: 'Kutup Egemeni',
   }),
   Object.freeze({
-    id: 'ultra_gece', name: 'Gece Hâkimi', icon: '🌑', color: 0xb06bff, way: 'ametist', way2: 'obsidyen',
-    emblem: ['Karanlık Hâkimiyet', '🌑'], frameKind: 'royal', borderName: 'Gece Hâkimi Hattı', trailName: 'Gece Hâkimi İzi',
+    id: 'ultra_gece', name: 'Gece Hâkimi', icon: 'eg_newmoon', color: 0xb06bff, way: 'ametist', way2: 'obsidyen',
+    emblem: ['Karanlık Hâkimiyet', 'eg_newmoon'], frameKind: 'royal', borderName: 'Gece Hâkimi Hattı', trailName: 'Gece Hâkimi İzi',
     pattern: 'void', blastShape: 'star', victoryShape: 'storm', elimShape: 'glitch', cardKind: 'galaxy', shipKind: 'glow', title: 'Gece Hâkimi',
   }),
 ]);
 
 /** Tekil MİTİK ürünler (ultra set dışı): slot başına 2 tane. */
 export const MYTHIC_SINGLES = Object.freeze({
-  emblem: Object.freeze([['mythic_sun', 'Gümüş Ay', 'mythic', '🌝', 0xffd37a], ['mythic_wing', 'Kutsal Işık', 'mythic', '🌤️', 0xfff3b0]]),
+  emblem: Object.freeze([['mythic_sun', 'Gümüş Ay', 'mythic', 'eg_moonface', 0xffd37a], ['mythic_wing', 'Kutsal Işık', 'mythic', 'eg_suncloud', 0xfff3b0]]),
   frame: Object.freeze([['mythic_aurum', 'Mitik Yaldız', 'mythic', 'gold', 0xffd37a, 0xff7a1a], ['mythic_prism', 'Mitik Prizma', 'mythic', 'plasma', 0x4df0ff, 0xff4dd2]]),
   border: Object.freeze([['mythic_aurum', 'Mitik Altın Hat', 'mythic', 0xffd37a], ['mythic_prism', 'Mitik Prizma Hattı', 'mythic', 0x4df0ff]]),
   trail: Object.freeze([['mythic_comet', 'Mitik Kuyruklu Yıldız', 'mythic', 0xfff3b0, 0x4df0ff], ['mythic_dawn', 'Mitik Şafak İzi', 'mythic', 0xff9a5a, 0xfff3b0]]),

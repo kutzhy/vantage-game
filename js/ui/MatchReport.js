@@ -4,7 +4,7 @@
 //
 //   - "Maçın yıldızları": En Çok Karo Fetheden / En Çok Bomba Atan / En Çok Düşman Öldüren
 //   - Tablo: sıra, komutan, karo, bomba, eleme, puan (ilk 8 satır; kendi satırın her zaman görünür ve VURGULU)
-//   - Alt satır: "Sen: 500 Karo, 3 Bomba, 12 Eleme"
+//   - Alt satır: "Ben: 500 Karo, 3 Bomba, 12 Eleme"
 //
 // Veri sunucudan gelir (server/matchReport.js -> reportFor); bu dosya yalnızca gösterir.
 // Görünüm: "Savaş Odası" (mat metal plaka, kehribar vurgu, keskin köşe). HUD'un üretici yardımcılarını kullanır.
@@ -69,7 +69,7 @@ export class MatchReportPanel {
         head: h._text(cat.title, 9, THEME_CSS.textDim, true, DEPTH + 2),
         name: h._text('-', 14, THEME_CSS.goldSoft, true, DEPTH + 2),
         val: h._text('', 11, THEME_CSS.textSoft, false, DEPTH + 2),
-        tag: h._text('SEN', 9, PAL_CSS.gold, true, DEPTH + 2),
+        tag: h._text('BEN', 9, PAL_CSS.gold, true, DEPTH + 2),
       };
     });
 

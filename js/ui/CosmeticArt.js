@@ -2,7 +2,7 @@
 // VANTAGE: World PvP - js/ui/CosmeticArt.js
 // Kozmetiklerin çizimi (haritada isim etiketi + mağaza önizlemesi aynı kodu kullanır).
 //   drawNameFrame()     : isim çerçevesi (10 tasarım, animasyonlu)
-//   drawEmblemBadge()   : amblem / rütbe rozetinin mat plakası (simge emoji ayrı Text)
+//   drawEmblemBadge()   : amblem / rütbe rozetinin mat plakası (simge: js/ui/EmblemIcons.js mat vektör, ayrı Image)
 //   drawBorderPreview() : sınır stili küçük harita parçası
 //   drawTrailPreview()  : saldırı izi okunun önizlemesi
 //   patternFactor()     : toprak deseni (harita + önizleme aynı fonksiyon)

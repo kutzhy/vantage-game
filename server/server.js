@@ -63,10 +63,12 @@ import {
 } from '../js/systems/Map.js';
 import { TroopSystem, OWNER_KIND } from '../js/systems/Troops.js';
 import { Combat, isValidAttackPercent, COMBAT_CONFIG } from '../js/systems/Combat.js';
-import { AIManager } from '../js/systems/AI.js';
+import { AIManager, NEWCOMER_AI } from '../js/systems/AI.js';
 import { OwnerBounds, filterEvents } from './eventFilter.js';
 import { EmoteHub } from './emotes.js';
 import { assignSpawnColors } from './colors.js';
+import { tileBaseRgb, DEFAULT_TERRAIN_TABLE } from '../js/ui/MapStyle.js';
+import { pickSpawns, getSpawnSites } from '../js/systems/spawnLayout.js';
 import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
 import { pickBotNames } from '../js/data/botNames.js';
 import { Economy } from './economy.js';
@@ -183,6 +185,13 @@ const envNum = (name, fallback) => {
 // İlk maç eğitim odası: varsayılan AÇIK. Yerel test / yük testi için VANTAGE_TUTORIAL=0 kapatır.
 const TUTORIAL_ENABLED = process.env.VANTAGE_TUTORIAL !== '0';
 const TRUST_PROXY_HOPS = envNum('VANTAGE_TRUST_PROXY_HOPS', process.env.NODE_ENV === 'production' ? 1 : 0);
+// Revizyon B1: oda sınırı. VANTAGE_MAX_ROOMS (tam sayı >= 1; geçersiz / 0 / boş = varsayılan). Eğitim odaları ayrı sayılır.
+const MAX_ROOMS = (() => {
+  const n = Math.floor(envNum('VANTAGE_MAX_ROOMS', SERVER_CONFIG.maxRooms));
+  return n >= 1 ? n : SERVER_CONFIG.maxRooms;
+})();
+const MAX_TUTORIAL_ROOMS = MAX_ROOMS * SERVER_CONFIG.tutorialRoomFactor;
+const BUSY_MESSAGE = 'Sunucu yoğun. Biraz sonra tekrar denenebilir.';
 const FLOOD_PER_SEC = envNum('VANTAGE_FLOOD_PER_SEC', GUARD.floodEventsPerSecond);
 const DATA_DIR = path.dirname(store.filePath);
 const ipGuard = new IpAccountGuard({
@@ -247,7 +256,7 @@ const GAME = Object.freeze({
   maxDtSeconds: 0.5,           // olay döngüsü takılırsa bir tick'te en fazla bu kadar ilerle
   maxTickErrors: 30,           // art arda bu kadar tick hatasında (3 sn) oda kapatılır: donmuş oda sonsuza dek kalmasın
   statsEveryTicks: 10,         // asker / istatistik yayını: 100 ms x 10 = 1 sn
-  humanSpawnDistance: 18,      // insan oyuncular arası en az karo mesafesi (Revizyon 44: harita 380x150 oldu; 60 kişide medyan komşu ~18 karo)
+  humanSpawnDistance: 18,      // insan oyuncular arası en az karo mesafesi (Revizyon 44, 380x150 haritada ölçüldü; Revizyon E'de harita 600x240 oldu, değer korundu. Voronoi yerleşimde de en az bu mesafe aranır)
   humanClaimRadius: 4,         // insan başlangıç bölgesi yarıçapı (AI komutanlarla aynı; 5x5 silo sığar)
   maxActionsPerSecond: 12,     // oyuncu başına eylem hız sınırı (anti-spam)
 });
@@ -329,6 +338,27 @@ function createRoom(mode = 'casual', { tutorial = false, replay = false, custom 
   };
   rooms.set(room.id, room);
   return room;
+}
+
+/** Açık oda sayısı: eğitim odaları (tutorial=true) ve diğerleri ayrı sayılır. */
+function roomCount(tutorial = false) {
+  let n = 0;
+  for (const r of rooms.values()) if (!!r.tutorial === !!tutorial) n++;
+  return n;
+}
+
+let lastBusyLogAt = 0;
+/** Yeni oda açılabilir mi? Sınır doluysa false (dakikada en çok bir günlük satırı). Anlık görüntüden geri yükleme sınırlanmaz. */
+function canCreateRoom(tutorial = false) {
+  const cap = tutorial ? MAX_TUTORIAL_ROOMS : MAX_ROOMS;
+  const n = roomCount(tutorial);
+  if (n < cap) return true;
+  const now = Date.now();
+  if (now - lastBusyLogAt > 60000) {
+    lastBusyLogAt = now;
+    console.warn(`[oda] sınır dolu: ${n}/${cap}${tutorial ? ' (eğitim)' : ''}; yeni oda açılmadı`);
+  }
+  return false;
 }
 
 /** Odada lobi üyeleri için ayrılmış (henüz girmemiş) yer sayısı; süresi dolan ayırmalar silinir. */
@@ -537,6 +567,24 @@ function creditOf(room) {
   return g.credit;
 }
 
+/**
+ * Revizyon B2a (2-B): odada ilk NEWCOMER_AI.matches (3) SAYILAN maçını oynayan insan var mı? Sayaç: progress.stats.matches (eğitim, özel maç,
+ * terk edilen / sayılmayan maç hariç). Varsa botların aktif aşaması 6:00'da başlar (altın / asker bonusu YOK). Yalnızca hızlı (casual) herkese
+ * açık odada: eğitim zaten pasif, dereceli Seviye 10 ister, özel (lobi) odayı lider kurar.
+ */
+function roomHasNewcomer(room) {
+  if (room.tutorial || room.custom || room.mode !== 'casual') return false;
+  for (const p of room.players.values()) {
+    if (p.isAI || !p.accountId) continue;
+    const a = store.get(p.accountId);
+    if (!a) continue;
+    const st = a.progress && a.progress.stats;
+    const counted = st && Number.isFinite(st.matches) ? st.matches : (a.matches || 0);
+    if (counted < NEWCOMER_AI.matches) return true;
+  }
+  return false;
+}
+
 function createGame(room) {
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const rng = mulberry32(seed);
@@ -548,19 +596,22 @@ function createGame(room) {
   const bots = [...room.players.values()].filter((p) => p.isAI);
 
   // 1) İnsanlar
-  const humanTiles = map.findSpawnTiles(humans.length, GAME.humanSpawnDistance, rng);
+  // Revizyon E: normal maçta simetrik (eşit kara) dağılım; eğitim odasında ve az oyunculu odada eski yöntem
+  const layout = room.tutorial ? null : pickSpawns(map, humans.length + bots.length, humans.length, GAME.humanSpawnDistance, rng);
+  const humanTiles = layout ? layout.humanTiles : map.findSpawnTiles(humans.length, GAME.humanSpawnDistance, rng);
   humans.forEach((p, i) => {
     const tile = humanTiles[i];
     if (tile === undefined) {
       console.warn(`[${room.id}] ${p.name} için başlangıç karosu bulunamadı.`);
       return;
     }
-    map.claimArea(tile, GAME.humanClaimRadius, p.ownerId);
+    map.claimArea(tile, room.tutorial ? TUTORIAL.claimRadius : GAME.humanClaimRadius, p.ownerId); // Revizyon 98: eğitimde daha geniş başlangıç
     troops.register(p.ownerId, OWNER_KIND.HUMAN);
   });
 
   // 2) AI Komutanlar  3) Pasif kabileler
-  const placed = ai.setupCommanders(bots.map((b) => b.ownerId), humanTiles);
+  if (roomHasNewcomer(room)) ai.setNewcomerDelay(true); // Revizyon B2a (2-B): komutanlar eklenmeden ÖNCE (activeAt hesaplanırken kayma eklenir)
+  const placed = ai.setupCommanders(bots.map((b) => b.ownerId), humanTiles, layout ? layout.botTiles : null);
   ai.setupTribes([...humanTiles, ...placed.map((p) => p.tile)]);
 
   // Oyuncu renkleri (Revizyon 32): mat palet sınırlı olduğu için birbirine YAKIN başlayanlara en uzak renkler verilir.
@@ -571,7 +622,12 @@ function createGame(room) {
     const pl = placed.find((x) => x.owner === b.ownerId);
     spawnEntries.push({ key: b, tile: pl ? pl.tile : 0, human: false, slot: b.slot });
   }
-  for (const [player, color] of assignSpawnColors(spawnEntries, PLAYER_COLORS, MAP_WIDTH)) player.color = color;
+  // Revizyon D 6-B: başlangıç karosunun GERÇEK taban rengi (biyom tonlu) ve renk körlüğü (protan / deutan / tritan) simülasyonu hesaba katılır
+  const spawnBase = (tile) => {
+    const rgb = tileBaseRgb(tile % MAP_WIDTH, (tile / MAP_WIDTH) | 0, map.terrain[tile], DEFAULT_TERRAIN_TABLE, 0, false);
+    return (Math.round(rgb[0]) << 16) | (Math.round(rgb[1]) << 8) | Math.round(rgb[2]);
+  };
+  for (const [player, color] of assignSpawnColors(spawnEntries, PLAYER_COLORS, MAP_WIDTH, { baseAt: spawnBase, cvd: true })) player.color = color;
 
   // İlk maç eğitimi: botlar saldırmaz (güvenli mod) + Fabrika ve Şehir için başlangıç altını artırılır
   if (room.tutorial) {
@@ -647,7 +703,7 @@ function startMatch(room) {
     beginMatch(room);
   } catch (err) {
     console.error(`[${room.id}] Maç başlatılamadı:`, err);
-    failRoom(room, 'Maç başlatılamadı, lütfen tekrar deneyin.');
+    failRoom(room, 'Maç başlatılamadı, tekrar denenmeli.');
   }
 }
 
@@ -1333,12 +1389,12 @@ function joinLobby(socket, rawPayload) {
 
   const acc = store.get(socket.data.accountId);
   if (!acc) {
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Hesap doğrulanamadı, tekrar deneyin.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Hesap doğrulanamadı, tekrar denenmeli.' });
     return;
   }
   if (accountRoom.has(acc.id) && !evictAccount(acc.id, socket)) {
     // Eski oturum devralınamadı (oda bu sırada kapanıyor / hata): kısa süre sonra yeniden dene
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Önceki maçın kapanıyor, birkaç saniye bekleyip tekrar dene.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Önceki maç kapanıyor, birkaç saniye beklenip tekrar denenmeli.' });
     return;
   }
 
@@ -1383,12 +1439,18 @@ function joinLobby(socket, rawPayload) {
     }
   } else {
     room = tutorialRoom ? null : findOpenLobby(mode);
-    if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+    if (!room) {
+      if (!canCreateRoom(tutorialRoom)) { // Revizyon B1: oda sınırı dolu; açık lobi de yok
+        socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'server_busy', message: BUSY_MESSAGE });
+        return;
+      }
+      room = createRoom(mode, { tutorial: tutorialRoom, replay });
+    }
   }
 
   const slot = freeSlot(room);
   if (slot === -1) {
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Lobi dolu, tekrar deneyin.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Lobi dolu, tekrar denenmeli.' });
     return;
   }
 
@@ -1866,6 +1928,13 @@ function socialHandler(fn) {
   };
 }
 const handleFriends = socialHandler((acc) => friendsView(store, acc, isOnline));
+/** Revizyon B2b-4: karşı tarafın gelen istek sayısı değiştiyse (istek / geri alma / engel) çevrimiçi ise hesap durumu yenilenir. */
+function pushAccountTo(accountId) {
+  const t = store.get(accountId);
+  if (!t) return;
+  const sock = Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === t.id);
+  if (sock) pushAccount(sock, t);
+}
 const handleFriendAct = socialHandler((acc, q) => {
   const res = friendAction(store, acc, String(q.action || ''), q.key);
   const t = res.ok ? findAccount(store, q.key) : null;
@@ -1873,6 +1942,7 @@ const handleFriendAct = socialHandler((acc, q) => {
     const sock = Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === t.id);
     if (sock) sock.emit('social:friend_request', {});
   }
+  if (t && (res.result === 'sent' || res.result === 'cancelled')) pushAccountTo(t.id);
   return res;
 });
 const handleClanMine = socialHandler((acc) => clans.mine(acc, isOnline));
@@ -1897,7 +1967,10 @@ const handleChatList = lightHandler((acc, q) => clans.chatList(acc, Number(q.sin
 const handleChatSend = lightHandler((acc, q) => clans.chatSend(acc, q));
 const handleBlock = socialHandler((acc, q) => {
   const a = String(q.action || '');
-  return a === 'mute' || a === 'unmute' ? clans.mute(acc, a, q.key) : blockAction(store, acc, a, q.key);
+  if (a === 'mute' || a === 'unmute') return clans.mute(acc, a, q.key);
+  const res = blockAction(store, acc, a, q.key);
+  if (res.ok && a === 'block') { const t = findAccount(store, q.key); if (t) pushAccountTo(t.id); } // engellenenin bekleyen istek sayısı değişmiş olabilir
+  return res;
 });
 const handleBlocked = socialHandler((acc) => blockedView(store, acc));
 const handleReport = socialHandler((acc, q) => {
@@ -2316,6 +2389,13 @@ function partyLiveBlock(party) {
   return null;
 }
 
+/** Oda sınırı: lobi için açık oda da yok, yeni oda da açılamıyorsa 'server_busy' (aksi null). */
+function partyBusyBlock(party) {
+  if (!party) return null;
+  const joinable = party.mode === 'custom' ? null : findOpenLobby(party.mode, party.members.size);
+  return joinable || canCreateRoom(false) ? null : 'server_busy';
+}
+
 /** Lider başlattı: oda seç / kur, yer ayır, üyelere PARTY_GO yolla. */
 function launchParty(go) {
   const n = go.members.length;
@@ -2360,6 +2440,9 @@ function handleParty(socket, p, ack) {
       const cur = parties.partyOf(acc.id);
       const blk = action === 'start' || (cur && cur.state === 'check') ? partyLiveBlock(cur) : null;
       if (blk) { res = { ok: false, reason: blk, touched: [] }; break; }
+      // Revizyon B1: oda sınırı dolu ve katılınacak açık lobi yoksa lobi başlatılmaz (GO üretilmeden önce)
+      const busy = action === 'start' || (cur && cur.state === 'check') ? partyBusyBlock(cur) : null;
+      if (busy) { res = { ok: false, reason: busy, touched: [] }; break; }
       res = action === 'start' ? parties.start(acc.id) : parties.setReady(acc.id, q.ready === true);
       break;
     }
@@ -2402,7 +2485,7 @@ function rejectLimited(socket, event, args) {
   const ack = args.find((a) => typeof a === 'function');
   if (ack) return ack({ ok: false, reason: 'rate_limited' });
   if (event === NET_EVENTS.ACCOUNT_HELLO) socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'rate_limited' });
-  else if (event === NET_EVENTS.LOBBY_JOIN) socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'rate_limited', message: 'Çok hızlı denediniz, biraz bekleyin.' });
+  else if (event === NET_EVENTS.LOBBY_JOIN) socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'rate_limited', message: 'Çok hızlı deneme yapıldı, biraz beklenmeli.' });
   else if (event === NET_EVENTS.SESSION_RESUME) socket.emit(NET_EVENTS.SESSION_REJECTED, { reason: 'rate_limited' });
   return undefined;
 }
@@ -2672,6 +2755,7 @@ function restoreRooms() {
 
 // Test erişimi (sahte soket testleri)
 export const _rooms = rooms;
+export const _limits = Object.freeze({ maxRooms: MAX_ROOMS, maxTutorialRooms: MAX_TUTORIAL_ROOMS }); // Revizyon B1 (test)
 export const _store = store;
 export const _ipGuard = ipGuard;
 export const _limiter = limiter;
@@ -2684,6 +2768,7 @@ export const _parties = parties;
 export const _settleMatch = settleMatch;
 export const _destroyRoom = destroyRoom;
 export const _fillWithAI = fillWithAI;
+export const _roomHasNewcomer = roomHasNewcomer; // test kancası (Revizyon B2a)
 export const _restoreRooms = restoreRooms;
 
 // ---------------------------------------------------------------------
@@ -2744,6 +2829,8 @@ if (SNAPSHOTS_ENABLED) {
 
 server.listen(PORT, () => {
   console.log(`VANTAGE sunucusu ${PORT} portunda çalışıyor.`);
+  // Revizyon E: 60 oyunculu simetrik başlangıç yerleşimi önceden hesaplanır (ilk maçta bekleme olmasın; tek seferlik)
+  setTimeout(() => { try { getSpawnSites(GameMap.createWorld(), LOBBY.maxPlayers); } catch (err) { console.error('[spawn] ön hesap hatası:', err); } });
   console.log(clientHost.mounted
     ? `İstemci yayında: ${clientHost.dir}`
     : `İstemci yayınlanmıyor (${clientHost.reason}); yalnızca API / socket sunucusu.`);

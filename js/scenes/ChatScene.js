@@ -195,7 +195,7 @@ export class ChatScene extends Phaser.Scene {
       const bw = m.quick ? Math.min(maxBubble, Math.max(110, body.length * 9 + 30)) : maxBubble;
       const x = mine ? c.left + c.total - bw : c.left;
       this.content.add(rect(this, x, y, bw, h, mine ? THEME.goldDeep : THEME.card, 1, 6, mine ? THEME.gold : THEME.line));
-      this.content.add(text(this, x + 10, y + 5, `${mine ? 'SEN' : m.name}  •  ${clockText(m.t)}`, 10, mine ? PAL_CSS.gold : THEME_CSS.textDim, true, 6));
+      this.content.add(text(this, x + 10, y + 5, `${mine ? 'BEN' : m.name}  •  ${clockText(m.t)}`, 10, mine ? PAL_CSS.gold : THEME_CSS.textDim, true, 6));
       if (!mine && m.pid) this._hits.push({ x, y, w: bw, h, pid: m.pid });
       this.content.add(text(this, x + 10, y + 21, body, FONT, THEME_CSS.text, m.quick ? true : false, 6).setWordWrapWidth(inner));
       y += h + 6;

@@ -38,10 +38,14 @@ import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
 import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
 import { cardOffers, detailBody } from '../data/offerCard.js';
+import { OFFER_POPUP, popupDecision, afterShown, afterDismiss, popupBody, readPopupState, writePopupState } from '../data/offerPopup.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
 const GRID = 40;
+// Revizyon B2a: kalem ve Jeton çipi dokunma alanları TOUCH.min (48 px) altına inmez; görünüm (26x26 kalem, 36 px çip) aynı kalır
+const EDIT_HIT = TOUCH.min;
+const TOKEN_HIT_H = TOUCH.min;
 const BADGE_SIZE = 18;
 
 let _memLevel = null; // localStorage yoksa (test / gizli mod) bellek yedeği
@@ -116,7 +120,11 @@ export class MenuScene extends Phaser.Scene {
     this._layout();
     this._refresh();
     if (this._entry) openShutters(this); // Revizyon 36: girişten sonra efektli açılış
-    if (this.ads && typeof this.ads.onMenuArrival === 'function') this.ads.onMenuArrival(); // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA)
+    this._popupDone = false;   // Revizyon 98: özel teklif popup'ı bu menü açılışı için karara bağlandı mı
+    this._popupT0 = null;
+    this._popupSkip = false;
+    // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA). Reklam gösterilecekse popup bu açılışta çıkmaz (R98).
+    if (this.ads && typeof this.ads.onMenuArrival === 'function' && this.ads.onMenuArrival()) this._popupSkip = true;
 
     this._scheduleGuestWarning();
     if (this.world.updateRequired) this.modals.updateRequired(this.world.updateRequired);
@@ -125,6 +133,7 @@ export class MenuScene extends Phaser.Scene {
     this.network.refreshAccount(); // maçtan dönünce güncel Jeton / XP (sunucu cüzdanı)
 
     this._unsubs.push(this.world.on('profile', () => { this._refresh(); this._watchUnlocks(); }));
+    this._unsubs.push(this.world.on('live', () => this._refresh())); // Revizyon B2a: kapalı özellik bilgisi sonradan gelirse düğmeler gri çizilir
     this._partyDirty = true;
     this._unsubs.push(this.world.on('party', () => { this._partyDirty = true; this._refreshLobbyBtn(); })); // R94: gelen davet penceresi
     this._watchUnlocks();
@@ -226,10 +235,10 @@ export class MenuScene extends Phaser.Scene {
     this.xpBar = bar(this, 150, 8, THEME.green, 12);
     this.rankText = text(this, 0, 0, '', 11, THEME_CSS.textSoft, true, 12);
 
-    // 4B: kalem düğmesi kartın KÖŞESİNDE (dokunma alanı 44x44)
+    // 4B: kalem düğmesi kartın KÖŞESİNDE (dokunma alanı Revizyon B2a'dan beri 48x48 = TOUCH.min)
     this.editBox = rect(this, 0, 0, 26, 26, THEME.panel, 1, 12.5, THEME.steel);
     this.editIc = makeIcon(this, 'pencil', 0, 0, 14, THEME.textSoft).setDepth(13);
-    this.editHit = rect(this, 0, 0, 44, 44, 0xffffff, 0.001, 13);
+    this.editHit = rect(this, 0, 0, EDIT_HIT, EDIT_HIT, 0xffffff, 0.001, 13);
     this.editHit.setInteractive({ useHandCursor: true });
     this.editHit.on('pointerdown', () => this._rename());
   }
@@ -241,7 +250,7 @@ export class MenuScene extends Phaser.Scene {
     this.tokenChip = rect(this, 0, 0, 120, 36, THEME.panel, 1, 12, THEME.steel);
     this.tokenIc = makeIcon(this, 'token', 0, 0, 16, THEME.ice).setDepth(13);
     this.tokenVal = text(this, 0, 0, '0', 16, THEME_CSS.iceSoft, true, 13).setOrigin(0, 0.5);
-    this.tokenHit = rect(this, 0, 0, 90, 44, 0xffffff, 0.001, 13.5);
+    this.tokenHit = rect(this, 0, 0, 90, TOKEN_HIT_H, 0xffffff, 0.001, 13.5);
     this.tokenHit.setInteractive({ useHandCursor: true });
     this.tokenHit.on('pointerdown', () => this._openStore('tokens'));
     this.tokenPlus = rect(this, 0, 0, 26, 26, THEME.green, 1, 13, THEME.greenSoft);
@@ -374,6 +383,42 @@ export class MenuScene extends Phaser.Scene {
       yesLabel: `${d.detail.buyLabel}  $${Number(d.detail.price).toFixed(2)}`,
       noLabel: 'KAPAT',
       onYes: () => this._buyFromCard(d),
+    });
+  }
+
+  /**
+   * Revizyon 98: ÖZEL TEKLİF POPUP'I (karar mantığı: js/data/offerPopup.js). Menü açıldıktan `delayMs` sonra, başka pencere / ödül / davet
+   * yoksa ve günlük sınır elverirse bir kez sorulur. Başka bir pencere açıksa bu açılışta HİÇ gösterilmez (pencereler üst üste binmez).
+   */
+  _tickOfferPopup(time) {
+    if (this._popupSkip) { this._popupDone = true; return; }
+    if (this._popupT0 === null || this._popupT0 === undefined) this._popupT0 = time;
+    const age = time - this._popupT0;
+    if (age < OFFER_POPUP.delayMs) return;
+    const w = this.world;
+    const list = typeof w.getOffers === 'function' ? this._offerList() : [];
+    if ((!list || !list.length) && age < OFFER_POPUP.giveUpMs) return; // teklif verisi henüz gelmedi: biraz daha bekle
+    this._popupDone = true;
+    if (!list || !list.length) return;
+    if (!this._alive || this._busy || this._renaming || !this.modal || this.modal.isOpen || this._lvPending !== undefined || this._partyDirty) return;
+    const verdict = popupDecision({
+      now: Date.now(), state: readPopupState(), hasOffer: true,
+      tutLocked: this._tutLocked(), matches: (w.profile && w.profile.matches) || 0,
+    });
+    if (!verdict.show) return;
+    this._showOfferPopup(list[0]);
+  }
+
+  _showOfferPopup(d) {
+    if (!this.modal || this.modal.isOpen) return;
+    writePopupState(afterShown(readPopupState(), Date.now())); // bugün bir daha çıkmaz (pencere nasıl kapanırsa kapansın)
+    this.modal.confirm({
+      title: 'ÖZEL TEKLİF',
+      body: popupBody(d),
+      yesLabel: 'İNCELE',
+      noLabel: 'KAPAT',
+      onYes: () => this._openOfferDetail(),
+      onNo: () => writePopupState(afterDismiss(readPopupState(), Date.now())), // KAPAT: 3 gün çıkmaz
     });
   }
 
@@ -512,7 +557,7 @@ export class MenuScene extends Phaser.Scene {
     const tx = cx + 68;
     this._nameX = tx;
     this._nameY = cy + 7;
-    this._nameMaxW = Math.max(60, cw - 68 - 40);
+    this._nameMaxW = Math.max(60, cw - 68 - EDIT_HIT); // B2a: kalem dokunma alanı 48 px; isim altına girmez
     this.nameText.setPosition(tx, cy + 7);
     this.lvText.setPosition(tx, cy + 28);
     this.xpText.setPosition(cx + cw - 10, cy + 29);
@@ -538,8 +583,8 @@ export class MenuScene extends Phaser.Scene {
     this.tokenVal.setPosition(chipX + 30, chipY + chipH / 2);
     this.tokenPlus.setPosition(chipX + chipW - 30, chipY + 5);
     this.tokenPlusTxt.setPosition(chipX + chipW - 17, chipY + 5 + 12);
-    this.tokenHit.setPosition(chipX, 4).setSize(chipW - 48, 44);
-    if (this.tokenHit.input && this.tokenHit.input.hitArea && this.tokenHit.input.hitArea.setSize) this.tokenHit.input.hitArea.setSize(chipW - 48, 44);
+    this.tokenHit.setPosition(chipX, 4).setSize(chipW - 48, TOKEN_HIT_H);
+    if (this.tokenHit.input && this.tokenHit.input.hitArea && this.tokenHit.input.hitArea.setSize) this.tokenHit.input.hitArea.setSize(chipW - 48, TOKEN_HIT_H);
     this.plusHit.setPosition(chipX + chipW - 48, 4).setSize(48, 48);
     if (this.plusHit.input && this.plusHit.input.hitArea && this.plusHit.input.hitArea.setSize) this.plusHit.input.hitArea.setSize(48, 48);
     this._drawWarnDot(gx + this.settingsBtn.w - 6, 10);
@@ -561,9 +606,9 @@ export class MenuScene extends Phaser.Scene {
     const by = 8 + 6;
     this.editBox.setPosition(bx, by);
     this.editIc.setPosition(bx + 13, by + 13);
-    const hx = 8 + cw - 44;
-    this.editHit.setPosition(hx, 8).setSize(44, 44);
-    if (this.editHit.input && this.editHit.input.hitArea && this.editHit.input.hitArea.setSize) this.editHit.input.hitArea.setSize(44, 44);
+    const hx = 8 + cw - EDIT_HIT;
+    this.editHit.setPosition(hx, 8).setSize(EDIT_HIT, EDIT_HIT);
+    if (this.editHit.input && this.editHit.input.hitArea && this.editHit.input.hitArea.setSize) this.editHit.input.hitArea.setSize(EDIT_HIT, EDIT_HIT);
   }
 
   _applySafe(size) {
@@ -625,17 +670,24 @@ export class MenuScene extends Phaser.Scene {
     const unlocked = w.isRankedUnlocked();
     this._marshal = unlocked && lg.isMarshal;
     this.nameText.setColor(this._marshal ? PAL_CSS.warn : THEME_CSS.text);
+    // Revizyon B2a: sunucu "ranked" özelliğini kapattıysa (VANTAGE_FLAGS_OFF) düğme ÖNCEDEN gri: kilitle aynı görünüm, "ŞU AN KAPALI"
+    // Revizyon B2c: gri nedeni artık üç durum: kapalı (live.off) / bakım / bilgi yok (hello gelmedi); etiket durumdan
+    const rankedOpen = unlocked && !w.isFeatureOff('ranked');
     this.rankedBtn.setLabel(
-      unlocked
-        ? `DERECELİ  •  ${lg.label}`
-        : `DERECELİ  •  SEVİYE ${RANKED.unlockLevel}  (şu an ${w.getLevel()})`
+      !unlocked
+        ? `DERECELİ  •  SEVİYE ${RANKED.unlockLevel}  (şu an ${w.getLevel()})`
+        : rankedOpen ? `DERECELİ  •  ${lg.label}` : `DERECELİ  •  ${w.featureOffLabel('ranked')}`
     );
-    this.rankedBtn.setIcon(unlocked ? 'swords' : 'lock');
-    if (this.rankedBtn.icon) this.rankedBtn.icon.setAlpha(unlocked ? 1 : 0.7);
-    this.rankedBtn.setFill(unlocked ? SECTIONS.ranked.deep : COLORS.btn);
-    this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
+    this.rankedBtn.setIcon(rankedOpen ? 'swords' : 'lock');
+    if (this.rankedBtn.icon) this.rankedBtn.icon.setAlpha(rankedOpen ? 1 : 0.7);
+    this.rankedBtn.setFill(rankedOpen ? SECTIONS.ranked.deep : COLORS.btn);
+    this.rankedBtn.txt.setAlpha(rankedOpen ? 1 : 0.7);
 
     this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    // Revizyon B2c: yeni maç / eğitim bakımda reddedilir, bilgi yokken de pasif: düğme gri (dokununca neden söylenir, ağ isteği yok)
+    this._playOff = w.isFeatureOff('play');
+    this.startBtn.setFill(this._playOff ? COLORS.btn : THEME.greenDeep);
+    this.startBtn.txt.setAlpha(this._playOff ? 0.7 : 1);
     this._refreshLobbyBtn();
     this._refreshOffers();
     this._applyTutLock();
@@ -654,7 +706,7 @@ export class MenuScene extends Phaser.Scene {
       inventory: 0,
       quests: this.world.getClaimable().total,
       leaderboard: 0,
-      social: 0,
+      social: this.world.getFriendInCount(), // Revizyon B2b-4: yanıt bekleyen arkadaş isteği
     };
     this._drawBadges();
 
@@ -764,6 +816,7 @@ export class MenuScene extends Phaser.Scene {
   _start() {
     if (this._busy) return;
     if (this._partyRedirect()) return;
+    if (this.world.isFeatureOff('play')) { this.toasts.show(this.world.featureOffText('play'), 'warn'); return; } // Revizyon B2c: gri düğme, ağ isteği yok
     fadeTo(this, 'GameScene', { mode: 'casual' }); // GameScene lobiye girer
   }
 
@@ -816,6 +869,7 @@ export class MenuScene extends Phaser.Scene {
 
   _openRanked() {
     if (this._busy || (this.modal && this.modal.isOpen)) return;
+    if (this.world.isFeatureOff('ranked')) { this.toasts.show(this.world.featureOffText('ranked'), 'warn'); return; } // Revizyon B2a / B2c: gri düğme, ağ isteği yok
     fadeTo(this, 'RankedScene');
   }
 
@@ -832,6 +886,7 @@ export class MenuScene extends Phaser.Scene {
       );
       return;
     }
+    if (w.isFeatureOff('ranked')) { this.toasts.show(w.featureOffText('ranked'), 'warn'); return; } // Revizyon B2a / B2c
     fadeTo(this, 'GameScene', { mode: 'ranked' });
   }
 
@@ -931,7 +986,7 @@ export class MenuScene extends Phaser.Scene {
       g.lineBetween(x, y + h - k, x, y + h); g.lineBetween(x, y + h, x + k, y + h);
       g.lineBetween(x + w - k, y + h, x + w, y + h); g.lineBetween(x + w, y + h, x + w, y + h - k);
     }
-    g.setAlpha(1);
+    g.setAlpha(this._playOff ? 0.4 : 1); // Revizyon B2c: düğme gri iken çerçeve de soluk
   }
 
   update(time) {
@@ -940,6 +995,7 @@ export class MenuScene extends Phaser.Scene {
     this._drawStartRing();
     if (this.offerSlots && time - (this._offerTick || 0) > 30000) { this._offerTick = time; this._refreshOffers(); } // geri sayım metni yarım dakikada bir tazelenir (≤3 Hz kuralı)
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
+    if (!this._popupDone) this._tickOfferPopup(time);
     if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {
       this.nameFlame.clear();

@@ -19,12 +19,12 @@ export const LEGAL_DOCS = Object.freeze({
     pages: Object.freeze([
       'Bu politika, VANTAGE: World PvP oyununda hangi verilerin neden işlendiğini anlatır.\n\n' +
       'Toplanan veriler: oyun sunucusunda rastgele üretilmiş hesap numarası, Jeton / XP / rütbe / kozmetik / satın alma kayıtları, maç ve görev istatistikleri, oyuncu adı. ' +
-      'Google veya Apple hesabını bağlarsan sağlayıcının verdiği kimlik yalnızca geri döndürülemez bir özet olarak saklanır; adın ve e-postan saklanmaz.',
-      'Neden kullanılır: ilerlemeni saklamak, cihaz değiştirdiğinde geri getirmek, liderlik tablosunu oluşturmak, hile ve kötüye kullanımı önlemek.\n\n' +
-      'IP adresin ham olarak saklanmaz; aynı ağdan açılan hesap sayısını sınırlamak için tuzlanmış bir özet kullanılır.\n\n' +
+      'Google veya Apple hesabı bağlanırsa sağlayıcının verdiği kimlik yalnızca geri döndürülemez bir özet olarak saklanır; ad ve e-posta saklanmaz.',
+      'Neden kullanılır: ilerlemeyi saklamak, cihaz değiştirildiğinde geri getirmek, liderlik tablosunu oluşturmak, hile ve kötüye kullanımı önlemek.\n\n' +
+      'IP adresi ham olarak saklanmaz; aynı ağdan açılan hesap sayısını sınırlamak için tuzlanmış bir özet kullanılır.\n\n' +
       'Reklam gösterilirse reklam sağlayıcısı kendi politikasına göre cihaz bilgisi işleyebilir.',
-      'Paylaşım: verilerin satılmaz. Yalnızca hizmeti çalıştıran altyapı sağlayıcılarıyla (sunucu, ödeme, reklam) gerektiği kadar paylaşılır.\n\n' +
-      'Silme: Ayarlar > Hesabı Sil ile hesabın ve ilişkili tüm verilerin sunucudan kalıcı silinmesini istediğin anda sağlayabilirsin.\n\n' +
+      'Paylaşım: veriler satılmaz. Yalnızca hizmeti çalıştıran altyapı sağlayıcılarıyla (sunucu, ödeme, reklam) gerektiği kadar paylaşılır.\n\n' +
+      'Silme: Ayarlar > Hesabı Sil ile hesap ve ilişkili tüm veriler sunucudan her an kalıcı olarak silinebilir.\n\n' +
       'Bu metin taslaktır; yayın öncesi hukuki inceleme gerekir.',
     ]),
   }),
@@ -33,12 +33,12 @@ export const LEGAL_DOCS = Object.freeze({
     title: 'KULLANIM ŞARTLARI',
     pages: Object.freeze([
       'TEST SÜRÜMÜ UYARISI\n\n' +
-      'Oyun şu anda test aşamasındadır. Sunucu verileri bakım, yeniden başlatma ya da altyapı değişikliğinde silinebilir; hesabın, Jetonların ve ilerlemen kaybolabilir. ' +
+      'Oyun şu anda test aşamasındadır. Sunucu verileri bakım, yeniden başlatma ya da altyapı değişikliğinde silinebilir; hesap, Jetonlar ve ilerleme kaybolabilir. ' +
       'Kurtarma Kodu da aynı sunucuda tutulduğu için hesap silinirse kod da işe yaramaz. Test döneminde kaybolan öğeler için telafi garanti edilmez. ' +
       'Resmi yayın öncesinde kalıcı altyapıya geçilmesi hedeflenir.',
-      'VANTAGE: World PvP\'yi kullanarak aşağıdaki şartları kabul etmiş olursun.\n\n' +
-      'Hesap: Misafir olarak oynayabilirsin; ancak hesabını bağlamazsan cihaz değiştirdiğinde ya da uygulamayı sildiğinde ilerlemen kaybolur. ' +
-      'Hesabını başkasına devredemez, satamazsın.',
+      'VANTAGE: World PvP\'yi kullanarak aşağıdaki şartlar kabul edilmiş olur.\n\n' +
+      'Hesap: Misafir olarak oynanabilir; ancak hesap bağlanmazsa cihaz değiştirildiğinde ya da uygulama silindiğinde ilerleme kaybolur. ' +
+      'Hesap başkasına devredilemez, satılamaz.',
       'Sanal ürünler: Jeton ve kozmetikler gerçek para değeri taşımaz, nakde çevrilemez. Satın alınan Jeton iade edilmez; mağaza kuralları geçerlidir.\n\n' +
       'Adil oyun: hile, otomasyon, oyun açıklarının kullanımı, taciz ve uygunsuz isimler yasaktır; ihlalde hesap kısıtlanabilir.',
       'Hizmet: oyun "olduğu gibi" sunulur; bakım ve güncellemeler nedeniyle kesintiler olabilir. Şartlar güncellenebilir.\n\n' +

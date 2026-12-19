@@ -51,10 +51,6 @@ export const LEADERBOARD_SCOPES = Object.freeze([
   Object.freeze({ id: 'friends', label: 'ARKADAŞLAR', ready: true }),
   Object.freeze({ id: 'clan', label: 'KLAN', ready: true }),
 ]);
-export function isLeaderboardScope(id) {
-  return LEADERBOARD_SCOPES.some((c) => c.id === id && c.ready);
-}
-
 export function isLeaderboardCategory(id) {
   return LEADERBOARD.categories.some((c) => c.id === id);
 }
@@ -98,10 +94,10 @@ export function favoriteBomb(types) {
   return best;
 }
 
-/** Maç raporundaki kendi satırım: "Sen: 500 Karo, 3 Bomba, 12 Eleme". */
+/** Maç raporundaki kendi satırım: "Ben: 500 Karo, 3 Bomba, 12 Eleme". */
 export function reportYouLine(me) {
   if (!me) return '';
-  return `Sen: ${fmtInt(me.tiles)} Karo, ${fmtInt(me.bombs)} Bomba, ${fmtInt(me.kills)} Eleme`;
+  return `Ben: ${fmtInt(me.tiles)} Karo, ${fmtInt(me.bombs)} Bomba, ${fmtInt(me.kills)} Eleme`;
 }
 
 /** Satır sayısı yetmeyen / kimse hak etmeyen yıldız için: bir yıldız kartının değeri yok mu? */

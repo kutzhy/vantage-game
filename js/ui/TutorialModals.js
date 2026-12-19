@@ -2,20 +2,18 @@
 // VANTAGE: World PvP - js/ui/TutorialModals.js
 // Eğitim bitiş kartı (Revizyon 57, 4A + B + 5B):
 //   - Ortada BÜYÜK "GERÇEK MAÇA GİR" (dolu düğme), altında KÜÇÜK "ANA MENÜ" (çerçeveli) ve yanında "Eğitimi Tekrarla" bağlantısı.
-//   - OTOMATİK GEÇİŞ YOK: oyuncu bekletilir. `state.nudge()` çağrılınca (60 sn sonra) GERÇEK MAÇA GİR düğmesi HAFİFÇE nabız atar;
-//     zorlamaz, hiçbir şey kendiliğinden kapanmaz. Hareket azaltma açıksa nabız yerine düğme yalnızca hafifçe aydınlanır.
+//   - OTOMATİK GEÇİŞ YOK: oyuncu bekletilir. `state.nudge()` çağrılınca (60 sn sonra) GERÇEK MAÇA GİR düğmesi bir kez hafifçe aydınlanır;
+//     zorlamaz, hiçbir şey kendiliğinden kapanmaz. Revizyon B1: nabız / ölçek animasyonu YOK (düğme sabit; anayasa: düğmede yalnız basılınca çökme).
 // Mat, parlamasız; emoji yok.
 // =====================================================================
 import { COLORS, text, rect, button } from './Widgets.js';
 import { PAL, PAL_CSS } from './Plates.js';
-import { runtime } from './UiRuntime.js';
 
 const PAD = 16;
 const HEAD_H = 46;
 export const PLAY_H = 56;
 export const MENU_H = 34;
 export const MENU_W = 120;
-export const PULSE_SCALE = 1.03;
 
 export class TutorialModals {
   /**
@@ -78,21 +76,11 @@ export class TutorialModals {
     st.repeatLine = ul;
     st.bodyText = bodyInfo.body;
     st.nudged = false;
-    st.nudgeTween = null;
-    /** 60 sn sonra: GERÇEK MAÇA GİR hafifçe nabız atar (zorlamaz). */
+    /** 60 sn sonra: GERÇEK MAÇA GİR bir kez hafifçe aydınlanır (animasyon yok; zorlamaz). */
     st.nudge = () => {
       if (st.nudged) return;
       st.nudged = true;
-      if (runtime.reduceMotion) { play.setFill(COLORS.btnActive); return; }
-      if (sc.tweens && sc.tweens.add) {
-        st.nudgeTween = sc.tweens.add({
-          targets: [play.bg, play.txt], scale: PULSE_SCALE, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-        });
-      }
-    };
-    st.stopNudge = () => {
-      if (st.nudgeTween && typeof st.nudgeTween.stop === 'function') st.nudgeTween.stop();
-      st.nudgeTween = null;
+      play.setFill(COLORS.btnActive);
     };
     return st;
   }

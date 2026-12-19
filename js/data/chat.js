@@ -21,7 +21,7 @@ export const CHAT_RULES = Object.freeze({
 export const QUICK_MESSAGES = Object.freeze([
   Object.freeze({ id: 'gg', text: 'GG' }),
   Object.freeze({ id: 'gj', text: 'İyi oyun' }),
-  Object.freeze({ id: 'help', text: 'Yardım!' }),
+  Object.freeze({ id: 'help', text: 'Yardım' }),
   Object.freeze({ id: 'thanks', text: 'Teşekkürler' }),
   Object.freeze({ id: 'attack', text: 'Saldırıya geçiyoruz' }),
   Object.freeze({ id: 'defend', text: 'Savunmaya geçin' }),

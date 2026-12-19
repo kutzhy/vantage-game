@@ -18,7 +18,7 @@ const CX = Math.ceil(MAP_WIDTH / CHUNK.size);
 const CY = Math.ceil(MAP_HEIGHT / CHUNK.size);
 export const CHUNK_COUNT = CX * CY;
 
-const CHUNK_OF = new Uint8Array(MAP_SIZE);
+const CHUNK_OF = new Uint16Array(MAP_SIZE); // Revizyon E: 600x240 = 570 parça (> 255)
 const TILES_OF = Array.from({ length: CHUNK_COUNT }, () => []);
 for (let i = 0; i < MAP_SIZE; i++) {
   const c = Math.floor((i / MAP_WIDTH) / CHUNK.size) * CX + Math.floor((i % MAP_WIDTH) / CHUNK.size);

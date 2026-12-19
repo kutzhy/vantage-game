@@ -29,13 +29,6 @@ export const BOT_SURNAMES = Object.freeze([
 /** Tek bir isim en çok kaç karakter olabilir (LOBBY.maxNameLength ile aynı). */
 export const BOT_NAME_MAX_LEN = 16;
 
-/** Havuzdaki toplam farklı isim sayısı (uzunluk sınırına uyanlar). */
-export function botNamePoolSize() {
-  let n = 0;
-  for (const s of BOT_SURNAMES) for (const r of BOT_RANKS) if (r.length + 1 + s.length <= BOT_NAME_MAX_LEN) n++;
-  return n;
-}
-
 /** Aynı karşılaştırma: büyük / küçük harf ve Türkçe i-ı farkı gözetmez. */
 const norm = (s) => String(s).toLocaleLowerCase('tr-TR');
 

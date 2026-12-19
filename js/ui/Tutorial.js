@@ -14,7 +14,9 @@
 //   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
-//   6) ATLA YOK (Revizyon 93): eğitimde atlama düğmesi bulunmaz; her adım, istenen iş yapılınca kendiliğinden bir sonrakine geçer.
+//   6) ATLA VAR (Revizyon B2a, kullanıcı kararı; Revizyon 93'teki "ATLA YOK" kaldırıldı): görev kutusunda GÖSTER'in yanında küçük ATLA düğmesi, onay ister.
+//      Atlayan hesap bayrağını kapatır ama ödülü KAYBEDER (sunucu tutorial:skip: Jeton / XP yok, eğitim bir daha açılmaz). Tekrar eğitimi (zaten ödülsüz) için düğme yok.
+//      Her adım yine istenen iş yapılınca kendiliğinden bir sonrakine geçer; ATLA yalnızca takılan ya da istemeyen oyuncu içindir (eski 5 deneme vanası kalktı).
 // Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
 // İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
@@ -180,7 +182,7 @@ export class Tutorial {
     if (this.state === 'off') return;
     this.state = 'off';
     this._releaseLock();
-    if (this.card) { this._stopNudge(); this.card.close(); this.card = null; }
+    if (this.card) { this.card.close(); this.card = null; }
     if (this._unsub) { this._unsub(); this._unsub = null; }
     for (const o of this.objs) {
       if (o.input) o.disableInteractive();
@@ -210,6 +212,8 @@ export class Tutorial {
     this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
     this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
+    // Revizyon B2a: ATLA (onaylı; ödül kaybolur). Görsel 92x30, dokunma alanı hitPadFor ile 92x48
+    this.skipBtn = h._button('ATLA', 92, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1, fill: THEME.btn, name: 'tut-skip' });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
     // 3B: kısa metin balonu
     this.bBg = this._own(h._rect(120, 24, THEME.panel, 0.96, 96, null));
@@ -235,6 +239,7 @@ export class Tutorial {
     this._brShown(false);
     this._vicShow(false);
     this.showBtn.setVisible(false);
+    this.skipBtn.setVisible(false);
   }
 
   _boxWidth() {
@@ -263,6 +268,7 @@ export class Tutorial {
     this._barW = bw;
     this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
+    this.skipBtn.setPos(x + 14 + 92 + 8, y + bh - BTN_H - 8);
     this._layoutBrief();
     this._layoutVictory();
   }
@@ -295,6 +301,7 @@ export class Tutorial {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
     [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
+    if (this.skipBtn) this.skipBtn.setVisible(v && this._rewardable !== false); // tekrar eğitiminde (ödül zaten yok) ATLA gösterilmez
   }
 
   _bubbleShown(v) {
@@ -542,7 +549,7 @@ export class Tutorial {
   }
 
   _cardBody() {
-    const did = this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
+    const did = this.learned.length > 0 ? `Yaparak öğrenilenler: ${this.learned.join(', ')}.\n\n` : '';
     let reward;
     if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
     else {
@@ -560,26 +567,49 @@ export class Tutorial {
     if (st && st.kind === 'tutorialEnd' && !st.nudged && this._cardAge >= TUTORIAL.nudgeSeconds * 1000) st.nudge();
   }
 
-  _stopNudge() {
-    const st = this.card && this.card.state;
-    if (st && typeof st.stopNudge === 'function') st.stopNudge();
-  }
-
   _cardPlay() {
-    this._stopNudge();
     this.finish();
     this.scene.rejoinLobby();
   }
 
   _cardMenu() {
-    this._stopNudge();
     this.finish();
     this.scene.returnToMenu();
   }
 
+  /** ATLA: onay penceresi. Ödülün kaybolacağı açıkça yazılır; onaylanmadan hiçbir şey gönderilmez. */
+  _askSkip() {
+    if (this.state !== 'run' && this.state !== 'celebrate') return;
+    if (this._skipping || (this.card && this.card.isOpen)) return;
+    this._ensureModals();
+    this.card.confirm({
+      title: 'EĞİTİMİ ATLA',
+      body: `Eğitim atlanırsa ödül verilmez (${this._rewardText()}) ve eğitim yeniden açılmaz.`,
+      yesLabel: 'ATLA',
+      noLabel: 'VAZGEÇ',
+      danger: true,
+      onYes: () => { this._doSkip(); },
+    });
+  }
+
+  /** Sunucu bayrağı kapatır (ödül YOK); sonra eğitim odasından ana menüye dönülür. Hata olursa eğitim sürer. */
+  async _doSkip() {
+    if (this._skipping) return;
+    this._skipping = true;
+    let res = null;
+    try { res = await this.world.skipTutorial(); } catch (e) { res = null; }
+    this._skipping = false;
+    if (this.state === 'off') return;
+    if (res && (res.ok || res.reason === 'already_done')) {
+      this.finish();
+      this.scene.returnToMenu();
+      return;
+    }
+    this.hud._toast('Eğitim atlanamadı. Tekrar denenebilir.', 'warn');
+  }
+
   /** Eğitimi Tekrarla: yeni eğitim odası (ödül ve XP yok). */
   _cardRepeat() {
-    this._stopNudge();
     this.finish();
     if (this.scene.cancelBombTargeting) this.scene.cancelBombTargeting();
     if (this.scene.cancelBuildDrag) this.scene.cancelBuildDrag();

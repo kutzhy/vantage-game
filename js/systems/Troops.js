@@ -11,7 +11,7 @@
 // Ani Ölüm (moda göre: casual 10. dk, ranked 15. dk): asker üretimi kalıcı olarak 2x.
 // =====================================================================
 import { GAME_RULES, CITY_CAPACITY, CITY_EFFECTS } from '../config.js';
-import { GameMap, OWNER, OWNER_ARRAY_SIZE } from './Map.js';
+import { OWNER, OWNER_ARRAY_SIZE } from './Map.js';
 
 export const OWNER_KIND = Object.freeze({
   NONE: 0,

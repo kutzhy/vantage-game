@@ -28,7 +28,7 @@ import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'crypto';
 
 import {
   IAP, ADS, STORE_CONFIG, FREE_TOKENS, calcIapTokens, canWatchAd, getRankFromXP, getRankedInfo, dayKey,
-  isRankedUnlocked, LEGACY_RANKED_UNLOCK_XP, TUTORIAL,
+  isRankedUnlocked, LEGACY_RANKED_UNLOCK_XP,
 } from '../js/config.js';
 import { getFlag } from '../js/data/flags.js';
 import { validateName } from '../js/data/names.js';
@@ -286,12 +286,12 @@ export class AccountStore {
     if (!Number.isInteger(acc.tutorialAttempts) || acc.tutorialAttempts < 0) acc.tutorialAttempts = 0;
   }
 
-  /** İlk normal maç eğitim odasında mı oynanmalı? (tamamlanmadı ve deneme hakkı var) */
+  /** İlk normal maç eğitim odasında mı oynanmalı? (tamamlanmadı ya da ATLANMADI; Revizyon B2a: deneme sınırı yok, çıkış ATLA'dır) */
   tutorialDue(acc) {
-    return acc.hasCompletedTutorial !== true && (acc.tutorialAttempts || 0) < TUTORIAL.maxAttempts;
+    return acc.hasCompletedTutorial !== true;
   }
 
-  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
+  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar. Revizyon B2a: yalnızca SAYAÇ (sınır yok; hesap dosyası alanı korunur). */
   beginTutorial(acc) {
     acc.tutorialAttempts = (acc.tutorialAttempts || 0) + 1;
     this._markDirty();
@@ -762,6 +762,14 @@ export class AccountStore {
   }
 
   /** İstemciye gösterilecek cüzdan (secret/özet YOK). */
+  /** Revizyon B2b-4: yaşayan hesaplardan gelen, yanıt bekleyen arkadaş isteği sayısı (en çok 99; yalnızca okur, kayıt değiştirmez). */
+  friendInCount(acc) {
+    const list = acc && Array.isArray(acc.friendIn) ? acc.friendIn : [];
+    let n = 0;
+    for (const id of list) if (this.get(id)) n++;
+    return Math.min(99, n);
+  }
+
   wallet(acc) {
     const rank = getRankFromXP(acc.xp);
     if (syncProgress(acc, todayKey())) this._markDirty(); // gece yarısı: günlük görevler yenilenir
@@ -795,6 +803,7 @@ export class AccountStore {
       authBonusAvailable: !acc.authBonusClaimed && this.authBonusEnabled, // menüde "+10 JETON" vaadi buna bağlı
       loginDay: acc.login ? acc.login.day : 0,                              // toplanan günlük ödül sayısı
       loginClaimedToday: !!acc.login && acc.login.date === todayKey(),
+      friendInCount: this.friendInCount(acc), // Revizyon B2b-4: bekleyen gelen arkadaş isteği sayısı (menü rozeti)
       xpBoost: { date: acc.xpBoost ? acc.xpBoost.date : '', count: acc.xpBoost ? acc.xpBoost.count : 0 },
       matches: acc.matches,
       wins: acc.wins,

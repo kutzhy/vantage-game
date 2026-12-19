@@ -46,8 +46,6 @@ import { openAgeGate } from '../ui/AgeGateUi.js';
 export const GUEST_LABEL = 'MİSAFİR OYNA';
 export const LINK_LABEL = 'HESABI BAĞLA';
 export const RECOVERY_LABEL = 'KURTARMA KODU';
-/** Eski kısa uyarı (Revizyon 56'dan beri Giriş ekranında GÖSTERİLMEZ; uyarı eğitim sonrası / satın alma öncesi pencerede). */
-export const AUTH_WARNING = 'Uyarı: Hesabını bağlamazsan cihaz değiştirdiğinde verilerin silinir';
 
 const SCRIM = 0x0a0d09; // mat koyu zemin (okunabilirlik perdesi)
 const OLIVE_BASE = 0x1a1f15; // mat zeytin zemin (3A)
@@ -489,7 +487,7 @@ export class AuthScene extends Phaser.Scene {
       const res = await this.auth.recoverWithCode(input);
       if (res.ok) {
         if (this.audio) this.audio.play('coin');
-        this.toasts.show('Hesabına giriş yapıldı.', 'good');
+        this.toasts.show('Hesaba giriş yapıldı.', 'good');
         shutterTo(this, 'MenuScene');
       } else {
         this.toasts.show(authReasonText(res.reason), 'warn');

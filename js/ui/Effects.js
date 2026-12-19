@@ -19,7 +19,6 @@
 // PERFORMANS: eşzamanlı efekt sayıları sınırlıdır (MAX_*). Tüm tween'li
 // nesneler _alive kümesinde izlenir ve destroy() ile temizlenir.
 // =====================================================================
-import Phaser from 'phaser';
 import { MAP_WIDTH } from '../systems/Map.js';
 import { COMBAT_CONFIG } from '../systems/Combat.js';
 import { FONT_FAMILY, fs, THEME, THEME_CSS } from './Theme.js';

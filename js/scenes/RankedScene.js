@@ -12,7 +12,7 @@ import Phaser from 'phaser';
 import { RANKED } from '../config.js';
 import { allLeagueGuides, leagueState, rankedSummary, demotionRisk } from '../data/rankedGuide.js';
 import { fmtInt } from '../data/social.js';
-import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
+import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager, dimOff } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL, PAL_CSS } from '../ui/Plates.js';
@@ -25,7 +25,6 @@ const PAD = 12;
 const MAX_W = 760;
 const GAP = 8;
 const NARROW_W = 560;
-const STATE_LABEL = Object.freeze({ current: 'MEVCUT', done: 'GEÇİLDİ', reached: 'ULAŞILDI', locked: 'KİLİTLİ' });
 
 /** LP'yi işaretli yazar: +15 / -16 / 0. */
 export const lpStr = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '0');
@@ -56,6 +55,7 @@ export class RankedScene extends Phaser.Scene {
     this._rebuild();
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this._unsubs.push(this.world.on('live', () => this._rebuild())); // Revizyon B2a
     this.input.on('pointerdown', this._onDown, this);
     this.input.on('pointermove', this._onMove, this);
     this.input.on('pointerup', this._onUp, this);
@@ -191,9 +191,16 @@ export class RankedScene extends Phaser.Scene {
     this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP  •  ${fmtInt(lg.lpForTier - lg.lpIntoTier)} LP kaldı`);
     this.sumNext.setText(sum.toNextLeague !== null ? `SONRAKİ: ${sum.nextLeagueName}  •  ${fmtInt(sum.toNextLeague)} LP` : 'EN ÜST LİG');
     fitText(this.sumNext, this._textW || 200, 0.7);
-    this.playBtn.setLabel('MAÇ BUL');
-    this.playBtn.setFill(THEME.violetDeep);
-    this.playBtn.txt.setAlpha(1);
+    if (w.isFeatureOff('ranked')) {
+      // Revizyon B2a / B2c: sunucu dereceliyi kapattı, bakımda ya da bilgi yok (hello gelmedi): düğme önceden gri (reddetme metni beklenmez)
+      this.playBtn.setLabel(w.featureOffLabel('ranked'));
+      dimOff(this.playBtn);
+    } else {
+      this.playBtn.setLabel('MAÇ BUL');
+      this.playBtn.setFill(THEME.violetDeep);
+      this.playBtn.bg.setAlpha(1);
+      this.playBtn.txt.setAlpha(1);
+    }
     this.sub.setText('');
   }
 
@@ -205,6 +212,7 @@ export class RankedScene extends Phaser.Scene {
       this.toasts.show(`Dereceli Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${w.getLevel()}). ${left} seviye kaldı.`, 'warn');
       return;
     }
+    if (this.world.isFeatureOff('ranked')) { this.toasts.show(this.world.featureOffText('ranked'), 'warn'); return; }
     fadeTo(this, 'GameScene', { mode: 'ranked' });
   }
 
@@ -238,8 +246,8 @@ export class RankedScene extends Phaser.Scene {
       const rk = this._risk;
       this._add(rect(this, c.left, top, c.total, 28, THEME.card, 1, 5, THEME.orange));
       const msg = rk.leagueDrop
-        ? `DİKKAT: bir yenilgi seni ${rk.toLabel} ligine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`
-        : `DİKKAT: bir yenilgi seni ${rk.toLabel} kademesine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`;
+        ? `DİKKAT: bir yenilgi ${rk.toLabel} ligine düşüşe yol açabilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`
+        : `DİKKAT: bir yenilgi ${rk.toLabel} kademesine düşüşe yol açabilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`;
       const wt = text(this, c.left + 10, top + 14, msg, 11, PAL_CSS.warn, true, 6).setOrigin(0, 0.5);
       fitText(wt, c.total - 20, 0.6);
       this._add(wt);
@@ -292,7 +300,7 @@ export class RankedScene extends Phaser.Scene {
     this._add(nm);
     const need = g.needLp === 0 ? 'BAŞLANGIÇ' : `${fmtInt(g.needLp)} LP`;
     this._add(text(this, x + w - 112, y + h / 2, need, 11, THEME_CSS.textDim, false, 6).setOrigin(1, 0.5));
-    const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? 'ULAŞILDI' : '';
+    const tag = current ? 'BEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? 'ULAŞILDI' : '';
     if (tag) {
       const t = text(this, x + w - 10, y + h / 2, tag, 10, current ? PAL_CSS.gold : PAL_CSS.ok, true, 6).setOrigin(1, 0.5);
       fitText(t, 92, 0.6);

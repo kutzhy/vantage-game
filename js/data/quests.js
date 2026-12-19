@@ -42,10 +42,6 @@ export const LIFETIME_STATS = Object.freeze([
   'bestTiles', 'bestBombs', 'bestDestroyed', 'bestPercent', 'questsClaimed',
 ]);
 
-export const STAT_LABEL = Object.freeze({
-  matches: 'maç', wins: 'zafer', tiles: 'karo', bombs: 'bomba', destroyed: 'bina yıkımı', built: 'bina',
-});
-
 // ---------------------------------------------------------------------
 // GÜNLÜK GÖREVLER
 // ---------------------------------------------------------------------
@@ -92,7 +88,7 @@ export const QUEST_DAILY_TOTAL = Object.freeze({
 });
 
 /** FNV-1a 32 bit: gün anahtarından deterministik sayı. */
-function hash32(str) {
+export function hash32(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -145,7 +141,7 @@ export const ACHIEVEMENTS = Object.freeze([
   A('bombs_50', 'Cephanelik', 'Toplam 50 bomba isabet ettir.', 'bombs', 50, 30, 'e:warhead'),
   A('built_150', 'Müteahhit', 'Toplam 150 bina inşa et.', 'built', 150, 20, 'b:bastion'),
   A('percent_50', 'Hâkimiyet', 'Bir maçı haritanın %50\'sine sahip bitir.', 'bestPercent', 50, 25, 'n:overlord'),
-  A('level_16', 'Mareşal Rütbesi', 'Rütbe ilerlemende Mareşal\'e (Seviye 16) ulaş.', 'level', 16, 10),
+  A('level_16', 'Mareşal Rütbesi', 'Rütbe ilerlemesinde Mareşal\'e (Seviye 16) ulaş.', 'level', 16, 10),
   A('league_8', 'Dereceli Mareşal', 'Dereceli\'de Mareşal ligine ulaş.', 'league', 8, 80, 'e:marshalstar'),
   A('ranked_wins_5', 'Derece Avcısı', 'Dereceli\'de 5 maç kazan.', 'rankedWins', 5, 20),
   A('quests_30', 'Düzenli Asker', '30 günlük görev tamamla.', 'questsClaimed', 30, 25, 'b:sentinel'),

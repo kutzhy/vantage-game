@@ -30,7 +30,7 @@ import { formatCountdown } from '../data/deals.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { TR } from '../i18n/tr.js';
 import {
-  EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager,
+  COLORS, text, title as title_, rect, button, fitText, ToastManager, dimOff,
 } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar, SECTIONS } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
@@ -40,6 +40,7 @@ import { Haptics } from '../utils/Haptics.js';
 import { breathAlpha } from '../ui/StoreUi.js';
 import { seasonEndLines } from '../ui/SocialUi.js';
 import { Stamp } from '../ui/Stamp.js';
+import { makeEmblemGlyph, emblemInk } from '../ui/EmblemIcons.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 
@@ -162,6 +163,7 @@ export class SeasonScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this._unsubs.push(this.world.on('live', () => this._rebuild())); // Revizyon B2c: bakım / bilgi durumu değişince SATIN AL düğmeleri güncellenir
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
   }
@@ -540,7 +542,7 @@ export class SeasonScene extends Phaser.Scene {
     const rar = COSMETIC_RARITY[item.rarity];
     const tag = COSMETIC_TYPES[item.type] ? COSMETIC_TYPES[item.type].label : '';
     if (item.type === 'emblem') {
-      this._add(col, keep(this.add.text(cx, cy, item.icon, { fontFamily: EMOJI_FONT, fontSize: '28px', resolution: RES }).setOrigin(0.5)));
+      this._add(col, keep(makeEmblemGlyph(this, item.icon, cx, cy, 32, emblemInk(item.color))));
     } else if (item.type === 'frame') {
       const g = this._add(col, keep(this.add.graphics()));
       g.lineStyle(4, item.c2, 1);
@@ -656,6 +658,7 @@ export class SeasonScene extends Phaser.Scene {
 
   async _buyTicket(level = 'elit') {
     if (this._busy) return;
+    if (this.world.isFeatureOff('shop')) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
     this._busy = true;
     try {
       const res = await this.world.buySeasonPass(level);
@@ -683,6 +686,7 @@ export class SeasonScene extends Phaser.Scene {
 
   async _buySkip(count) {
     if (this._busy) return;
+    if (this.world.isFeatureOff('shop')) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
     this._busy = true;
     try {
       const res = await this.world.buyTierSkip(count);
@@ -772,13 +776,13 @@ export class SeasonScene extends Phaser.Scene {
 
     const lines = lv === 'command' ? [
       `Elit hattının tamamı + KOMUTA hattı: ${cmdSum.cosmetics} üst düzey ürün (her 5. kademede).`,
-      `Kazandığın her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
+      `Kazanılan her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
       rank >= 1
-        ? `Elit pasın sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
+        ? `Elit pas sayılır: yalnızca fark (${fmtCount(price)} Jeton) ödenir. JETON İADESİ YOKTUR.`
         : 'Yalnızca bu sezon geçerlidir. JETON İADESİ YOKTUR.',
     ] : [
       `${s.name}: ücretli hat, ${SEASON_RULES.tierCount} kademe. ${sum.cosmetics} kozmetik + ${sum.flags} bayrak.`,
-      `Kazandığın her Pas XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
+      `Kazanılan her Pas XP'sine +%${elitPct} ek. Hak edilen kademeler sezon sonunda otomatik toplanır.`,
       'Pas yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
     ];
     if (rank === 0 && cmdOk && this.h >= 400) lines.unshift(`Karşılaştırma: Elit ${fmtCount(SEASON_PREMIUM.ticketPrice)} Jeton, Komuta ${fmtCount(SEASON_PREMIUM.commandPrice)} Jeton. Elit'ten Komuta'ya geçişte yalnızca fark ödenir (${fmtCount(SEASON_PREMIUM.commandPrice - SEASON_PREMIUM.ticketPrice)}).`);
@@ -787,18 +791,22 @@ export class SeasonScene extends Phaser.Scene {
     body.setLineSpacing(4);
 
     const priceY = py + ph - 120;
-    add(text(this, this.w / 2, priceY, `Fiyat: ${fmtCount(price)} Jeton   •   Bakiyen: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
+    add(text(this, this.w / 2, priceY, `Fiyat: ${fmtCount(price)} Jeton   •   Bakiye: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     if (!enough) {
       add(text(this, this.w / 2, priceY + 20, `Eksik: ${fmtCount(price - have)} Jeton`, 13, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     }
 
     const bw = Math.floor((pw - 36) / 2);
     const by = py + ph - 56;
+    // Revizyon B2a: 'shop' kapalıysa SATIN AL ÖNCEDEN gri; dokunuş pencereyi kapatmaz, nedeni söyler (JETON AL mağazaya gider; etkilenmez)
+    const shopOff = enough && this.world.isFeatureOff('shop');
     const yes = add(button(this, enough ? 'SATIN AL' : 'JETON AL', bw, 44, () => {
+      if (shopOff) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
       this._closeModal();
       if (enough) this._buyTicket(lv);
       else fadeTo(this, 'StoreScene', { tab: 'tokens' });
     }, { depth: 83, fill: enough ? COLORS.btnGood : THEME.gold, size: 14, audio: this.audio }));
+    if (shopOff) dimOff(yes);
     const no = add(button(this, 'VAZGEÇ', bw, 44, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     yes.setPos(px + 12, by);
     no.setPos(px + 24 + bw, by);
@@ -845,17 +853,20 @@ export class SeasonScene extends Phaser.Scene {
     body.setLineSpacing(4);
 
     const priceY = py + ph - 120;
-    add(text(this, this.w / 2, priceY, `Bedel: ${fmtCount(price)} Jeton   •   Bakiyen: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
+    add(text(this, this.w / 2, priceY, `Bedel: ${fmtCount(price)} Jeton   •   Bakiye: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     if (!enough) {
       add(text(this, this.w / 2, priceY + 20, `Eksik: ${fmtCount(price - have)} Jeton`, 13, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     }
     const bw = Math.floor((pw - 36) / 2);
     const by = py + ph - 56;
+    const shopOff = enough && this.world.isFeatureOff('shop'); // Revizyon B2a (yukarıdakiyle aynı)
     const yes = add(button(this, enough ? 'ATLAT' : 'JETON AL', bw, 44, () => {
+      if (shopOff) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
       this._closeModal();
       if (enough) this._buySkip(n);
       else fadeTo(this, 'StoreScene', { tab: 'tokens' });
     }, { depth: 83, fill: enough ? COLORS.btnGood : THEME.gold, size: 14, audio: this.audio }));
+    if (shopOff) dimOff(yes);
     const no = add(button(this, 'VAZGEÇ', bw, 44, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     yes.setPos(px + 12, by);
     no.setPos(px + 24 + bw, by);

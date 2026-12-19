@@ -206,7 +206,7 @@ export class QuestScene extends Phaser.Scene {
     let y = GAP;
     y = this._note(
       `Bugünkü toplam ödül: ${QUEST_DAILY_TOTAL.tokens} Jeton + ${QUEST_DAILY_TOTAL.xp} XP. ` +
-      `Görevler yalnızca en az ${Math.round(QUEST_RULES.minAliveSeconds / 60)} dakika hayatta kaldığın ve aktif oynadığın maçlarda ilerler.`,
+      `Görevler yalnızca en az ${Math.round(QUEST_RULES.minAliveSeconds / 60)} dakika hayatta kalınan ve aktif oynanan maçlarda ilerler.`,
       y, left, total
     );
     const states = questStates(p.progress);

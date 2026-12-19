@@ -36,7 +36,8 @@ import {
   drawPaletteChips, drawMapThemePreview,
 } from '../ui/CosmeticArt.js';
 import { formatNumber } from '../systems/ClientWorld.js';
-import { FONT, EMOJI_FONT, RES, COLORS, text, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { FONT, RES, COLORS, text, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, setEmblemGlyphSize, emblemInk } from '../ui/EmblemIcons.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { fs, THEME, THEME_CSS, onFill, readable } from '../ui/Theme.js';
 import { makeIcon, setIcon } from '../ui/Icons.js';
@@ -44,14 +45,15 @@ import { cssColor, PAL, plate } from '../ui/Plates.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 
 export const INV_HEADER_H = 50;
-export const INV_CHIP_H = 30;
+// Revizyon 98: dokunma hedefleri TOUCH.min = 48 px (görsel 40 + 8 px boşluk; dokunma alanları satır adımına tam oturur); eski 30 / 34 / 142 / 28 px parmakla zor basılıyordu
+export const INV_CHIP_H = 48;
 export const INV_CHIP_ROWS = 2;
-export const INV_STRIP_H = 34;
+export const INV_STRIP_H = 48;
 export const TONE_MS = 200;
 export const INV_CARD_W = 104;
-export const INV_CARD_H = 142;
+export const INV_CARD_H = 150;
 export const INV_GAP = 8;
-const BTN_H = 28;
+const BTN_H = 36;
 const OK_FILL = 0x1f2410;
 const LEAGUE_NAMES = RANKED.leagues.map((l) => l.name);
 
@@ -143,10 +145,10 @@ export class InventoryScene extends Phaser.Scene {
   _buildHeader() {
     buildHeaderBar(this, { section: 'inventory', title: 'CEPHANELİK', height: this._top() });
     this.sub = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
-    this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 30, () => this._toggleFilter(), {
+    this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 40, () => this._toggleFilter(), {
       depth: 22, size: 11, audio: this.audio, icon: 'check', iconSize: 14,
     });
-    this.sortBtn = button(this, 'SIRA: KATALOG', 150, INV_STRIP_H - 6, () => this._toggleSort(), { depth: 22, size: 11, audio: this.audio });
+    this.sortBtn = button(this, 'SIRA: KATALOG', 150, INV_STRIP_H - 8, () => this._toggleSort(), { depth: 22, size: 11, audio: this.audio });
     this.stripLabel = text(this, 0, 0, 'YÜKLÜ', 10, THEME_CSS.textDim, true, 22);
     this.stripNone = text(this, 0, 0, 'Kuşanılan ürün yok', 11, THEME_CSS.textDim, false, 22);
     this.stripG = this.add.graphics().setDepth(22);
@@ -155,7 +157,7 @@ export class InventoryScene extends Phaser.Scene {
       hit.setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this._setCategory(c.id); });
       const txt = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${fs(9)}px`, fontStyle: '700', color: THEME_CSS.textSoft, resolution: RES }).setOrigin(0.5).setDepth(24);
-      const emo = this.add.text(0, 0, '', { fontFamily: EMOJI_FONT, fontSize: '14px', resolution: RES }).setOrigin(0.5).setDepth(24);
+      const emo = makeEmblemGlyph(this, '', 0, 0, 16, 0xffffff).setDepth(24); // B2b-1: amblem simgesi (vektör)
       return { id: c.id, hit, txt, emo, show: false };
     });
     this.chips = INV_CATEGORIES.map((c) =>
@@ -167,7 +169,7 @@ export class InventoryScene extends Phaser.Scene {
   _buildEmpty() {
     this.emptyText = text(this, 0, 0, '', 14, THEME_CSS.textSoft, true, 8).setOrigin(0.5);
     this.emptyText.setAlign('center');
-    this.emptyBtn = button(this, 'MAĞAZAYA GİT', 190, 36, () => fadeTo(this, 'StoreScene'), {
+    this.emptyBtn = button(this, 'MAĞAZAYA GİT', 190, 48, () => fadeTo(this, 'StoreScene'), {
       depth: 9, size: 13, audio: this.audio, fill: COLORS.btnGood,
     });
     this.emptyText.setVisible(false);
@@ -189,8 +191,8 @@ export class InventoryScene extends Phaser.Scene {
     this.sub.setPosition(104, 32);
 
     const fw = Math.max(150, Math.min(236, this.w - 220));
-    this.filterBtn.resize(fw, 30);
-    this.filterBtn.setPos(this.w - 8 - fw, 10);
+    this.filterBtn.resize(fw, 40);
+    this.filterBtn.setPos(this.w - 8 - fw, 5);
     this._refreshFilterBtn();
     this._layoutStrip();
 
@@ -199,8 +201,8 @@ export class InventoryScene extends Phaser.Scene {
     this.chips.forEach((b, i) => {
       const row = Math.floor(i / perRow);
       const col = i % perRow;
-      b.resize(cw - 4, INV_CHIP_H - 4);
-      b.setPos(col * cw + 2, INV_HEADER_H + row * INV_CHIP_H);
+      b.resize(cw - 4, INV_CHIP_H - 8);                                   // görsel 40 px yüksek; satırlar arası 8 px boşluk (yatayda 4 px: düğmeler zaten 60+ px geniş)
+      b.setPos(col * cw + 2, INV_HEADER_H + row * INV_CHIP_H + 4);        // dokunma alanı (48 px) satır adımına tam oturur, üst üste binmez
       b.setFill(INV_CATEGORIES[i].id === this.cat ? COLORS.btnActive : COLORS.btn);
     });
   }
@@ -237,8 +239,8 @@ export class InventoryScene extends Phaser.Scene {
       return;
     }
     const sw = Math.max(110, Math.min(150, this.w * 0.22));
-    this.sortBtn.resize(sw, INV_STRIP_H - 6);
-    this.sortBtn.setPos(this.w - 8 - sw, y + 3);
+    this.sortBtn.resize(sw, INV_STRIP_H - 8);
+    this.sortBtn.setPos(this.w - 8 - sw, y + 4);
     this.sortBtn.setLabel(this.sortMode === 'rarity' ? 'SIRA: NADİRLİK' : 'SIRA: KATALOG');
     this.sortBtn.setFill(this.sortMode === 'rarity' ? COLORS.btnActive : COLORS.btn);
     this.stripLabel.setPosition(8, y + INV_STRIP_H / 2 - 6);
@@ -249,7 +251,7 @@ export class InventoryScene extends Phaser.Scene {
     this.stripNone.setPosition(56, y + INV_STRIP_H / 2 - 7).setVisible(active.length === 0);
     const x0 = 56;
     const room = this.w - 8 - sw - 8 - x0;
-    const tw = Math.max(22, Math.min(36, Math.floor(room / Math.max(1, active.length)) - 3));
+    const tw = Math.max(24, Math.min(44, Math.floor(room / Math.max(1, active.length)) - 4));
     const th = INV_STRIP_H - 8;
     let x = x0;
     for (const { t, item } of items) {
@@ -259,8 +261,9 @@ export class InventoryScene extends Phaser.Scene {
       t.emo.setVisible(false);
       if (!item) { if (t.hit.input) t.hit.input.enabled = false; continue; }
       if (t.hit.input) t.hit.input.enabled = true;
-      t.hit.setPosition(x, y + 4).setSize(tw, th);
-      if (t.hit.input && t.hit.input.hitArea) { t.hit.input.hitArea.width = tw; t.hit.input.hitArea.height = th; }
+      // Dokunma alanı: şeridin TAM yüksekliği (48 px) ve karo + yan boşluk genişliği (komşu karolarla üst üste binmez)
+      t.hit.setPosition(x - 2, y).setSize(tw + 4, INV_STRIP_H);
+      if (t.hit.input && t.hit.input.hitArea) { t.hit.input.hitArea.width = tw + 4; t.hit.input.hitArea.height = INV_STRIP_H; }
       const rar = t.id === 'flag' ? RARITY[item.type] : COSMETIC_RARITY[item.rarity];
       const col = rar ? rar.color : THEME.green;
       g.fillStyle(t.id === this.cat ? COLORS.btnActive : THEME.card, 1);
@@ -271,13 +274,14 @@ export class InventoryScene extends Phaser.Scene {
         drawFlag(g, x + 3, y + 8, tw - 6, th - 8, item.spec);
         t.txt.setVisible(false);
       } else if (t.id === 'emblem') {
-        t.emo.setText(item.icon).setPosition(x + tw / 2, y + 4 + th / 2).setVisible(true);
+        setEmblemGlyph(t.emo, item.icon, emblemInk(item.color));
+        t.emo.setPosition(x + tw / 2, y + 4 + th / 2);
         t.txt.setVisible(false);
       } else {
         const label = INV_CATEGORIES.find((c) => c.id === t.id).label;
         t.txt.setText(label.slice(0, tw >= 30 ? 3 : 2)).setPosition(x + tw / 2, y + 4 + th / 2).setColor(THEME_CSS.text);
       }
-      x += tw + 3;
+      x += tw + 4;
     }
   }
 
@@ -431,9 +435,7 @@ export class InventoryScene extends Phaser.Scene {
     let plateG = null;
     const plateH = plate(this, bg, { style: 'panel', accent: PAL.steel, register: (g) => { plateG = g; } });
     const gfx = this.add.graphics();
-    const emoji = this.add
-      .text(cw / 2, 8, '', { fontFamily: EMOJI_FONT, fontSize: '36px', resolution: RES })
-      .setOrigin(0.5, 0);
+    const emoji = makeEmblemGlyph(this, '', cw / 2, 30, 36, 0xffffff); // B2b-1: amblem simgesi (alan adı eski kodla uyumlu)
     const icon = makeIcon(this, 'star', cw / 2, 30, 34, 0xffffff).setVisible(false);
     const eye = makeIcon(this, 'eye', cw - 11, 53, 14, THEME.textSoft).setVisible(false); // Revizyon 74: karta dokunmak = ÖNİZLE
     const name = this.add
@@ -589,7 +591,8 @@ export class InventoryScene extends Phaser.Scene {
     }
     if (e.cat === 'emblem') {
       drawEmblemBadge(g, cw / 2, 30, 22, item.color, isPrestigeItem(item));
-      card.emoji.setFontSize(26).setPosition(cw / 2, 15).setText(item.icon).setVisible(true);
+      setEmblemGlyph(card.emoji, item.icon, emblemInk(item.color));
+      setEmblemGlyphSize(card.emoji, 30).setPosition(cw / 2, 30);
     } else if (e.cat === 'border') {
       drawBorderPreview(g, 14, 10, cw - 28, 40, item.color);
     } else if (e.cat === 'trail') {
@@ -732,7 +735,7 @@ export class InventoryScene extends Phaser.Scene {
   _onEntryTap(e, onButton) {
     const item = e.item;
     if (e.cat === 'emote') {
-      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderilir.`, 'info');
       else this.toasts.show(`${item.name}: Mağaza > TEPKİ sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
       return;
     }
@@ -802,7 +805,7 @@ export class InventoryScene extends Phaser.Scene {
         } else {
           const selfOnly = SELF_ONLY_SLOTS.includes(e.cat);
           this.toasts.show(
-            wasEquipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca sen görürsün.' : 'Herkes görecek.'}`,
+            wasEquipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca kendi ekranında görünür.' : 'Herkes görecek.'}`,
             'good'
           );
         }

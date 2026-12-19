@@ -14,13 +14,10 @@
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#0f1012" />
     <title>VANTAGE: World PvP</title>
-    <!-- Askeri / teknik yazı tipleri: Rajdhani (gövde ve başlık yedeği) ve Black Ops One (stencil başlık).
-         Türkçe karakterler (Ğ Ş İ ı Ö Ç Ü) latin-ext alt kümesindedir. Açılışta Theme.loadFonts() bu harfleri ölçerek doğrular;
-         eksikse ya da yazı tipi yüklenmezse tüm başlıklar Rajdhani ile yazılır.
-         Çevrimdışı Android paketi için yazı tipi yerel olarak da paketlenmelidir (bkz. TEST_REHBERI). -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Black+Ops+One&display=swap" rel="stylesheet" />
+    <!-- Askeri / teknik yazı tipleri (Rajdhani + Black Ops One) oyunun İÇİNDEDİR: js/fonts.js -> @fontsource paketleri.
+         Google Fonts CDN'i KULLANILMAZ (gizlilik, çevrimdışı çalışma, gecikme). Türkçe harfler latin + latin-ext alt kümelerindedir.
+         Açılışta Theme.loadFonts() bu harfleri ölçerek doğrular; eksikse tüm başlıklar Rajdhani ile yazılır.
+         scripts/verifyBuild.mjs, dist içinde CDN adresi kalırsa ya da 8 yazı tipi dosyası eksikse derlemeyi kırar. -->
     <style>
       /* Çentik / kenar boşlukları (safe area). viewport-fit=cover ile env() değerleri gelir;
          Layout.js aynı değerleri bir ölçüm elemanıyla okuyup HUD'u içeri çeker. env() desteği yoksa 0px. */

@@ -36,10 +36,11 @@
 // =====================================================================
 import Phaser from 'phaser';
 import { TOUCH, applySafeViewport } from '../ui/Layout.js';
-import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED } from '../config.js';
+import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED, msUntilDayEnd } from '../config.js';
+import { timeLeftText } from '../data/offerCard.js';
 import { getFlagsByType, drawFlag, getFlag, RARITY } from '../data/flags.js';
 import {
-  COSMETIC_TYPES, COSMETIC_RARITY, COSMETIC_SETS, SELF_ONLY_SLOTS, SET_DISCOUNT,
+  COSMETIC_TYPES, COSMETIC_RARITY, COSMETIC_SETS, SELF_ONLY_SLOTS,
   getCosmeticsByType, getCosmetic, cosmeticLock, earnText, setMissingItems, setPrice, isLimitedItem,
   isPrestigeItem,
 } from '../data/cosmetics.js';
@@ -57,7 +58,8 @@ import { OFFERS, isOfferProduct } from '../data/offers.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { ModalHost } from '../ui/Modal.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
-import { FONT, EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager, dimOff } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, setEmblemGlyphSize, emblemInk } from '../ui/EmblemIcons.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { fs, weightFor, THEME, THEME_CSS, onFill, readable } from '../ui/Theme.js';
 import { makeIcon, drawIcon } from '../ui/Icons.js';
@@ -94,8 +96,8 @@ const SORT_H = SORT_CHIP_H + 8;
 
 /** Sağ alttaki sabit "Reklam İzle" düğmesi için içeriğin altında bırakılan boşluk. */
 const AD_PAD = 64;
-const AD_W = 208;
-const AD_H = 46;
+const AD_MAX_W = 440; // Revizyon 98: REKLAM İZLE geniş kart-düğme (sayfa genişliğine uyar, en çok bu kadar)
+const AD_H = 60;
 
 const GROUPS = [
   { id: 'featured', label: 'VİTRİN', tabs: ['featured'] },
@@ -215,6 +217,7 @@ export class StoreScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
 
     this._unsubs.push(this.world.on('profile', () => this._onProfileChanged()));
+    this._unsubs.push(this.world.on('live', () => this._onProfileChanged())); // Revizyon B2a: kapalı özellik bilgisi gelince düğmeler gri çizilir
     // Yerel profil eski olabilir (başka cihaz / sunucu sıfırlama): sunucu cüzdanını yenile
     this.world.network.refreshAccount();
 
@@ -253,9 +256,10 @@ export class StoreScene extends Phaser.Scene {
     // Üst satır: gruplar (tek satır, yatay kaydırma; JETON sağa sabit). Alt satır: seçili grubun sekmeleri (kaydırılabilir).
     // Revizyon 65: düğmeler dokunuşta HEMEN çalışmaz; parmak kalkınca (kaydırma değilse) sekme değişir (_tabPress / _onUp).
     this.tabBtns = GROUPS.map((g) =>
-      button(this, g.label, 100, TAB_H - 4, () => this._tabPress('main', g), {
-        depth: g.id === 'tokens' ? 24 : 22, size: 10, audio: null, icon: TAB_ICONS[g.id], iconTop: true, iconSize: 18,
-      })
+      button(this, g.label, 100, TAB_H - 4, () => this._tabPress('main', g), g.id === 'tokens'
+        // Revizyon 98: JETON büyük sabit düğme: solda Jeton simgesi, yanında "JETON" + bakiye (iki satır)
+        ? { depth: 24, size: 12, audio: null, icon: TAB_ICONS[g.id], iconSize: 22 }
+        : { depth: 22, size: 10, audio: null, icon: TAB_ICONS[g.id], iconTop: true, iconSize: 18 })
     );
     this.subBtns = {};
     for (const g of GROUPS) {
@@ -382,7 +386,15 @@ export class StoreScene extends Phaser.Scene {
 
   _refreshBalance() {
     this.balance.setText(`JETON  ${formatNumber(this.world.profile.tokens)}`);
+    this._refreshTokenTab();
     this._placeBalanceIcon();
+  }
+
+  /** Revizyon 98: sabit JETON düğmesinin yazısı: "JETON" + güncel bakiye. */
+  _refreshTokenTab() {
+    const i = GROUPS.findIndex((g) => g.id === 'tokens');
+    const b = i >= 0 && this.tabBtns ? this.tabBtns[i] : null;
+    if (b) b.setLabel(`JETON\n${formatNumber(this.world.profile.tokens || 0)}`);
   }
 
   _placeBalanceIcon() {
@@ -633,7 +645,7 @@ export class StoreScene extends Phaser.Scene {
       this._page.add(g);
       this._dealArt = { g, item, cx: artCx, cy: artCy };
       if (isCosmeticItem(item) && item.type === 'emblem') {
-        const em = this.add.text(artCx, artCy + 1, item.icon, { fontFamily: EMOJI_FONT, fontSize: '40px', resolution: RES }).setOrigin(0.5);
+        const em = makeEmblemGlyph(this, item.icon, artCx, artCy + 1, 46, emblemInk(item.color)); // B2b-1: emoji yerine mat vektör simge
         this._page.add(em);
       }
       this._drawDealArt(this._dealArt, this.time.now);
@@ -644,7 +656,7 @@ export class StoreScene extends Phaser.Scene {
 
       if (owned) {
         this._label(x0, y + 68, 'ALINDI', 20, THEME_CSS.greenSoft, true);
-        this._label(x0, y + 98, 'Yarın yeni bir teklif seni bekliyor.', 12, THEME_CSS.textDim);
+        this._label(x0, y + 98, 'Yarın yeni bir teklif hazır olacak.', 12, THEME_CSS.textDim);
       } else {
         const oldTxt = this._label(x0, y + 72, `${deal.regular}`, 16, THEME_CSS.textDim, false);
         this._strike(oldTxt);
@@ -686,7 +698,7 @@ export class StoreScene extends Phaser.Scene {
       ultras.forEach((set, i) => {
         const x = pad + i * (tw + pad);
         this._card(x, y, tw, th, THEME.card, THEME.goldDeep);
-        const ic = this.add.text(x + tw / 2, y + 8, set.icon, { fontFamily: EMOJI_FONT, fontSize: '28px', resolution: RES }).setOrigin(0.5, 0);
+        const ic = makeEmblemGlyph(this, set.icon, x + tw / 2, y + 8 + 16, 32, emblemInk(set.color));
         this._page.add(ic);
         const nm = this._label(x + tw / 2, y + 46, set.name, 11, THEME_CSS.text, true, [0.5, 0]);
         fitText(nm, tw - 8);
@@ -716,7 +728,7 @@ export class StoreScene extends Phaser.Scene {
         this._card(x, y, tw, th, THEME.card, stroke);
         this._label(x + tw / 2, y + 14, `${exact(pkg.total)}`, 22, THEME_CSS.goldSoft, true, [0.5, 0]);
         this._label(x + tw / 2, y + 42, pkg.firstPurchaseBonus ? `JETON  •  ${exact(pkg.base)} + ${exact(pkg.bonus)} BONUS` : `JETON  •  +%${pkg.valuePct}`, 11, pkg.firstPurchaseBonus ? PAL_CSS.warn : THEME_CSS.greenSoft, true, [0.5, 0]);
-        this._pill(x + 10, y + th - 40, tw - 20, 32, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+        this._packPill(x + 10, y + th - 40, tw - 20, 32, pkg);
         this._hits.push({ x, y, w: tw, h: th, fn: () => this._buyPackage(pkg), enabled: true });
         this._addBadge(pkg.badge, x + 8, y - 9, 'left');
         if (pkg.ticketLeft != null) this._addBadge('ticket', x + tw / 2, y + th - 66, 'center', ticketLabel(pkg.ticketLeft, pkg.ticketKind));
@@ -753,7 +765,8 @@ export class StoreScene extends Phaser.Scene {
    * Teklif kartı: plaka + rozet + başlık + büyük içerik satırı + açıklama + alt not + düğme.
    * @param {{kind:string, title:string, big:string, lines:string, foot?:string, footColor?:string, pill:string, pillFill:number, enabled:boolean, stroke?:number, fn:Function, footFn?:Function}} o
    */
-  _offerCard(x, y, w, h, o) {
+  _offerCard(x, y, w, h, o0) {
+    const o = this._offersOff(o0, 'pillFill');
     this._card(x, y, w, h, THEME.card, o.stroke || STROKE);
     this._label(x + 12, y + 12, o.title, 14, THEME_CSS.text, true);
     this._label(x + 12, y + 34, o.big, 20, THEME_CSS.goldSoft, true);
@@ -814,7 +827,7 @@ export class StoreScene extends Phaser.Scene {
       sub: `${sl.cycleDays} günlük takvim • abonelik değil`, pill, fill, enabled, dim: false, fn,
       calendar: { total: sl.cycleDays, done, active: !!sl.active },
     });
-    return rows;
+    return rows.map((r) => this._offersOff(r, 'fill'));
   }
 
   _buildOffersView() {
@@ -880,7 +893,7 @@ export class StoreScene extends Phaser.Scene {
         slFoot = `${sl.claimable} günlük birikti (${sl.daysLeft > 0 ? `${sl.daysLeft} gün kaldı` : 'süre doldu'})`; slFootColor = THEME_CSS.greenSoft;
       } else if (sl.canBuy) {
         slPill = `${sl.renewing ? 'YENİLE  ' : ''}$${sl.priceUSD.toFixed(2)}`; slFill = COLORS.btnActive; slEnabled = true; slFn = () => this._buyOffer(S.salary.id);
-        slFoot = sl.renewing ? `Kartın ${sl.daysLeft} gün sonra bitiyor; şimdi yenilersen süre uzar.` : '';
+        slFoot = sl.renewing ? `Kart ${sl.daysLeft} gün sonra bitiyor; şimdi yenilenirse süre uzar.` : '';
         slFootColor = PAL_CSS.warn;
       } else {
         slPill = 'AKTİF'; slFill = COLORS.btn; slEnabled = false; slFn = () => {};
@@ -888,7 +901,7 @@ export class StoreScene extends Phaser.Scene {
       }
       cards.push({
         kind: 'salary', title: 'MAAŞ KARTI', big: `${exact(sl.instant)} + ${sl.cycleDays} x ${sl.daily} JETON`,
-        lines: `Satın alınca ${sl.instant} Jeton, sonra ${sl.cycleDays} gün boyunca her gün ${sl.daily} Jeton. Günlükler birikir, kaçırdığın gün kaybolmaz. Abonelik değildir.`,
+        lines: `Satın alınca ${sl.instant} Jeton, sonra ${sl.cycleDays} gün boyunca her gün ${sl.daily} Jeton. Günlükler birikir, kaçırılan gün kaybolmaz. Abonelik değildir.`,
         foot: slFoot, footColor: slFootColor, pill: slPill, pillFill: slFill, enabled: slEnabled,
         stroke: sl.active ? THEME.green : COLORS.gold, fn: slFn,
       });
@@ -958,7 +971,7 @@ export class StoreScene extends Phaser.Scene {
     g.strokeRect(x + cw / 2 - plateW / 2 + 1, y + 9, plateW - 2, plateW - 2);
     this._page.add(g);
     if (item.type === 'emblem') {
-      this._page.add(this.add.text(x + cw / 2, y + 8 + plateW / 2, item.icon, { fontFamily: EMOJI_FONT, fontSize: '26px', resolution: RES }).setOrigin(0.5));
+      this._page.add(makeEmblemGlyph(this, item.icon, x + cw / 2, y + 8 + plateW / 2, 30, emblemInk(item.color)));
     } else {
       this._label(x + cw / 2, y + 8 + plateW / 2, COSMETIC_TYPES[item.type] ? COSMETIC_TYPES[item.type].short : '', 10, rar ? rarityInk(rar) : THEME_CSS.text, true, [0.5, 0.5], plateW - 4);
     }
@@ -980,12 +993,14 @@ export class StoreScene extends Phaser.Scene {
       title: 'ARŞİV ÜRÜNÜ',
       body: `${item.name}\n${exact(it.price)} Jeton\nSezon ${it.season} münhasır ürünü. İade yoktur.`,
       confirmLabel: 'SATIN AL',
+      feature: 'offers',
       price: it.price,
       onConfirm: () => this._buyArchive(it),
     });
   }
 
   async _buyArchive(it) {
+    if (this._blockedOff('offers')) return;
     const item = getCosmetic(it.id);
     const res = await this._runBusy('İşleniyor…', () => this.world.buyArchive(it.id));
     if (!res) return;
@@ -1018,6 +1033,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyOffer(productId) {
+    if (this._blockedOff('offers')) return;
     if (this._guestGate(() => this._buyOffer(productId))) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseOffer(productId));
     if (!res) return;
@@ -1026,7 +1042,7 @@ export class StoreScene extends Phaser.Scene {
       const gifts = n ? ` ve ${n} ürün` : '';
       if (productId === OFFERS.starter.id) {
         this._celebrate({ kind: 'tokens', sub: 'BAŞLANGIÇ PAKETİ' });
-        this.toasts.show(`Başlangıç Paketi: +${res.tokens} Jeton${gifts}. Ürünleri kimlik sekmelerinden kuşanabilirsin.`, 'good');
+        this.toasts.show(`Başlangıç Paketi: +${res.tokens} Jeton${gifts}. Ürünler kimlik sekmelerinden kuşanılabilir.`, 'good');
       } else if (productId === OFFERS.weekly.id) {
         this._celebrate({ kind: 'tokens', sub: 'HAFTALIK TEKLİF' });
         this.toasts.show(`Haftalık Teklif: +${res.tokens} Jeton${gifts}.`, 'good');
@@ -1117,7 +1133,7 @@ export class StoreScene extends Phaser.Scene {
   _onEmoteTap(def) {
     const w = this.world;
     if (def.free || w.ownsEmote(def.id)) {
-      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderilir.`, 'info');
       return;
     }
     const price = emotePrice(def.id);
@@ -1130,12 +1146,14 @@ export class StoreScene extends Phaser.Scene {
       title: 'Tepki Satın Al',
       body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta TEPKİ düğmesinden gönderilir.`,
       confirmLabel: 'SATIN AL',
+      feature: 'shop',
       price,
       onConfirm: () => { this._buyFrom = null; this._buyEmote(def); },
     });
   }
 
   async _buyEmote(def) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyEmote(def.id));
     if (!res || !res.ok) {
@@ -1255,14 +1273,16 @@ export class StoreScene extends Phaser.Scene {
         pkg.firstPurchaseBonus ? `${exact(pkg.base)} + ${exact(pkg.bonus)} BONUS` : pct > 0 ? `+%${pct} daha fazla` : 'başlangıç paketi',
         11, pkg.firstPurchaseBonus ? PAL_CSS.warn : pct > 0 ? THEME_CSS.greenSoft : THEME_CSS.textSoft, pkg.firstPurchaseBonus || pct > 0, [0.5, 0]
       );
-      this._pill(x + 10, cy + cardH - 42, cardW - 20, 32, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+      this._packPill(x + 10, cy + cardH - 42, cardW - 20, 32, pkg);
       this._hits.push({ x, y: cy, w: cardW, h: cardH, fn: () => this._buyPackage(pkg), enabled: true });
       if (pkg.badge) this._addBadge(pkg.badge, x + 8, cy - 9, 'left');
       if (pkg.ticketLeft != null) this._addBadge('ticket', x + cardW / 2, cy + cardH - 68, 'center', ticketLabel(pkg.ticketLeft, pkg.ticketKind));
     });
     y += Math.ceil(packages.length / cols) * (cardH + pad + 2) + 4;
 
-    // ---- Reklam İzle (Revizyon 66): paketlerin ALTINDA, orta boy; kalan hak küçük yazıyla ----
+    // ---- Reklam İzle (Revizyon 66; R98: ÜCRETSİZ JETON başlığı + geniş tek düğme, kalan hak ve yenilenme saati) ----
+    this._label(pad, y, 'ÜCRETSİZ JETON', 13, THEME_CSS.textDim, true);
+    y += 22;
     this._adY = y;
     y += AD_H + 34;
 
@@ -1318,8 +1338,8 @@ export class StoreScene extends Phaser.Scene {
   // SABİT "REKLAM İZLE" DÜĞMESİ (her sekmede, sağ altta)
   // -------------------------------------------------------------------
   _buildAdButton() {
-    this.adBtn = button(this, 'REKLAM İZLE', AD_W, AD_H, () => this._onAdButton(), {
-      depth: 40, size: 13, fill: THEME.gold, audio: this.audio,
+    this.adBtn = button(this, 'REKLAM İZLE', AD_MAX_W, AD_H, () => this._onAdButton(), {
+      depth: 40, size: 14, fill: THEME.gold, audio: this.audio, wrap: true,
     });
     this._adState = '';
     // Revizyon 66: kalan hak küçük yazı (düğmenin altında)
@@ -1340,7 +1360,9 @@ export class StoreScene extends Phaser.Scene {
     const top = this._top();
     const y = top + (this._adY || 0) - this.scroll;
     const show = this.tab === 'tokens' && this._adY != null && y >= top && y + AD_H + 22 <= this.h;
-    this.adBtn.setPos(Math.round((this.w - AD_W) / 2), Math.round(y));
+    const aw = Math.min(AD_MAX_W, this.w - 24);
+    if (this.adBtn.w !== aw || this.adBtn.h !== AD_H) this.adBtn.resize(aw, AD_H);
+    this.adBtn.setPos(Math.round((this.w - aw) / 2), Math.round(y));
     if (this.adBtn.bg.setVisible) this.adBtn.bg.setVisible(show);
     if (this.adBtn.txt.setVisible) this.adBtn.txt.setVisible(show);
     if (this.adNote) {
@@ -1352,25 +1374,33 @@ export class StoreScene extends Phaser.Scene {
   /** Düğme metni / rengi güncel durumdan (kalan hak, Destekçi, limit) gelir. */
   _refreshAd() {
     if (!this.adBtn) return;
-    const s = this.ads ? this.ads.storeButtonState() : { state: 'disabled', reward: ADS.shopExitReward, used: 0, max: ADS.maxPerDay };
-    const key = `${s.state}|${s.used}|${s.reward}`;
+    let s = this.ads ? this.ads.storeButtonState() : { state: 'disabled', reward: ADS.shopExitReward, used: 0, max: ADS.maxPerDay };
+    // Revizyon B2a: sunucu 'ads' özelliğini kapattıysa (VANTAGE_FLAGS_OFF) düğme ÖNCEDEN gri (Destekçi ödülleri otomatik; onlara dokunulmaz)
+    if (this.world.isFeatureOff('ads') && s.state !== 'supporter') s = { ...s, state: 'off' };
+    const reset = timeLeftText(msUntilDayEnd(Date.now())); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
+    const key = `${s.state}|${s.used}|${s.reward}|${reset}|${s.state === 'off' ? this.world.featureOffNote('ads') : ''}`; // B2c: gri nedeni (kapalı / bakım / bekleniyor) etikette
     this._adState = s.state;
+    const left = Math.max(0, (s.max || 0) - (s.used || 0));
     if (this.adNote) {
-      const left = Math.max(0, (s.max || 0) - (s.used || 0));
-      this.adNote.setText(s.state === 'supporter' ? 'Destekçi: ödüller otomatik' : s.state === 'disabled' ? '' : `Bugün kalan hak: ${left}`);
+      this.adNote.setText(
+        s.state === 'supporter' ? 'Destekçi: ödüller otomatik'
+          : s.state === 'disabled' || s.state === 'off' ? ''
+            : s.state === 'limit' ? 'Hak her gün Türkiye gece yarısı yenilenir'
+              : `Yenilenmesine ${reset}  •  Türkiye saati`
+      );
     }
     if (this._adKey === key) return;
     this._adKey = key;
     const b = this.adBtn;
     switch (s.state) {
       case 'ready':
-        b.setLabel(`REKLAM İZLE\n+${s.reward} JETON KAZAN  •  ${s.used}/${s.max}`);
+        b.setLabel(`REKLAM İZLE, +${s.reward} JETON KAZAN\nBugün kalan hak: ${left}/${s.max}`);
         b.setFill(THEME.gold);
         b.bg.setAlpha(1);
         b.txt.setAlpha(1);
         break;
       case 'limit':
-        b.setLabel(`LİMİT DOLDU  (${s.used}/${s.max})\nYarın yenilenir`);
+        b.setLabel(`LİMİT DOLDU  (${s.used}/${s.max})\nYenilenmesine ${reset}`);
         b.setFill(COLORS.btn);
         b.bg.setAlpha(0.7);
         b.txt.setAlpha(0.8);
@@ -1380,6 +1410,12 @@ export class StoreScene extends Phaser.Scene {
         b.setFill(COLORS.btnGood);
         b.bg.setAlpha(0.85);
         b.txt.setAlpha(1);
+        break;
+      case 'off':
+        b.setLabel(`REKLAM İZLE\n${this.world.featureOffNote('ads')}`);
+        b.setFill(COLORS.btn);
+        b.bg.setAlpha(0.6);
+        b.txt.setAlpha(0.7);
         break;
       default:
         b.setLabel('REKLAM İZLE\nŞu an hazır değil');
@@ -1392,6 +1428,7 @@ export class StoreScene extends Phaser.Scene {
 
   _onAdButton() {
     if (this._modal || this._busy) return;
+    if (this._blockedOff('ads')) return; // Revizyon B2a: gri düğme, ağ isteği yok
     const s = this.ads ? this.ads.storeButtonState().state : 'disabled';
     if (s === 'ready') { this._watchAd(); return; }
     if (s === 'supporter') this.toasts.show(ADS_REASON_TEXT.ads_removed, 'info');
@@ -1480,9 +1517,7 @@ export class StoreScene extends Phaser.Scene {
     let plateG = null;
     const plateH = plate(this, bg, { style: 'panel', accent: PAL.steel, register: (g) => { plateG = g; } });
     const gfx = this.add.graphics();
-    const emoji = this.add
-      .text(cw / 2, 6, '', { fontFamily: EMOJI_FONT, fontSize: '36px', resolution: RES })
-      .setOrigin(0.5, 0);
+    const emoji = makeEmblemGlyph(this, '', cw / 2, 32, 36, 0xffffff); // B2b-1: amblem simgesi (alan adı eski kodla uyumlu kalsın diye "emoji")
     const name = this.add
       .text(cw / 2, 54, '', {
         fontFamily: FONT, fontSize: `${fs(11)}px`, fontStyle: '500', color: THEME_CSS.text, align: 'center',
@@ -1599,7 +1634,7 @@ export class StoreScene extends Phaser.Scene {
     fitText(card.status, CW - 28);
 
     card.gfx.clear();
-    card.emoji.setFontSize(36).setPosition(CW / 2, 6);
+    card.emoji.setPosition(CW / 2, 32);
     if (!cos) {
       card.emoji.setVisible(false);
       const fx = CW / 2 - 38;
@@ -1614,7 +1649,8 @@ export class StoreScene extends Phaser.Scene {
     card.emoji.setVisible(false);
     if (item.type === 'emblem') {
       drawEmblemBadge(card.gfx, CW / 2, 32, 25, item.color, isPrestigeItem(item));
-      card.emoji.setFontSize(30).setPosition(CW / 2, 15).setText(item.icon).setVisible(true);
+      setEmblemGlyph(card.emoji, item.icon, emblemInk(item.color));
+      setEmblemGlyphSize(card.emoji, 32).setPosition(CW / 2, 32);
     } else if (item.type === 'border') {
       drawBorderPreview(card.gfx, 14, 8, CW - 28, 48, item.color);
     } else if (item.type === 'trail') {
@@ -1672,7 +1708,8 @@ export class StoreScene extends Phaser.Scene {
     card.plate.setAccent(done ? THEME.green : set.color);
     card.bg.setFillStyle(done ? OK_FILL : THEME.card, 1);
     this._setPrestige(card, set.ultra ? set.color : null); // ultra setler animasyonlu PRESTİJ çerçevesi alır
-    card.emoji.setText(set.icon).setFontSize(30).setPosition(SET_W / 2, 6).setVisible(true);
+    setEmblemGlyph(card.emoji, set.icon, emblemInk(set.color));
+    setEmblemGlyphSize(card.emoji, 34).setPosition(SET_W / 2, 22);
     card.name.setText(set.name).setPosition(SET_W / 2, 44).setVisible(true);
     card.sub.setText(`${have}/${total} parça`).setColor(THEME_CSS.textSoft).setPosition(SET_W / 2, 63);
 
@@ -1923,7 +1960,7 @@ export class StoreScene extends Phaser.Scene {
       const res = await w.equipCosmetic(item.type, equipped ? null : item.id);
       if (res && res.ok) {
         const selfOnly = SELF_ONLY_SLOTS.includes(item.type);
-        this.toasts.show(equipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca sen görürsün.' : 'Herkes görecek.'}`, 'good');
+        this.toasts.show(equipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca kendi ekranında görünür.' : 'Herkes görecek.'}`, 'good');
         return;
       }
       this.toasts.show(this._flagFailText(res, 'Kuşanılamadı.'), 'warn');
@@ -1934,6 +1971,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyCosmetic(item) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyCosmetic(item.id));
     if (!res || !res.ok) {
@@ -1978,12 +2016,14 @@ export class StoreScene extends Phaser.Scene {
       title: set.name,
       body: `${missing.length} eksik parça  •  ${exact(price)} Jeton\nTek tek: ${exact(full)} Jeton  (${exact(full - price)} Jeton tasarruf)\nHepsi satın alınır ve kuşanılır.`,
       confirmLabel: 'SETİ AL',
+      feature: 'shop',
       price,
       onConfirm: () => this._buySet(set),
     });
   }
 
   async _buySet(set) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyCosmeticSet(set.id));
     if (!res || !res.ok) {
@@ -2057,6 +2097,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyFlag(item) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyFlag(item.id));
     if (!res || !res.ok) {
@@ -2164,6 +2205,28 @@ export class StoreScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // IAP / REKLAM EYLEMLERİ
   // -------------------------------------------------------------------
+  /**
+   * Revizyon B2a: sunucu bu özelliği (offers | shop | ads) kapattıysa ağ isteği göndermeden sakin bildirim gösterir; true döner.
+   * Düğmeler zaten önceden gri çizilir; bu, griye dokunana nedenini söyler.
+   */
+  _blockedOff(flag) {
+    if (!this.world.isFeatureOff(flag)) return false;
+    this.toasts.show(this.world.featureOffText(flag), 'warn'); // Revizyon B2c: kapalı / bakımda / bilgi bekleniyor
+    return true;
+  }
+
+  /** Teklif satırı / kartı satın alınabilirse ve 'offers' kapalıysa: gri "ŞU AN KAPALI" hap (dokunuş bildirim gösterir). TOPLA / ALINDI / AKTİF dokunulmaz. */
+  _offersOff(o, fillKey) {
+    if (!this.world.isFeatureOff('offers') || !/^(YENİLE\s+)?\$/.test(o.pill || '')) return o;
+    return { ...o, pill: this.world.featureOffLabel('offers'), [fillKey]: COLORS.btn, enabled: false, fn: () => { this._blockedOff('offers'); } };
+  }
+
+  /** Jeton paketi hapı: 'shop' kapalıysa gri "ŞU AN KAPALI", değilse fiyat. */
+  _packPill(x, y, w, h, pkg) {
+    if (this.world.isFeatureOff('shop')) this._pill(x, y, w, h, this.world.featureOffLabel('shop'), COLORS.btn, false);
+    else this._pill(x, y, w, h, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+  }
+
   async _runBusy(label, fn) {
     if (this._busy) return null;
     this._showBusy(label);
@@ -2175,6 +2238,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyPackage(pkg) {
+    if (this._blockedOff('shop')) return;
     if (this._guestGate(() => this._buyPackage(pkg))) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseTokens(pkg.id));
     if (!res) return;
@@ -2188,6 +2252,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyRemoveAds() {
+    if (this._blockedOff('shop')) return;
     if (this._guestGate(() => this._buyRemoveAds())) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseRemoveAds());
     if (!res) return;
@@ -2200,6 +2265,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _watchAd() {
+    if (this._blockedOff('ads')) return;
     if (!this.ads || !this.ads.canWatch()) {
       this.toasts.show(ADS_REASON_TEXT.daily_limit, 'warn');
       return;
@@ -2237,11 +2303,11 @@ export class StoreScene extends Phaser.Scene {
       this._buyFrom = null;
       this._dailyChest(res);
       this.toasts.show(
-        `+${res.tokens} Jeton günlük ödül${res.supporterBonus ? ` (Destekçi bonusu dahil)` : ''}! Gün ${res.day}/${res.cycle}.`,
+        `+${res.tokens} Jeton günlük ödül${res.supporterBonus ? ` (Destekçi bonusu dahil)` : ''}. Gün ${res.day}/${res.cycle}.`,
         'good'
       );
     } else if (res.reason === 'already_claimed') {
-      this.toasts.show('Bugünkü ödülü zaten topladın.', 'info');
+      this.toasts.show('Bugünkü ödül zaten toplandı.', 'info');
       this.world.network.refreshAccount();
     } else {
       this.toasts.show(this._flagFailText(res, 'Ödül alınamadı.'), 'warn');
@@ -2325,12 +2391,12 @@ export class StoreScene extends Phaser.Scene {
     return price > 0 && runtime.bigSpend > 0 && price >= runtime.bigSpend;
   }
 
-  _confirm({ title, body, confirmLabel, cancelLabel = 'VAZGEÇ', flag = null, price = 0, onConfirm }) {
+  _confirm({ title, body, confirmLabel, cancelLabel = 'VAZGEÇ', flag = null, price = 0, feature = null, onConfirm }) {
     this._closeModal();
     const big = this._isBigSpend(price);
     if (big) {
       const have = this.world.profile.tokens;
-      body += `\n\nBÜYÜK HARCAMA: bakiyen ${have} -> ${Math.max(0, have - price)} Jeton olur.`;
+      body += `\n\nBÜYÜK HARCAMA: bakiye ${have} -> ${Math.max(0, have - price)} Jeton olur.`;
     }
     const W = this.w;
     const H = this.h;
@@ -2360,10 +2426,14 @@ export class StoreScene extends Phaser.Scene {
     add(text(this, W / 2, by, body, 14, THEME_CSS.text, false, 82)).setOrigin(0.5, 0).setAlign('center');
 
     const bw = Math.floor((pw - 36) / 2);
+    // Revizyon B2a: `feature` kapalıysa (VANTAGE_FLAGS_OFF) onay düğmesi ÖNCEDEN gri; dokunuş pencereyi kapatmaz, nedeni söyler
+    const featureOff = !!feature && this.world.isFeatureOff(feature);
     const yes = add(button(this, confirmLabel, bw, 42, () => {
+      if (featureOff) { this._blockedOff(feature); return; }
       this._closeModal();
       onConfirm();
     }, { depth: 83, fill: big ? COLORS.btnDanger : COLORS.btnGood, size: 14, audio: this.audio }));
+    if (featureOff) dimOff(yes);
     const no = add(button(this, cancelLabel, bw, 42, () => this._closeModal(), {
       depth: 83, size: 14, audio: this.audio,
     }));
@@ -2398,7 +2468,7 @@ export class StoreScene extends Phaser.Scene {
     plate(this, needPanel, { style: 'panel', accent: PAL.danger });
 
     add(title_(this, W / 2, py + 14, 'JETONUN YETMİYOR', 20, THEME_CSS.redSoft, 82)).setOrigin(0.5, 0);
-    add(text(this, W / 2, py + 48, `${name}: ${exact(price)} Jeton\nBakiyen: ${exact(this.world.profile.tokens)}  •  Eksik: ${exact(short)} Jeton`, 14, THEME_CSS.text, false, 82))
+    add(text(this, W / 2, py + 48, `${name}: ${exact(price)} Jeton\nBakiye: ${exact(this.world.profile.tokens)}  •  Eksik: ${exact(short)} Jeton`, 14, THEME_CSS.text, false, 82))
       .setOrigin(0.5, 0).setAlign('center');
     if (pkg) {
       add(text(this, W / 2, py + 100, `Önerilen: ${exact(pkg.total)} Jeton  (${'$'}${pkg.priceUSD.toFixed(2)})`, 13, THEME_CSS.greenSoft, true, 82)).setOrigin(0.5, 0);
@@ -2416,10 +2486,13 @@ export class StoreScene extends Phaser.Scene {
     buy.setPos(px + 12, rowY);
     no.setPos(px + 24 + bw, rowY);
     if (canAd) {
+      const adsOff = this.world.isFeatureOff('ads'); // Revizyon B2a: kapalıysa önceden gri; dokunuş pencereyi kapatmaz
       const ad = add(button(this, `REKLAM İZLE  +${ADS.shopExitReward} JETON`, pw - 24, 38, () => {
+        if (adsOff) { this._blockedOff('ads'); return; }
         this._closeModal();
         this._watchAd();
       }, { depth: 83, fill: COLORS.btnGood, size: 13, audio: this.audio }));
+      if (adsOff) dimOff(ad);
       ad.setPos(px + 12, rowY + 52);
     }
 
@@ -2521,7 +2594,7 @@ export class StoreScene extends Phaser.Scene {
     else if (owned) {
       const fresh = this._justBought === item.id;
       add(text(this, cx, rowY, fresh ? 'SATIN ALINDI' : 'ALINDI', 18, fresh ? THEME_CSS.greenSoft : THEME_CSS.textSoft, true, 82)).setOrigin(0.5, 0);
-      if (fresh) add(text(this, cx, rowY + 26, 'Kuşanmak için KUŞAN\'a bas; şu an kuşandığın ürün değişmez.', 12, THEME_CSS.textDim, false, 82)).setOrigin(0.5, 0);
+      if (fresh) add(text(this, cx, rowY + 26, 'Kuşanmak için KUŞAN\'a bas; şu an kuşanılan ürün değişmez.', 12, THEME_CSS.textDim, false, 82)).setOrigin(0.5, 0);
     }
     else if (earn) add(text(this, cx, rowY, `KAZAN: ${earn}`, 15, THEME_CSS.iceSoft, true, 82)).setOrigin(0.5, 0);
     else if (lock) add(text(this, cx, rowY, lock, 15, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
@@ -2544,7 +2617,10 @@ export class StoreScene extends Phaser.Scene {
     const close = add(button(this, 'KAPAT', owner ? Math.floor((pw - 36) / 2) : pw - 24, 42, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     if (owner) {
       const bw = Math.floor((pw - 36) / 2);
+      // Revizyon B2a: satın alma ('buy' / 'need' -> Jeton paketleri) sunucuca kapalıysa düğme ÖNCEDEN gri; KUŞAN / ÇIKAR etkilenmez
+      const shopOff = (owner === 'buy' || owner === 'need') && this.world.isFeatureOff('shop');
       const act = add(button(this, labels[owner], bw, 42, () => {
+        if (shopOff) { this._blockedOff('shop'); return; }
         this._buyFrom = { x: cx, y: areaY + areaH / 2 };
         this._closeModal();
         if (owner === 'buy') this._buyGate(item, price);
@@ -2555,6 +2631,7 @@ export class StoreScene extends Phaser.Scene {
           this._setTab('tokens');
         }
       }, { depth: 83, fill: owner === 'need' ? THEME.gold : COLORS.btnGood, size: 14, audio: this.audio }));
+      if (shopOff) dimOff(act);
       act.setPos(px + 12, by);
       close.setPos(px + 24 + bw, by);
     } else {
@@ -2575,6 +2652,7 @@ export class StoreScene extends Phaser.Scene {
       title: t ? `${t.short} Satın Al` : 'Bayrak Satın Al',
       body: `${item.name}\n${rarityOf(item).label}  •  ${exact(price)} Jeton${t ? `\n${t.help}` : ''}`,
       confirmLabel: 'SATIN AL',
+      feature: 'shop',
       flag: cos ? null : item,
       price,
       onConfirm: go,
@@ -2795,6 +2873,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    if (this.adBtn && time - (this._adTick || 0) > 30000) { this._adTick = time; this._refreshAd(); } // yenilenme sayacı dakikada bir değişir (≤3 Hz kuralı)
     // Atalet
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scroll += this.vel * (delta / 16);

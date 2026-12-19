@@ -170,8 +170,8 @@ export class AdMobProvider {
  *   VITE_ADMOB_ANDROID_REWARDED, VITE_ADMOB_ANDROID_INTERSTITIAL, VITE_ADMOB_IOS_REWARDED, VITE_ADMOB_IOS_INTERSTITIAL
  * Birim yoksa TEST birimi kullanılır (kazara canlı reklam politika ihlalidir).
  */
-export function createAdMobProvider(win = typeof window !== 'undefined' ? window : null, env = null) {
-  const plugin = readPlugin(win);
+export function createAdMobProvider(win = typeof window !== 'undefined' ? window : null, env = null, pluginOverride = null) {
+  const plugin = pluginOverride || readPlugin(win); // R99: main.js eklentiyi içe aktarıp verir (Capacitor.Plugins kaydına güvenmeden)
   if (!plugin) return null;
   const platform = platformOf(win) === 'ios' ? 'ios' : platformOf(win) === 'android' ? 'android' : null;
   if (!platform) return null;

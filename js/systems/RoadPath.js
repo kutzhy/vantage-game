@@ -103,21 +103,6 @@ function aStar(map, a, b, maxExpand) {
   return null;
 }
 
-/** Yoğun karo yolundan yalnızca yön değişimi noktalarını bırakır (ilk ve son dahil). */
-export function compressPath(dense) {
-  if (dense.length <= 2) return dense.slice();
-  const out = [dense[0]];
-  let pdx = Math.sign((dense[1] % MAP_WIDTH) - (dense[0] % MAP_WIDTH));
-  let pdy = Math.sign(((dense[1] / MAP_WIDTH) | 0) - ((dense[0] / MAP_WIDTH) | 0));
-  for (let i = 2; i < dense.length; i++) {
-    const dx = Math.sign((dense[i] % MAP_WIDTH) - (dense[i - 1] % MAP_WIDTH));
-    const dy = Math.sign(((dense[i] / MAP_WIDTH) | 0) - ((dense[i - 1] / MAP_WIDTH) | 0));
-    if (dx !== pdx || dy !== pdy) { out.push(dense[i - 1]); pdx = dx; pdy = dy; }
-  }
-  out.push(dense[dense.length - 1]);
-  return out;
-}
-
 /**
  * İki karo arasındaki doğru parçası tamamen KARADAN mı geçiyor? (0,25 karo adımla örnekler; sahile sürtünmemek için
  * doğrunun iki yanındaki ±0,3 karo da kara olmalı.)

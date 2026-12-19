@@ -208,7 +208,7 @@ export class SettingsScene extends Phaser.Scene {
     this.crashInfoRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
     this.crashRow = new ButtonRow(this, {
       audio: a,
-      desc: 'HATA KAYDI: Beklenmeyen hatalar yalnızca bu cihazda saklanır (son 20 kayıt); hiçbir yere gönderilmez. Sorun bildirirken kopyalayıp paylaşabilirsin.',
+      desc: 'HATA KAYDI: Beklenmeyen hatalar yalnızca bu cihazda saklanır (son 20 kayıt); hiçbir yere gönderilmez. Sorun bildirilirken kopyalanıp paylaşılabilir.',
       buttons: [
         { key: 'copyLog', label: 'KOPYALA', fill: COLORS.btn, onTap: () => this._copyCrashLog() },
         { key: 'clearLog', label: 'TEMİZLE', fill: COLORS.btn, onTap: () => this._clearCrashLog() },
@@ -220,10 +220,10 @@ export class SettingsScene extends Phaser.Scene {
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
-    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlarsın (boş toprak genişlemesi için; askerin sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
+    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlanır (boş toprak genişlemesi için; asker sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
     this.confirmRow = this._toggle('confirmBigAttack', 'BÜYÜK SALDIRI ONAYI',
-      'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunursan gider (yanlışlıkla büyük saldırıyı önler).');
-    this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçersen her rakip saldırısı onay ister.');
+      'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunulursa gider (yanlışlıkla büyük saldırıyı önler).');
+    this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçilirse her rakip saldırısı onay ister.');
     this.spendRow = this._seg('bigSpend', 'BÜYÜK HARCAMA ONAYI', 'Mağazada bu tutar ve üzeri Jeton harcamada onay penceresi çıkar.');
     // Revizyon 46: kalıcı rehber (Apple: oyuncu istediği an kuralları yeniden okuyabilsin)
     this.guideRow = new ButtonRow(this, {
@@ -264,8 +264,8 @@ export class SettingsScene extends Phaser.Scene {
     this.accRecRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
     this.recRow = new ButtonRow(this, {
       audio: a,
-      desc: 'KURTARMA KODU: Telefonunu değiştirirsen ya da oyunu silersen, açılış ekranında "KURTARMA KODU" ile hesabına dönersin. ' +
-        'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yaz.',
+      desc: 'KURTARMA KODU: Telefon değiştirilirse ya da oyun silinirse, açılış ekranında "KURTARMA KODU" ile hesaba dönülür. ' +
+        'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yazılmalı.',
       buttons: [{ key: 'rec', label: 'KOD ÜRET', fill: COLORS.btn, onTap: () => this._askRecovery() }],
     });
     this.recBtn = this.recRow.btns.rec;
@@ -298,7 +298,7 @@ export class SettingsScene extends Phaser.Scene {
     if (mode === 'performance') {
       return 'YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60, tüm efektler ve bina animasyonları açık. Cihaz çok ısınırsa ısı koruması yine devreye girebilir. Kendi seçimlerin saklı.';
     }
-    return 'DENGELİ: grafik kalitesi ve FPS sınırı senin seçtiğin gibi. YÜKSEK PERFORMANS ya da PİL TASARRUFU tek dokunuşla ikisini birden ayarlar.';
+    return 'DENGELİ: grafik kalitesi ve FPS sınırı seçilen değerlerde kalır. YÜKSEK PERFORMANS ya da PİL TASARRUFU tek dokunuşla ikisini birden ayarlar.';
   }
 
   _qualityDesc() {
@@ -548,7 +548,7 @@ export class SettingsScene extends Phaser.Scene {
     if (this.world.profile.recoverySet === true) {
       this.modal.confirm({
         title: 'YENİ KURTARMA KODU',
-        body: 'Yeni kod üretirsen ESKİ kod GEÇERSİZ olur. Yeni kod yalnızca bir kez gösterilir. Devam edilsin mi?',
+        body: 'Yeni kod üretilirse ESKİ kod GEÇERSİZ olur. Yeni kod yalnızca bir kez gösterilir. Devam edilsin mi?',
         yesLabel: 'ÜRET',
         noLabel: 'VAZGEÇ',
         onYes: () => this._makeRecovery(),
@@ -581,11 +581,11 @@ export class SettingsScene extends Phaser.Scene {
     this.modal.confirm({
       title: 'ÇIKIŞ YAP',
       body: linked
-        ? 'Oturumun bu cihazda kapatılır ve Giriş ekranına dönülür. Hesabın SİLİNMEZ; tekrar bağladığında ilerlemen geri gelir.'
+        ? 'Oturum bu cihazda kapatılır ve Giriş ekranına dönülür. Hesap SİLİNMEZ; yeniden bağlanınca ilerleme geri gelir.'
         : this.world.profile.recoverySet === true
-          ? 'Misafir hesabından çıkıyorsun. Hesabına geri dönmek için Kurtarma Kodun gerekecek; kodu yazdığından emin ol. Çıkılsın mı?'
-          : 'Misafir hesabından çıkarsan bu cihazdaki ilerlemene (Jeton, XP, kozmetik) bir daha ULAŞAMAZSIN. ' +
-            'Çıkmadan önce "Kurtarma Kodu üret" ya da "Hesabı Bağla" ile verini koruman önerilir. Yine de çıkılsın mı?',
+          ? 'Misafir hesabından çıkılıyor. Hesaba geri dönmek için önceden yazılmış bir Kurtarma Kodu gerekecek. Çıkılsın mı?'
+          : 'Misafir hesabından çıkılırsa bu cihazdaki ilerlemeye (Jeton, XP, kozmetik) bir daha ULAŞILAMAZ. ' +
+            'Çıkmadan önce "Kurtarma Kodu üret" ya da "Hesabı Bağla" ile verinin korunması önerilir. Yine de çıkılsın mı?',
       yesLabel: 'ÇIKIŞ YAP',
       noLabel: 'VAZGEÇ',
       danger: !linked,

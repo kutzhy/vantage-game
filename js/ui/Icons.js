@@ -61,7 +61,7 @@ function starPts(x, y, R, rot = -Math.PI / 2) {
 // Genel saydamlık çarpanı (drawIcon çağrısı süresince geçerli): hayalet / soluk çizimler için
 let GA = 1;
 
-function mk(g, cx, cy, r, c) {
+export function mk(g, cx, cy, r, c) {
   const ga = GA;
   const X = (u) => cx + u * r;
   const Y = (u) => cy + u * r;
@@ -883,6 +883,22 @@ for (let i = 0; i < 16; i++) {
 
 export const ICON_IDS = Object.freeze(Object.keys(DRAWERS));
 
+// ---------------------------------------------------------------------
+// İKON PAKETİ (Revizyon B2b-1): ek ikon kümeleri (ör. amblem simgeleri, js/ui/EmblemIcons.js) buraya kaydedilir.
+// Paket ikonları ensureIcons() ile TOPLU üretilmez (yüzlerce doku açılışı yavaşlatırdı);
+// makeIcon / setIcon ilk kullanımda yalnızca o ikonun dokusunu üretir (ensureIcon).
+// ---------------------------------------------------------------------
+const PACK = {};
+export function registerIconPack(map) {
+  Object.assign(PACK, map);
+}
+export function hasIcon(id) {
+  return !!(DRAWERS[id] || PACK[id]);
+}
+function drawerOf(id) {
+  return DRAWERS[id] || PACK[id] || null;
+}
+
 /** Bina kimliği -> ikon kimliği. */
 export const BUILDING_ICON = Object.freeze({
   DEFENSE_POST: 'b_post',
@@ -916,7 +932,7 @@ export function rankIconId(index) {
  * Bilinmeyen kimlik sessizce yok sayılır (false döner).
  */
 export function drawIcon(g, id, cx, cy, r, color = 0xffffff, alpha = 1) {
-  const fn = DRAWERS[id];
+  const fn = drawerOf(id);
   if (!fn || !g) return false;
   GA = alpha;
   try {
@@ -942,13 +958,31 @@ export function ensureIcons(scene) {
   }
 }
 
+/** Tek bir ikonun BEYAZ dokusunu (yoksa) üretir; paket ikonları için tembel üretim. */
+export function ensureIcon(scene, id) {
+  if (!scene || !scene.textures || !scene.add) return false;
+  const key = TEX_PREFIX + id;
+  if (scene.textures.exists(key)) return true;
+  const fn = drawerOf(id);
+  if (!fn) return false;
+  const half = TEX_SIZE / 2;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  fn(g, half, half, half - 4, 0xffffff);
+  g.generateTexture(key, TEX_SIZE, TEX_SIZE);
+  g.destroy();
+  return true;
+}
+
 /** Renklendirilmiş ikon Image'ı. size = ekran piksel boyu. */
 export function makeIcon(scene, id, x, y, size, color = 0xffffff) {
   ensureIcons(scene);
+  ensureIcon(scene, id);
   const img = scene.add.image(x, y, TEX_PREFIX + id);
   img.setDisplaySize(size, size);
   img.setTint(color);
   img._iconId = id;
+  img._iconScene = scene; // setIcon: paket ikonlarının dokusunu tembel üretmek için (Phaser'da img.scene de vardır)
   return img;
 }
 
@@ -956,6 +990,8 @@ export function makeIcon(scene, id, x, y, size, color = 0xffffff) {
 export function setIcon(img, id, color) {
   if (!img) return;
   if (id && img._iconId !== id) {
+    const sc = img._iconScene || img.scene;
+    if (sc) ensureIcon(sc, id);
     img.setTexture(TEX_PREFIX + id);
     img._iconId = id;
   }

@@ -28,7 +28,7 @@ export function partyReasonText(res) {
     case 'target_busy': return 'Oyuncunun bekleyen davet kutusu dolu.';
     case 'starting': return 'Maç başlıyor, kısa süre beklenmeli.';
     case 'no_invite': return 'Davet bulunamadı.';
-    case 'expired': return 'Davetin süresi dolmuş.';
+    case 'expired': return 'Davet süresi dolmuş.';
     case 'bad_code': return 'Kod geçersiz.';
     case 'tier_gap': return `Dereceli için lig farkı en çok ${PARTY_RULES.rankedTierGap} kademe olmalı.`;
     case 'ranked_locked': return names ? `Dereceli açık değil: ${names}.` : 'Dereceli henüz açık değil.';
@@ -37,6 +37,7 @@ export function partyReasonText(res) {
     case 'need_two': return 'Yapay zekâ kapalıyken en az 2 kişi gerekir.';
     case 'feature_disabled': return 'Bu özellik şu an kapalı.';
     case 'maintenance': return 'Sunucuda bakım var.';
+    case 'server_busy': return 'Sunucu yoğun. Biraz sonra tekrar denenebilir.';
     case 'start_failed': return 'Maç kurulamadı, tekrar denenmeli.';
     case 'not_member': return 'Üye bulunamadı.';
     case 'bad_mode': case 'bad_action': return 'İşlem geçersiz.';

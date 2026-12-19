@@ -11,8 +11,8 @@
 // =====================================================================
 import Phaser from 'phaser';
 import { NET_EVENTS, PARTY_RULES, getRankedInfo } from '../config.js';
-import { applySafeViewport } from '../ui/Layout.js';
-import { COLORS, text, rect, button, ToastManager } from '../ui/Widgets.js';
+import { applySafeViewport, hitPadFor } from '../ui/Layout.js';
+import { COLORS, text, rect, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
@@ -115,6 +115,7 @@ export class SocialScene extends Phaser.Scene {
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
     this._unsubs.push(this.world.on('party', () => this._onPartyChanged()));
+    this._unsubs.push(this.world.on('live', () => { if (this.tab === 'lobby') this._rebuild(); })); // Revizyon B2c: bakım / bayrak bilgisi değişince lobi düğmeleri güncellenir
     this._unsubs.push(this.world.on('partyEvent', (e) => { const t = partyEventText(e); if (t) this.toasts.show(t, 'info'); }));
     this._rebuild();
     this._load(this.tab);
@@ -139,8 +140,47 @@ export class SocialScene extends Phaser.Scene {
   _buildHeader() {
     buildHeaderBar(this, { section: 'social', title: 'SOSYAL', height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
-    this.tabBtns = TABS.map((t) => ({ id: t.id, btn: button(this, t.label, 100, TAB_H - 4, () => this._setTab(t.id), { depth: 22, size: 12, audio: this.audio }) }));
+    this.tabBtns = TABS.map((t) => ({ id: t.id, btn: this._makeTab(t.label, () => this._setTab(t.id)) }));
     this._layoutHeader();
+  }
+
+  /**
+   * Revizyon 98: üst sekme = DÜZ dikdörtgen + yazı (ortak button() bileşeni değil). Cihazda sekme yazıları görünmüyordu; ortak bileşendeki
+   * sığdırma / plaka süsü / otomatik renk zincirinden bağımsız, içerikteki düğmelerle aynı (sorunsuz çalışan) yapı kullanılır.
+   * `button()` ile aynı alanları taşır (bg, txt, w, h, x, y, setPos, resize, setFill, setLabel).
+   */
+  _makeTab(label, onTap) {
+    const sec = this.headSection || {};
+    const bg = rect(this, 0, 0, 100, TAB_H - 4, COLORS.btn, 1, 22, THEME.line);
+    bg.setInteractive({ useHandCursor: true });
+    const mark = rect(this, 0, 0, 100, 3, sec.accent ?? THEME.gold, 1, 23);
+    const txt = text(this, 0, 0, label, 12, THEME_CSS.text, true, 24).setOrigin(0.5);
+    txt.setAlign('center');
+    const t = { bg, txt, mark, w: 100, h: TAB_H - 4, x: 0, y: 0, active: false };
+    t.place = () => {
+      bg.setPosition(t.x, t.y);
+      mark.setPosition(t.x, t.y + t.h - 3);
+      mark.setSize(t.w, 3);
+      mark.setVisible(t.active);
+      txt.setPosition(t.x + t.w / 2, t.y + t.h / 2);
+      const avail = t.w - 8;
+      const nat = txt.width;
+      txt.setScale(nat > avail && nat > 0 ? Math.max(0.7, avail / nat) : 1);
+    };
+    t.setPos = (x, y) => { t.x = x; t.y = y; t.place(); return t; };
+    t.resize = (w, h) => {
+      t.w = w; t.h = h; bg.setSize(w, h);
+      const ha = bg.input && bg.input.hitArea;
+      if (ha && typeof ha.setTo === 'function') ha.setTo(0, -2, w, h + 6); // dokunma alanı: görselden biraz taşar
+      else if (ha && ha.setSize) ha.setSize(w, h);
+      t.place();
+      return t;
+    };
+    t.setActive = (a) => { t.active = !!a; bg.setFillStyle(a ? COLORS.btnActive : COLORS.btn, 1); txt.setColor(a ? THEME_CSS.goldSoft : THEME_CSS.text); mark.setVisible(t.active); return t; };
+    t.setFill = (c) => { bg.setFillStyle(c, 1); return t; };
+    t.setLabel = (str) => { if (txt.text !== str) { txt.setText(str); t.place(); } return t; };
+    bg.on('pointerdown', () => { if (this.audio) this.audio.play('click'); onTap(); });
+    return t;
   }
 
   _layoutHeader() {
@@ -149,13 +189,12 @@ export class SocialScene extends Phaser.Scene {
     const cw = this.w / TABS.length;
     this.tabBtns.forEach((t, i) => {
       const key = `${Math.round(cw)}|${this.tab}`;
-      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince (lobi sayacı saniyede bir yeniden çizerken yazı yeniden üretilmesin)
+      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince
         t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
-        t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+        t.btn.setActive(t.id === this.tab);
         t._lay = key;
       }
       t.btn.setLabel(this._tabLabel(t));
-      if (t.btn.txt) { t.btn.txt.setVisible(true).setAlpha(1).setDepth(23); }
     });
   }
 
@@ -241,15 +280,28 @@ export class SocialScene extends Phaser.Scene {
     else if (this.tab === 'blocked') y = this._buildBlocked(d, y);
     else y = this._buildInvite(d, y);
     this._contentH = y + 12;
-    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
+    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellenen oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
     this._applyScroll();
   }
 
   _btn(x, y, w, h, label, fn, tone) {
-    const fill = tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
-    this._add(rect(this, x, y, w, h, fill, 1, 5, THEME.line));
-    this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5));
-    if (fn) this._hits.push({ x, y, w, h, fn });
+    // Revizyon B2c: tone 'off' = sunucu bu eylemi kapattı / bakımda / bilgi yok: nötr dolgu + soluk yazı (dokununca neden söylenir, ağ isteği yok)
+    const off = tone === 'off';
+    const fill = off ? THEME.btn : tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
+    this._add(rect(this, x, y, w, h, fill, off ? 0.6 : 1, 5, THEME.line));
+    this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5).setAlpha(off ? 0.7 : 1));
+    // Revizyon B2b-6: görünüş aynı kalır, dokunma alanı en az 48x48 (hitPadFor, merkezden genişler). Komşu düğmeyle çakışmayı
+    // _onUp çözer: önce görünür dikdörtgen, sonra yalnızca tolerans payı (merkeze en yakın).
+    if (fn) {
+      const pad = hitPadFor(w, h);
+      this._hits.push({ x, y, w, h, fn, px: x - pad.x, py: y - pad.y, pw: w + 2 * pad.x, ph: h + 2 * pad.y });
+    }
+  }
+
+  /** Klan üye listesinde kendi satırım: sunucu `you` göndermez; oyuncu adları tekil olduğundan ad eşleşmesi yeterlidir (istemci tarafı). */
+  _isOwnName(name) {
+    const mine = this.world && this.world.profile && typeof this.world.profile.name === 'string' ? this.world.profile.name.trim() : '';
+    return mine !== '' && typeof name === 'string' && name.trim() === mine;
   }
 
   _section(label, c, y) {
@@ -257,12 +309,17 @@ export class SocialScene extends Phaser.Scene {
     return y + 18;
   }
 
+  /**
+   * Kişi satırı. Revizyon B2a: `p.self` ise BENİM satırım altın çerçeve + altın ad ile işaretlenir ("(ben)" yazısı yok).
+   * Altın burada yalnızca bilgi taşır (kimin satırı olduğu); yeni nesne / animasyon eklemez.
+   */
   _personRow(p, c, y, rightButtons, subText) {
-    this._add(rect(this, c.left, y, c.total, ROW_H - 4, THEME.card, 1, 5, THEME.line));
+    const self = p.self === true;
+    this._add(rect(this, c.left, y, c.total, ROW_H - 4, THEME.card, 1, 5, self ? THEME.gold : THEME.line));
     const dot = p.online ? THEME.green : THEME.textDim;
     this._add(rect(this, c.left + 10, y + 16, 9, 9, dot, 1, 6));
     const g = flagGlyph(p.flag);
-    this._add(text(this, c.left + 28, y + 8, `${g ? `[${g}] ` : ''}${p.name}`, 14, THEME_CSS.text, true, 6));
+    this._add(text(this, c.left + 28, y + 8, `${g ? `[${g}] ` : ''}${p.name}`, 14, self ? THEME_CSS.goldSoft : THEME_CSS.text, true, 6));
     this._add(text(this, c.left + 28, y + 26, subText || `${rankLabel(p.rankIndex)}  •  ${p.online ? 'Çevrimiçi' : agoText(p.lastSeenAt)}`, 10, p.online ? PAL_CSS.ok : THEME_CSS.textDim, false, 6));
     let rx = c.left + c.total - 8;
     for (const b of rightButtons.slice().reverse()) {
@@ -368,7 +425,11 @@ export class SocialScene extends Phaser.Scene {
     y = this._section(leader ? 'MOD' : `MOD: ${PARTY_MODE_LABEL[pt.mode]} (lider seçer)`, c, y);
     const mw = (c.total - 12) / 3;
     ['casual', 'ranked', 'custom'].forEach((m, i) => {
-      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null, pt.mode === m ? 'good' : undefined);
+      // Revizyon B2c-2: DERECELİ seçeneği sunucu 'ranked' özelliğini kapattıysa (live.off), bakımdaysa ya da bilgi yoksa GRİ (artık gri değil sorunu kapandı)
+      const off = m === 'ranked' && w.isFeatureOff('ranked');
+      const fn = off ? () => this.toasts.show(w.featureOffText('ranked'), 'warn')
+        : leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null;
+      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], fn, off ? 'off' : pt.mode === m ? 'good' : undefined);
     });
     y += 44;
     if (pt.mode === 'custom') {
@@ -398,7 +459,7 @@ export class SocialScene extends Phaser.Scene {
         btns.push({ label: 'LİDER YAP', fn: () => this._confirmMakeLeader(m) });
         btns.push({ label: 'ÇIKAR', tone: 'danger', fn: () => this._confirmKickMember(m) });
       }
-      y = this._personRow({ name: m.you ? `${m.name} (sen)` : m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0 }, c, y, btns, `${lg}  •  ${status}`);
+      y = this._personRow({ name: m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0, self: m.you === true }, c, y, btns, `${lg}  •  ${status}`);
     }
     if (pt.pending.length) {
       y = this._section(`BEKLEYEN DAVETLER (${pt.pending.length})`, c, y);
@@ -417,7 +478,12 @@ export class SocialScene extends Phaser.Scene {
     // alt eylemler
     y += 8;
     if (leader) {
-      if (pt.state === 'idle') this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      if (pt.state === 'idle') {
+        // Revizyon B2c: yeni maç bakımda / bilgi yokken reddedilir; DERECELİ lobi ayrıca 'ranked' kapalıyken reddedilir (sunucu partyLiveBlock)
+        const startFlag = w.isFeatureOff('play') ? 'play' : pt.mode === 'ranked' && w.isFeatureOff('ranked') ? 'ranked' : null;
+        if (startFlag) this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this.toasts.show(w.featureOffText(startFlag), 'warn'), 'off');
+        else this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      }
       else if (pt.state === 'check') {
         const left = Math.max(0, Math.ceil((pt.checkLeftMs - (w._clockMs() - w.partyAt)) / 1000));
         this._btn(c.left, y, c.total, 44, `HAZIR ONAYI BEKLENİYOR (${left})`, null);
@@ -442,9 +508,9 @@ export class SocialScene extends Phaser.Scene {
       y = this._section(`GELEN İSTEKLER (${d.incoming.length})`, c, y);
       for (const p of d.incoming) {
         y = this._personRow(p, c, y, [
-          { label: 'KABUL', tone: 'good', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'accept', key: p.pid }, 'Artık arkadaşsınız.') },
+          { label: 'KABUL', tone: 'good', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'accept', key: p.pid }, 'Artık arkadaşlar.') },
           { label: 'RED', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'decline', key: p.pid }, 'İstek reddedildi.') },
-        ], 'Sana arkadaşlık isteği gönderdi');
+        ], 'Arkadaşlık isteği gönderdi');
       }
       y += 6;
     }
@@ -467,7 +533,7 @@ export class SocialScene extends Phaser.Scene {
     openTextInput(this, {
       title: 'ARKADAŞ EKLE', hint: 'Oyuncunun adını ya da kimliğini (pid) yaz.', placeholder: 'Ad ya da kimlik', max: 40, audio: this.audio,
       confirmLabel: 'İSTEK GÖNDER',
-      onSubmit: (v) => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'request', key: v }, (r) => (r.result === 'friends' ? 'Artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')),
+      onSubmit: (v) => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'request', key: v }, (r) => (r.result === 'friends' ? 'Artık arkadaşlar.' : 'Arkadaşlık isteği gönderildi.')),
     });
   }
 
@@ -520,7 +586,7 @@ export class SocialScene extends Phaser.Scene {
       if (d.role === 'leader' && m.role === 'officer') btns.push({ label: 'ER YAP', fn: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'demote', key: m.pid }, 'Er yapıldı.') });
       const rank = { leader: 0, officer: 1, member: 2 };
       if (d.role !== 'member' && rank[m.role] > rank[d.role]) btns.push({ label: 'AT', tone: 'danger', fn: () => this._confirmKick(m) });
-      y = this._personRow(m, c, y, btns, `${m.roleLabel}  •  ${m.online ? 'Çevrimiçi' : agoText(m.lastSeenAt)}`);
+      y = this._personRow({ ...m, self: this._isOwnName(m.name) }, c, y, btns, `${m.roleLabel}  •  ${m.online ? 'Çevrimiçi' : agoText(m.lastSeenAt)}`);
     }
     y += 8;
     this._btn(c.left, y, c.total, 34, 'KLAN SOHBETİ', () => fadeTo(this, 'ChatScene'), 'good');
@@ -536,8 +602,8 @@ export class SocialScene extends Phaser.Scene {
   }
 
   _confirmLeave(d) {
-    const extra = d.role === 'leader' ? ' Liderlik en kıdemli subaya (yoksa en eski üyeye) geçer; klanda yalnız sen kaldıysan klan kapanır.' : '';
-    this.modal.confirm({ title: 'KLANDAN AYRIL', body: `${d.clan.name} klanından ayrılacaksın.${extra}`, yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true, onYes: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'leave' }, 'Klandan ayrıldın.') });
+    const extra = d.role === 'leader' ? ' Liderlik en kıdemli subaya (yoksa en eski üyeye) geçer; klanda başka üye kalmadıysa klan kapanır.' : '';
+    this.modal.confirm({ title: 'KLANDAN AYRIL', body: `${d.clan.name} klanından ayrılınacak.${extra}`, yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true, onYes: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'leave' }, 'Klandan ayrılındı.') });
   }
 
   _buildClanFinder(c, y) {
@@ -553,14 +619,14 @@ export class SocialScene extends Phaser.Scene {
     y += 40;
     const sr = this._data.search;
     if (!sr || !sr.ok) { this._add(text(this, c.left + 8, y + 4, sr ? reasonText(sr.reason) : 'Klanlar aranıyor…', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
-    if (!sr.clans.length) { this._add(text(this, c.left + 8, y + 4, 'Klan bulunamadı. İlk klanı sen kurabilirsin.', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    if (!sr.clans.length) { this._add(text(this, c.left + 8, y + 4, 'Klan bulunamadı. İlk klan kurulabilir.', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
     for (const cl of sr.clans) {
       this._add(rect(this, c.left, y, c.total, ROW_H + 4, THEME.card, 1, 5, THEME.line));
       this._emblemBox(c.left + 8, y + 6, 36, cl.emblem);
       this._add(text(this, c.left + 54, y + 7, `${cl.name}  [${cl.tag}]`, 14, THEME_CSS.text, true, 6));
       this._add(text(this, c.left + 54, y + 27, `${cl.members}/${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}${cl.country ? `  •  ${cl.country}` : ''}`, 10, THEME_CSS.textDim, false, 6));
       const label = cl.requested ? 'BEKLİYOR' : cl.type === 'open' ? 'KATIL' : 'BAŞVUR';
-      if (!cl.requested && cl.members < cl.max) this._btn(c.left + c.total - 90, y + 8, 82, 32, label, () => this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: cl.id }, (r) => (r.result === 'joined' ? 'Klana katıldın.' : 'Başvurun gönderildi.')), 'good');
+      if (!cl.requested && cl.members < cl.max) this._btn(c.left + c.total - 90, y + 8, 82, 32, label, () => this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: cl.id }, (r) => (r.result === 'joined' ? 'Klana katılındı.' : 'Başvuru gönderildi.')), 'good');
       else this._add(text(this, c.left + c.total - 49, y + 24, cl.requested ? 'BEKLİYOR' : 'DOLU', 10, THEME_CSS.textDim, true, 6).setOrigin(0.5));
       y += ROW_H + 8;
     }
@@ -586,7 +652,7 @@ export class SocialScene extends Phaser.Scene {
       },
       onPick: (r) => {
         if (r.raw.requested || r.raw.members >= r.raw.max) { this.toasts.show(r.raw.requested ? 'Başvuru zaten bekliyor.' : 'Klan dolu.', 'info'); return; }
-        this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: r.id }, (res) => (res.result === 'joined' ? 'Klana katıldın.' : 'Başvurun gönderildi.'));
+        this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: r.id }, (res) => (res.result === 'joined' ? 'Klana katılındı.' : 'Başvuru gönderildi.'));
       },
     });
   }
@@ -608,7 +674,7 @@ export class SocialScene extends Phaser.Scene {
       onSubmit: (i) => { d.emblem = i; stepDesc(); }, onCancel: stepTag,
     });
     const stepDesc = () => openTextInput(this, {
-      title: 'AÇIKLAMA (4/5)', hint: 'İsteğe bağlı, en çok 80 karakter. Boş bırakabilirsin.', placeholder: 'Kısa açıklama', max: 80, min: 0, initial: d.desc, audio: this.audio,
+      title: 'AÇIKLAMA (4/5)', hint: 'İsteğe bağlı, en çok 80 karakter. Boş bırakılabilir.', placeholder: 'Kısa açıklama', max: 80, min: 0, initial: d.desc, audio: this.audio,
       confirmLabel: 'İLERİ', onSubmit: (v) => { d.desc = v; stepType(); }, onCancel: stepEmblem,
     });
     const stepType = () => this.modal.confirm({
@@ -792,7 +858,7 @@ export class SocialScene extends Phaser.Scene {
   _buildInvite(d, y) {
     const c = this._cols();
     this._add(rect(this, c.left, y, c.total, 96, THEME.card, 1, 5, THEME.gold));
-    this._add(text(this, c.left + 14, y + 10, 'DAVET KODUN', 11, THEME_CSS.textDim, true, 6));
+    this._add(text(this, c.left + 14, y + 10, 'DAVET KODU', 11, THEME_CSS.textDim, true, 6));
     this._add(text(this, c.left + c.total / 2, y + 44, d.code || '------', 34, THEME_CSS.goldSoft, true, 6).setOrigin(0.5));
     this._add(text(this, c.left + c.total / 2, y + 78, `Davet edilen kişi ${d.level}. seviyeye gelince iki taraf da ${d.reward} Jeton kazanır.`, 11, THEME_CSS.textSoft, false, 6).setOrigin(0.5));
     y += 106;
@@ -801,7 +867,7 @@ export class SocialScene extends Phaser.Scene {
     if (!d.redeemed) { this._btn(c.left, y, c.total, 34, 'DAVET KODU GİR', () => this._redeem()); y += 44; }
     else this._add(text(this, c.left + 4, y + 4, d.invitedDone ? 'Davet ödülü alındı.' : `Davet edildi: ${d.level}. seviyeye gelince ${d.reward} Jeton verilir.`, 12, THEME_CSS.textSoft, false, 6));
     if (d.redeemed) y += 28;
-    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
+    this._add(text(this, c.left + 4, y + 4, `Davet edilenler: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
     return y + 30;
   }
 
@@ -857,8 +923,22 @@ export class SocialScene extends Phaser.Scene {
     this._drag = null;
     if (d.moved || this._busy) return;
     const ly = pointer.y - this._top() + this.scroll;
-    const h = this._hits.find((q) => pointer.x >= q.x && pointer.x <= q.x + q.w && ly >= q.y && ly <= q.y + q.h);
+    const h = this._pickHit(pointer.x, ly);
     if (h) { if (this.audio && this.audio.play) this.audio.play('click'); h.fn(); }
+  }
+
+  /** Dokunulan hedef: önce görünür dikdörtgeni içeren ilk kayıt; yoksa dokunma payı içindeki (px/py/pw/ph) merkeze en yakın kayıt. */
+  _pickHit(x, ly) {
+    const exact = this._hits.find((q) => x >= q.x && x <= q.x + q.w && ly >= q.y && ly <= q.y + q.h);
+    if (exact) return exact;
+    let best = null;
+    let bestD = Infinity;
+    for (const q of this._hits) {
+      if (q.pw === undefined || x < q.px || x > q.px + q.pw || ly < q.py || ly > q.py + q.ph) continue;
+      const d = (x - (q.x + q.w / 2)) ** 2 + (ly - (q.y + q.h / 2)) ** 2;
+      if (d < bestD) { bestD = d; best = q; }
+    }
+    return best;
   }
 
   _applySafe(size) {

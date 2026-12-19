@@ -4,7 +4,7 @@
 // bina simgeleri, bölge etiketleri ve deniz çıkarması animasyonları.
 //
 // PERFORMANS:
-//   - Tüm harita TEK bir canvas dokusuna (240x95 piksel) çizilir ve
+//   - Tüm harita TEK bir canvas dokusuna (harita boyutunda: 600x240 piksel) çizilir ve
 //     NEAREST filtreyle büyütülür. Değişen karolar sadece ilgili
 //     piksellere yazılır; doku kare başına en fazla bir kez yüklenir.
 //   - HUD ayrı bir UI kamerasında çizilir (zoom'dan etkilenmez).
@@ -30,6 +30,7 @@ import {
   BUILDING_CODE,
   BUILDING_SIZE,
   BUILDING_SIZE_BY_CODE,
+  isPlayerOwner,
 } from '../systems/Map.js';
 import { BUILDINGS, stackBadgeText } from '../config.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
@@ -39,11 +40,11 @@ import { seaRoute, routePoint } from '../systems/SeaPath.js';
 import { HUD } from '../ui/HUD.js';
 import { drawFlameFrame } from '../ui/Neon.js';
 import { flameTick, runtime } from '../ui/UiRuntime.js';
-import { adaptInt } from '../data/colorblind.js';
+import { adaptInt, ownerAdjacency, a11yPatternPlan } from '../data/colorblind.js';
 import { PAL } from '../ui/Plates.js';
 import { plateWorldScale, plateFade, shortRankLabel, shortName, PLATE_RULES } from '../ui/PlateMetrics.js';
 import { drawNameFrame, drawEmblemBadge, PATTERN_KINDS, drawShipHull } from '../ui/CosmeticArt.js';
-import { EMOJI_FONT } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, emblemInk } from '../ui/EmblemIcons.js';
 import { getFlag, drawFlag } from '../data/flags.js';
 import { Effects, BOMB_STYLE } from '../ui/Effects.js';
 import { GainMerger, ECON } from '../ui/EconomyFx.js';
@@ -215,6 +216,9 @@ export class GameScene extends Phaser.Scene {
 
     this._applyMapTheme(); // yalnızca benim ekranım: kuşandığım harita teması
     this._ownerPattern = new Uint8Array(256); // sahip -> toprak deseni (0 = yok)
+    this._ownerPatStrong = new Uint8Array(256); // Revizyon D 6-B: 1 = erişilebilirlik deseni (daha belirgin çizilir)
+    this._a11yPlan = new Map();                 // sahip -> ücretsiz erişilebilirlik deseni (kalıcı, yalnız bu ekranda)
+    this._a11yAt = -1e9;
     this.zoom = 1;
     this.camCx = WORLD_W / 2;
     this.camCy = WORLD_H / 2;
@@ -788,6 +792,13 @@ export class GameScene extends Phaser.Scene {
   /** [HAİN] damgası (Revizyon 63): aktif hainlerin bölge merkezinde mat kırmızı damga; süre bitince kalkar. Sınır rengi de buna göre yenilenir. */
   _syncTraitors() {
     const w = this.world;
+    // Revizyon D 6-B: renk körlüğü modunda erişilebilirlik desenlerini 2,5 sn'de bir güncelle (yeni atama olduysa desenleri yeniden aktar)
+    const cb = runtime.colorblind || 'off';
+    if (cb !== 'off' && Date.now() - this._a11yAt >= 2500) {
+      const before = this._a11yPlan.size;
+      this._refreshA11yPlan(cb);
+      if (this._a11yPlan.size !== before) this._syncBorderStyles();
+    }
     const active = [];
     for (const [o] of w.traitors) if (w.isTraitor(o)) active.push(o);
     const sig = active.sort((p, q) => p - q).join(',');
@@ -1123,6 +1134,20 @@ export class GameScene extends Phaser.Scene {
     this.fx.setSelection(t, size);
   }
 
+  /**
+   * Revizyon D 6-B: renk körlüğü modunda yan yana, ayrışmayan iki oyuncudan birine ücretsiz desen (yalnız bu ekran; sunucu atamaz).
+   * Komşuluk taraması 2,5 sn'de bir; atamalar kalıcıdır (titreme yok).
+   */
+  _refreshA11yPlan(mode) {
+    const now = Date.now();
+    if (now - this._a11yAt < 2500 || !this.world || !this.world.map) return;
+    this._a11yAt = now;
+    const w = this.world;
+    const adj = ownerAdjacency(w.map.owner, MAP_WIDTH, MAP_HEIGHT, (o) => isPlayerOwner(o) && !!w.owners[o] && !w.owners[o].isTribe);
+    const plan = a11yPatternPlan(adj, (o) => [w.ownerRGB[o * 3], w.ownerRGB[o * 3 + 1], w.ownerRGB[o * 3 + 2]], mode, (o) => !!w.ownerCosmetic(o, 'pattern'), this._a11yPlan);
+    this._a11yPlan = plan;
+  }
+
   /** Oyuncuların kuşandığı "SINIR" kozmetiklerini sınır katmanına aktarır. */
   _syncBorderStyles() {
     if (!this.mapRenderer) return;
@@ -1139,12 +1164,16 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.setBorderOverrides(ov);
 
     // Toprak desenleri: değiştiyse renderer ilgili parçaları yeniden boyar
+    const cbMode = runtime.colorblind || 'off';
+    if (cbMode !== 'off') this._refreshA11yPlan(cbMode);
     for (let o = 1; o < 256; o++) {
       const c = this.world.ownerCosmetic(o, 'pattern');
-      const v = c ? PATTERN_KINDS.indexOf(c.kind) + 1 : 0;
+      const a = !c && cbMode !== 'off' ? this._a11yPlan.get(o) : null;
+      const v = c ? PATTERN_KINDS.indexOf(c.kind) + 1 : a ? PATTERN_KINDS.indexOf(a) + 1 : 0;
       this._ownerPattern[o] = v;
+      this._ownerPatStrong[o] = a && v ? 1 : 0;
     }
-    this.mapRenderer.setPatterns(this._ownerPattern);
+    this.mapRenderer.setPatterns(this._ownerPattern, this._ownerPatStrong);
   }
 
   /** Sahip numarasından 0xRRGGBB rengi. */
@@ -1264,10 +1293,8 @@ export class GameScene extends Phaser.Scene {
       const frame = this.add.graphics();
       const flag = this.add.graphics();
       const badge = this.add.graphics();
-      // Yalnızca satın alınan kozmetik amblem karakteri için (rütbe simgesi badge Graphics'ine çizilir)
-      const badgeTxt = this.add
-        .text(0, 0, '', { fontFamily: EMOJI_FONT, fontSize: '14px', resolution: res })
-        .setOrigin(0.5);
+      // Yalnızca satın alınan kozmetik amblem simgesi için (B2b-1: emoji yerine mat vektör simge; rütbe simgesi badge Graphics'ine çizilir)
+      const badgeTxt = makeEmblemGlyph(this, '', 0, 0, 16, 0xffffff);
       const rank = this.add
         .text(0, 0, '', {
           fontFamily: FONT_FAMILY,
@@ -1396,18 +1423,18 @@ export class GameScene extends Phaser.Scene {
       const by = (top + RANK_H + bottom) / 2;
       pl.badge.clear();
       if (plain) {
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       } else if (emblem) {
         drawEmblemBadge(pl.badge, bx, by, RB, emblem.color, isPrestigeItem(emblem));
-        pl.badgeTxt.setText(emblem.icon);
+        setEmblemGlyph(pl.badgeTxt, emblem.icon, emblemInk(emblem.color));
       } else if (rank) {
         drawEmblemBadge(pl.badge, bx, by, RB, rank.color);
         drawIcon(pl.badge, rank.icon, bx, by, RB * 0.74, THEME.text); // vektör rütbe işareti
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       } else {
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       }
-      pl.badgeTxt.setPosition(bx, by + 1).setVisible(!!pl.badgeTxt.text);
+      pl.badgeTxt.setPosition(bx, by);
 
       // Bayrak: plakanın üstünde
       pl.flag.clear();

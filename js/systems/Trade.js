@@ -139,11 +139,9 @@ const REASON = Object.freeze({
   dead: 'attacker_dead',
   noPort: 'no_port',
   exists: 'warship_exists',
-  tooMany: 'too_many_warships',
   gold: 'not_enough_gold',
   noSea: 'no_sea',
 });
-export const TRADE_REASONS = REASON;
 
 /** p noktasının (px,py) AB doğru parçasına en kısa uzaklığı (karo). */
 export function pointSegmentDistance(px, py, ax, ay, bx, by) {
@@ -175,7 +173,7 @@ export function warshipStationCheck(map, tile, ports, taken = new Set()) {
   for (const r of free) {
     const d = Math.hypot(map.buildingCenterX(r) - tx, map.buildingCenterY(r) - ty);
     if (d > R || d >= bestD) continue;
-    if (!map.getAdjacentWaterBodies(r, new Set()).has(map.waterBody[tile])) continue;
+    if (!map.getBuildingWaterBodies(r, new Set()).has(map.waterBody[tile])) continue; // Revizyon 100: 2x2 liman alanının TAMAMI (yalnızca kök karo değil)
     bestD = d;
     best = r;
   }

@@ -11,12 +11,13 @@ import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, we
 import { makeIcon, setIcon } from './Icons.js';
 import { runtime } from './UiRuntime.js';
 import { adaptHex } from '../data/colorblind.js';
+import { COMMON } from '../i18n/tr.js';
 
 export const FONT = FONT_FAMILY; // Rajdhani (askeri / teknik) + sistem yedeği
 // Başlık yazı tipi: Black Ops One (stencil); yüklenemezse Rajdhani. Yalnızca başlıklar / büyük düğmeler.
 // Sabit değil FONKSİYON: yazı tipi güvenlik ağı (Theme.loadFonts) açılışta kararı değiştirebilir.
 export const stencilFont = () => FONT_DISPLAY;
-// Yalnızca ÜLKE BAYRAĞI ve kozmetik amblem karakterleri için (arayüz ikonları emoji DEĞİLDİR: js/ui/Icons.js)
+// Yazı tipi yedeği (artık hiçbir ekran emoji çizmez: bayraklar kodla, amblemler js/ui/EmblemIcons.js ile vektör; B2b-1)
 export const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 export const RES = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
 /** Yazı çözünürlüğü: ayar servisi kuruluysa kalite tablosundan (Revizyon 35), değilse Phaser varsayılanı. */
@@ -33,6 +34,21 @@ export const COLORS = Object.freeze({
   gold: THEME.gold,
   bar: THEME.bar,
 });
+
+/**
+ * Revizyon B2a: sunucunun KAPATTIĞI özelliğin düğmesi önceden gri: nötr dolgu (COLORS.btn) + soluk yazı / simge. Dokunuş yine alınır;
+ * çağıran, dokununca ağ isteği göndermeden `FEATURE_OFF_TEXT` bildirimini gösterir. Düğme API'si hem Widgets.button hem HUD._button ile uyumludur.
+ */
+export function dimOff(btn) {
+  if (!btn) return btn;
+  btn.setFill(COLORS.btn);
+  if (btn.bg && btn.bg.setAlpha) btn.bg.setAlpha(0.6);
+  if (btn.txt && btn.txt.setAlpha) btn.txt.setAlpha(0.7);
+  if (btn.icon && btn.icon.setAlpha) btn.icon.setAlpha(0.7);
+  return btn;
+}
+/** Kapalı özellik düğmesine dokununca gösterilen sakin bildirim (hitapsız). */
+export const FEATURE_OFF_TEXT = COMMON.feature_disabled;
 
 /** Metal panel (opak antrasit + paslı kenar + perçin + çizik + vurgu şeridi). Dönen nesne bir dikdörtgendir. */
 export function panel(scene, x, y, w, h, depth = 10, accent = PAL.info, alpha = 1) {

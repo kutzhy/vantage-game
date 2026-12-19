@@ -21,8 +21,8 @@ export const REPORT_REASON_LIST = Object.freeze([
 ]);
 export const REPORT_NOTE_MAX = 200;
 
-const FRIEND_MSG = { sent: 'Arkadaşlık isteği gönderildi.', friends: 'Artık arkadaşsınız.', removed: 'Arkadaşlıktan çıkarıldı.', cancelled: 'İstek geri alındı.' };
-const BLOCK_REASONS = { already_reported: 'Bu oyuncuyu son 24 saatte zaten şikayet ettin.', too_many_reports: 'Bugünlük şikayet sınırına ulaştın.', bad_reason: 'Neden seçmelisin.', already_blocked: 'Zaten engelli.', not_blocked: 'Bu oyuncu engelli değil.', blocked_full: 'Liste dolu.' };
+const FRIEND_MSG = { sent: 'Arkadaşlık isteği gönderildi.', friends: 'Artık arkadaşlar.', removed: 'Arkadaşlıktan çıkarıldı.', cancelled: 'İstek geri alındı.' };
+const BLOCK_REASONS = { already_reported: 'Bu oyuncu son 24 saatte zaten şikayet edildi.', too_many_reports: 'Bugünlük şikayet sınırına ulaşıldı.', bad_reason: 'Neden seçilmeli.', already_blocked: 'Zaten engelli.', not_blocked: 'Bu oyuncu engelli değil.', blocked_full: 'Liste dolu.' };
 const why = (r) => BLOCK_REASONS[r] || reasonText(r);
 
 /** Şikayet penceresi: radyo (4 neden) + not düğmesi + üç eylem. onSubmit(reason, note, block). */
@@ -49,7 +49,7 @@ export function openReportModal(scene, { name, audio, onSubmit }) {
   let y = py + 36 + REPORT_REASON_LIST.length * 38 + 4;
   const noteBtn = button(scene, 'KISA NOT EKLE (İSTEĞE BAĞLI)', pw - 28, 34, () => {
     openTextInput(scene, {
-      title: 'ŞİKAYET NOTU', hint: 'İsteğe bağlı kısa not. Boş bırakabilirsin.', placeholder: 'Ne oldu?', max: REPORT_NOTE_MAX, min: 0, initial: st.note, audio, depth: 130,
+      title: 'ŞİKAYET NOTU', hint: 'İsteğe bağlı kısa not. Boş bırakılabilir.', placeholder: 'Ne oldu?', max: REPORT_NOTE_MAX, min: 0, initial: st.note, audio, depth: 130,
       onSubmit: (v) => { st.note = v; noteBtn.setLabel(st.note ? `NOT: ${st.note.slice(0, 28)}${st.note.length > 28 ? '…' : ''}` : 'KISA NOT EKLE (İSTEĞE BAĞLI)'); },
     });
   }, { depth: 93, size: 11, audio });
@@ -86,7 +86,7 @@ export async function runPlayerAction(ctx, card, action) {
   if (action === 'block') {
     modal.confirm({
       title: 'OYUNCUYU ENGELLE', danger: true, yesLabel: 'ENGELLE', noLabel: 'VAZGEÇ',
-      body: `${card.name} engellenecek.\n\nArkadaşlık ve bekleyen istekler silinir. Birbirinize istek ya da davet gönderemezsiniz. Sohbette birbirinizin mesajlarını görmezsiniz.\n\nEngeli SOSYAL > ENGELLENENLER listesinden kaldırabilirsin.`,
+      body: `${card.name} engellenecek.\n\nArkadaşlık ve bekleyen istekler silinir. Birbirine istek ya da davet gönderilemez. Sohbette birbirinin mesajları görünmez.\n\nEngel SOSYAL > ENGELLENENLER listesinden kaldırılabilir.`,
       onYes: async () => { const r = await call(NET_EVENTS.SOCIAL_BLOCK, { action: 'block', key: card.pid }); done(r.ok ? `${card.name} engellendi.` : why(r.reason)); },
     });
     return;
@@ -101,8 +101,8 @@ export async function runPlayerAction(ctx, card, action) {
       name: card.name, audio: ctx.audio,
       onSubmit: async (reason, note, block) => {
         const r = await call(NET_EVENTS.SOCIAL_REPORT, { key: card.pid, reason, note, block });
-        if (r.ok) done(block && r.blocked ? 'Şikayetin alındı ve oyuncu engellendi.' : 'Şikayetin alındı. Teşekkürler.');
-        else if (r.reason === 'already_reported' && block && r.blocked) done('Zaten şikayet etmiştin; oyuncu engellendi.');
+        if (r.ok) done(block && r.blocked ? 'Şikayet alındı ve oyuncu engellendi.' : 'Şikayet alındı. Teşekkürler.');
+        else if (r.reason === 'already_reported' && block && r.blocked) done('Zaten şikayet edilmişti; oyuncu engellendi.');
         else done(why(r.reason));
       },
     });

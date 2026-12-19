@@ -12,6 +12,9 @@
 //   4) Metin kontrastı: ana metin / panel >= 12:1, ikincil >= 5:1; her düğme dolgusu üstündeki yazıyla
 //      >= 4.5:1 (bkz. onFill(), test t30). Koyu dolgu (zeytin, kan kırmızısı) üstünde AÇIK yazı,
 //      açık dolgu (kehribar) üstünde KOYU yazı kullanılır.
+//      Revizyon B2b-3 (WCAG AA): textMute, violet ve orange artık bg / panel / card / bar / cardHi yüzeylerinin HEPSİNDE >= 4.5:1.
+//      Basamak sırası korunsun diye textDim de biraz açıldı (text > textSoft > textDim > textMute). Renk yalnızca AÇILDI,
+//      renk tonu (hue) aynı; yeni sabit eklenmedi. Tonlama (t30): iki basamak arası en az 1 kontrast puanı.
 //
 // Sayısal (0xRRGGBB, Phaser dolgu) ve CSS ('#rrggbb', metin) biçimleri birlikte verilir.
 // 60 oyuncu rengi sunucuyla paylaşıldığı için js/config.js -> PLAYER_COLORS içindedir.
@@ -43,8 +46,8 @@ export const THEME = Object.freeze({
   // Metin
   text: 0xd1d5db,      // kirli beyaz
   textSoft: 0xb3b8c0,
-  textDim: 0x8c929c,
-  textMute: 0x6b7280,  // mat gri (yalnızca devre dışı / ipucu)
+  textDim: 0x9aa0aa,   // B2b-3: 0x8c929c -> 0x9aa0aa (textMute AA olunca basamak korunur)
+  textMute: 0x888e9b,  // mat gri (devre dışı / ipucu); B2b-3: 0x6b7280 -> 0x888e9b (cardHi üstünde 4.5:1)
 
   // Anlam renkleri. xxx = çizgi / halka rengi, xxxSoft = metin / ikon, xxxDeep = düğme dolgusu
   ice: 0x6a8fb0,       // seçim, bilgi
@@ -61,8 +64,8 @@ export const THEME = Object.freeze({
   red: 0xb23a34,       // kuru kan kırmızısı: tehlike, düşman
   redSoft: 0xdc8f88,
   redDeep: 0x8b1a1a,
-  orange: 0xc47a35,    // pas turuncusu: bomba, uyarı
-  violet: 0x8576a0,    // sönük mor: Jeton, Ranked
+  orange: 0xc87c36,    // pas turuncusu: bomba, uyarı (B2b-3: 0xc47a35 -> 0xc87c36, cardHi üstünde 4.5:1)
+  violet: 0x9588ad,    // sönük mor: Jeton, Ranked (B2b-3: 0x8576a0 -> 0x9588ad, cardHi üstünde 4.5:1)
   violetDeep: 0x4b3f63,
   steel: 0x6b7280,
 
@@ -188,14 +191,6 @@ export function weightFor(size, bold) {
   return size >= 16 ? '700' : '600';
 }
 
-/** Phaser metin stili (resolution çağıran tarafından eklenir). */
-export function textStyle(size, color, bold = false, extra = null) {
-  return Object.assign(
-    { fontFamily: FONT_FAMILY, fontSize: `${fs(size)}px`, fontStyle: weightFor(size, bold), color },
-    extra || {}
-  );
-}
-
 /** Başlık stili: stencil tek ağırlık (400) / yedek Rajdhani kalın; gölge yok. */
 export function displayStyle(size, color, extra = null) {
   return Object.assign(
@@ -281,6 +276,8 @@ export const BIOME_TINT = Object.freeze({
   forest: Object.freeze({ rgb: [26, 47, 51], mix: 0.62 }),   // koyu, mavimsi çam (#1a2f33): kamuflaj yeşilinden net ayrılır (ΔE >= 20)
   desert: Object.freeze({ rgb: [200, 170, 104], mix: 0.7 }),   // tozlu kum ocre'si (ova ile farkı >= 40)
   mountain: Object.freeze({ rgb: [124, 128, 136], mix: 0.42 }),
+  // Revizyon D 4-C: kutup (|enlem| >= ~66): mat gri-mavi kar / buz. Saf beyaz DEĞİL: kendi halkam (soluk sarı) ve kumsal okunur kalsın.
+  polar: Object.freeze({ rgb: [208, 222, 238], mix: 0.6 }),
 });
 
 /** Arazi (r,g,b) — karo başına hafif doku farkı eklenir. */

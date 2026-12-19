@@ -7,7 +7,7 @@
 # =====================================================================
 set -e
 
-echo "VANTAGE kurulumu başlıyor... (149 dosya)"
+echo "VANTAGE kurulumu başlıyor... (153 dosya)"
 
 # Revizyon 50: R49 ile eklenen Vitrin.js kaldirildi (varsa sil)
 rm -f js/ui/Vitrin.js
@@ -26,6 +26,18 @@ VITE_SERVER_URL=http://localhost:3000
 VITE_IAP_MODE=test
 VITE_ADS_MODE=test
 VITE_AUTH_MODE=test
+
+# ---- AdMob (Revizyon 99) ----
+# Reklam BİRİMİ kimlikleri. Boşsa ya da VITE_ADMOB_LIVE=1 değilse Google'ın TEST birimleri kullanılır (telefonda "Test Ad" etiketli reklam).
+# Kendi kimliklerinize geçmek: aşağıyı doldurun, VITE_ADMOB_LIVE=1 yapın, derleyin (`npm run cap:sync`).
+# VITE_ADMOB_ANDROID_REWARDED=
+# VITE_ADMOB_ANDROID_INTERSTITIAL=
+# VITE_ADMOB_IOS_REWARDED=
+# VITE_ADMOB_IOS_INTERSTITIAL=
+# VITE_ADMOB_LIVE=1
+# Uygulama kimlikleri (native projeye `npm run admob:native` yazar; boşsa Google örnek kimliği = test):
+# ADMOB_ANDROID_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+# ADMOB_IOS_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
 __VANTAGE_EOF__
 
 cat > "DEPLOYMENT.md" << '__VANTAGE_EOF__'
@@ -192,6 +204,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 | `VANTAGE_LOG_IP` | kapalı | `1` yapılırsa her bağlantının `address` / `X-Forwarded-For` / kullanılan IP değeri günlüğe yazılır. YALNIZCA ilk kurulumda proxy sayısını doğrulamak için açın, sonra kapatın. |
 | `VANTAGE_SNAPSHOTS` | açık | `0` = oda yedeği kapalı. |
 | `VANTAGE_SNAPSHOT_MS` | `10000` | Oda yedeği aralığı (ms). |
+| `VANTAGE_MAX_ROOMS` | `8` | Aynı anda açık olabilecek GERÇEK maç odası sayısı (lobi + maç + bitiş bekleyen). Dolunca yeni lobi/parti başlatılmaz; oyuncuya "Sunucu yoğun. Biraz sonra tekrar denenebilir." gösterilir (`server_busy`). Eğitim (bot) odaları ayrı sayılır: sınır bunun 4 katıdır (varsayılan 32), böylece yeni oyuncular gerçek maç kapasitesini yemez. Geçersiz / 0 / negatif değer varsayılana döner. Yeniden başlatmada yedekten geri yüklenen odalar sınıra takılmaz. Render Starter (0,5 CPU / 512 MB) için 8 başlangıç değeridir; gerçek yük ölçülmeden artırılmamalıdır. |
 
 - **Oda yedeği** oynanmakta olan maçları `rooms.json` dosyasına (hesap dosyasıyla aynı klasör) yazar. Sunucu yeniden başlarsa maç geri yüklenir, oyuncular normal yeniden bağlanma akışıyla (45 sn içinde) döner; dönmeyenin yerine AI devralır. **Kalıcı disk (`VANTAGE_DATA_DIR`) şarttır**; geçici diskte yedek de silinir.
 - Render'da proxy sayısını doğrulamak için: `VANTAGE_LOG_IP=1` ile açın, telefondan bağlanın, günlükte `kullanılan=` değerinin kendi IP'niz olduğunu görün (bir IP sitesinden bakabilirsiniz). Başka bir sunucunun / proxy'nin IP'si görünüyorsa `VANTAGE_TRUST_PROXY_HOPS` değerini ayarlayın.
@@ -219,6 +232,7 @@ Ortam değişkenleri (hepsi isteğe bağlı; varsayılanlar güvenlidir):
 ## Eğitim, Envanter, ekonomi ve denetim (Revizyon 28)
 - Yeni ağ olayları: `tutorial:progress`, `tutorial:complete`, `tutorial:skip` (hesap başına dakikada 6). Hesapta yeni alanlar: `hasCompletedTutorial`, `tutorialAttempts` (eski kayıtlar ilk girişte kendiliğinden tamamlanır; elle göç yok). Yeni dosya: `server/tutorial.js`. İstemcide yeni sahne: `InventoryScene` (ek ağ olayı yok; mevcut `account:equip*` kullanılır).
 - `VANTAGE_TUTORIAL=0` eğitimi kapatır (yalnızca test / acil durum). Eğitim odası `rooms.json` yedeğine yazılmaz.
+- Revizyon B2a: eğitimde deneme SINIRI yoktur (`tutorialAttempts` yalnızca sayaç); takılan oyuncu görev kutusundaki ATLA ile çıkar (`tutorial:skip`, ödül verilmez). Hızlı maçta insan oyunculardan biri 3'ten az maç oynadıysa botlar 4:00 yerine yaklaşık 6:00'da uyanır (kaynak bonusu yok; ayar kodda `NEWCOMER_AI`, ortam değişkeni yok).
 - **Jeton güvenliği (yayın öncesi zorunlu):**
   - [x] (Revizyon 40) Kapı artık fail-closed: Render'da `NODE_ENV=production` unutulsa bile (`RENDER` değişkeni algılanır) ve `ALLOW_*` bayrakları açık kalsa bile test satın alma / doğrulanmamış bağlama KAPALIDIR. Yine de `NODE_ENV=production` ayarlayın, `ALLOW_TEST_PURCHASES` ve `ALLOW_UNVERIFIED_AUTH_BONUS` değişkenlerini SİLİN ve açılışta Logs'ta `[ortam] ÜRETİM` satırını görün.
   - [ ] Gerçek IAP için sunucu tarafı makbuz doğrulaması (Google Play Developer API / App Store Server API) yazılmadan satın alma açma; `server/database.js` -> `claim` -> `iap` dalındaki TODO.
@@ -428,12 +442,36 @@ Hepsi ORTAM DEĞİŞKENİDİR (yönetici komutu / ucu yok). **ANLIK DEĞİL:** "
 - **Sezon 1 başlangıcı yayın tarihine hizalandı mı?** Yayın tarihi netleşince `VANTAGE_SEASON_EPOCH_YEAR/QUARTER` ayarlanacak.
 - Kart metninde mağaza bağlantısı YOKTUR; oyuncu mağazadan elle günceller.
 
+## AdMob TEST reklamları (Revizyon 99) – telefonda denemek için
+Google'ın örnek (test) kimlikleri koda GÖMÜLÜDÜR; hesap / kayıt gerekmez, reklamlarda "Test Ad" etiketi görünür, tıklamak güvenlidir.
+1. `npm install` (artık `@capacitor-community/admob` bağımlılığı var) -> `npx cap add android` (ilk seferde) -> `npm run cap:sync`.
+   `cap:sync` sonunda `scripts/admobNative.mjs` çalışır: Android `AndroidManifest.xml` ve iOS `Info.plist` içine Google ÖRNEK uygulama kimliğini (+ iOS için SKAdNetwork ve izleme açıklaması) yazar. Betik tekrar çalıştırılabilir.
+2. Android Studio'dan telefona yükleyin. Menüde ilk açılışta (AB / ABD eyaletlerinde) rıza formu çıkabilir; sonra:
+   - Mağaza > JETON > REKLAM İZLE: Google test ödüllü reklamı; bitince +5 Jeton.
+   - Geçiş reklamı: ilk 3 maç reklamsız; 4. maçtan sonra (oturumun ilk 90 sn'sinden sonra) sonuç ekranında ~4 sn ya da menüye dönünce ~1 sn sonra; sonra her 3 maçta 1, oturumda en çok 4.
+3. Tarayıcıda (`npm run dev`) gerçek AdMob yoktur: sahte test penceresi kullanılır (bu normaldir).
+4. Kendi kodlarınıza geçiş: AdMob'da uygulama + ödüllü + geçiş birimlerini açın; `.env.production` içine `VITE_ADMOB_ANDROID_REWARDED / _INTERSTITIAL`, `VITE_ADMOB_IOS_...`, `ADMOB_ANDROID_APP_ID`, `ADMOB_IOS_APP_ID` ve `VITE_ADMOB_LIVE=1` yazın, `npm run cap:sync`. `VITE_ADMOB_LIVE=1` iken uygulama kimliği verilmezse betik hata verir (kazara örnek kimlikle canlıya çıkılmaz). Ödüllü birimde SSV'yi açmayı unutmayın (aşağıdaki bölüm).
+5. Test birimleri: Android ödüllü `ca-app-pub-3940256099942544/5224354917`, geçiş `.../1033173712`; iOS ödüllü `.../1712485313`, geçiş `.../4411468910`. Örnek uygulama kimlikleri: Android `ca-app-pub-3940256099942544~3347511713`, iOS `~1458002511`.
+
 ## AdMob (Revizyon 92) – yayın öncesi kurulum
-1. `npm i @capacitor-community/admob` + `npx cap sync` (bu depoda KURULU DEĞİL). Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
+1. `@capacitor-community/admob` package.json'da (R99); `npm install` + `npx cap sync`. Android: AndroidManifest `com.google.android.gms.ads.APPLICATION_ID`; iOS: Info.plist `GADApplicationIdentifier`, `NSUserTrackingUsageDescription`, SKAdNetwork kimlikleri. Android ve iOS için AYRI AdMob uygulama kimlikleri.
 2. AdMob konsolu: ödüllü + geçiş reklam birimleri; "Gizlilik ve mesajlaşma": AB düzenlemeleri mesajı + ABD eyalet mesajı + iOS IDFA açıklaması; ödüllü birimde SSV açık, geri çağrı URL'si `https://<alan-adı>/ssv/admob`.
 3. Sunucu ortamı: `VANTAGE_SSV=1`. Derleme ortamı: `VITE_ADMOB_ANDROID_REWARDED/INTERSTITIAL`, `VITE_ADMOB_IOS_REWARDED/INTERSTITIAL`, canlıya geçerken `VITE_ADMOB_LIVE=1`. Geliştirmede Google TEST birimleri kullanılır.
 4. Yaş kapısı KAPALI (js/systems/AgeGate.js AGE_GATE.enabled). Play Console hedef kitle: yalnızca 13+ (Families DEĞİL). App Store yaş derecesi soruları askeri şiddete göre doldurulur.
 5. Kill switch: `VANTAGE_FLAGS_OFF=ads` ödüllü talebi kapatır; istemci geçiş reklamını da durdurur.
+
+## Yazı tipleri oyunun içinde (Revizyon 91, @fontsource)
+
+Rajdhani (500/600/700) ve Black Ops One (400) artık Google Fonts CDN'inden değil, `@fontsource/rajdhani` ve `@fontsource/black-ops-one` npm paketlerinden gelir (SIL OFL 1.1; gömmeye izin verir). `js/fonts.js` yalnızca `latin` ve `latin-ext` alt kümelerini içe aktarır (Ç Ö Ü ı = latin; Ğ İ Ş = latin-ext; devanagari yok); Vite bunları `dist/assets` altına özet adlarıyla yazar. Sunucu `assets/` klasörünü zaten 1 yıl önbelleğe alır.
+
+1. **`npm install` gerekir** (yeni iki bağımlılık). Yapılmazsa `vite build` "Failed to resolve import @fontsource/..." ile durur (R99'daki AdMob eklentisiyle aynı durum).
+2. `npm run build` sonunda `verifyBuild` iki şeyi denetler: `dist/` içinde `fonts.googleapis.com` / `fonts.gstatic.com` kalıntısı YOK ve 8 yazı tipi dosyası (`rajdhani-latin-500-normal-*.woff2`, `rajdhani-latin-ext-500-...` vb. + `black-ops-one-latin-400-...`, `black-ops-one-latin-ext-400-...`) VAR.
+3. **İlk kurulumda doğrulanacak (bu ortamda npm kapalı, denenemedi):** paket içindeki CSS dosya adları (`latin-500.css`, `latin-ext-500.css`, `latin-400.css`...) ve woff2 dosya adları. Hata alırsan `ls node_modules/@fontsource/rajdhani/` çıktısını gönder; `js/fonts.js` ve `verifyBuild` adları buna göre ayarlanır.
+4. Kontrol: `npm run build` TAMAM yazmalı; tarayıcıda Ağ sekmesinde `fonts.googleapis.com` isteği görünmemeli; Android'de uçak modunda başlıklar stencil yazı ile açılmalı.
+
+## Revizyon E / F (harita 600x240, Voronoi başlangıç, kod temizliği)
+- **Harita 600x240** (144.000 karo): `rooms.json` yedekleri 380x150 (ve eski 240x95) sürümle UYUMSUZDUR; sunucu logda `[yedek] oda geri yüklenemedi: harita boyutu uyumsuz` yazıp o odayı atlar (zararsız, yedekler en çok 10 dk geçerli). Sunucu ve istemci AYNI sürümde olmalıdır. Bir maçın yedeği ~227 KB (eskiden ~90 KB).
+- **Yeni dosya:** `js/systems/spawnLayout.js` (Voronoi/Lloyd başlangıç dağılımı). **Silinen:** `js/ui/AuthArt.js`, `js/ui/TitleWorld.js` (kullanılmıyordu).
 __VANTAGE_EOF__
 
 cat > "TEST_REHBERI.md" << '__VANTAGE_EOF__'
@@ -2260,6 +2298,99 @@ Cihazda elle deneme (R97):
 3. Başlangıç alınınca kart Haftalık olur; Haftalık geri sayımı hafta sonunu gösterir.
 4. Küçük telefon: kart kompakt (2 satır) ya da gizli; yazı kesilmiyor mu?
 
+
+## Revizyon 98 testleri
+Çalıştırma: `cd /tmp && bash runall.sh c1` (yeni: `t144.mjs` = popup kararı + menü akışı, eğitim yarıçapı, Cephanelik dokunma alanları, JETON düğmesi, reklam kartı).
+
+Cihazda elle deneme (R98):
+1. 2+ maç oynamış hesap: menüye girince ~2 sn sonra ÖZEL TEKLİF popup'ı; KAPAT -> 3 gün çıkmaz; İNCELE -> detay penceresi; aynı gün yeniden girince çıkmaz.
+2. Yeni hesap / eğitim: popup yok. Maç sonu menü dönüşünde geçiş reklamı varsa popup yok.
+3. Eğitim: başlangıç toprağı belirgin büyük; Füze Silosu rahat sığar. Normal maç aynı büyüklükte.
+4. Cephanelik: çiplere, SAHİP OLDUKLARIM / SIRA düğmelerine ve kart düğmesine parmakla kolay basılıyor mu; küçük ekranda liste alanı yeterli mi.
+5. Mağaza: sağdaki JETON düğmesi büyük, simge + bakiye; diğer sekmeler kaymıyor.
+6. Mağaza > JETON: "ÜCRETSİZ JETON" başlığı, geniş reklam düğmesi, kalan hak, yenilenme sayacı (Türkiye gece yarısı).
+
+## Revizyon 99 testleri (AdMob test)
+`c1/t145.mjs`: test birimleri / örnek kimlikler, eklenti içe aktarımı, native yama betiği (idempotent, canlıda örnek kimlik yasağı), package.json bağımlılığı.
+Telefonda deneme: `npm install` -> `npx cap add android` -> `npm run cap:sync` -> Android Studio ile yükle. Mağaza > JETON > REKLAM İZLE (Google test ödüllü reklamı); 4. maçtan sonra geçiş reklamı ("Test Ad" etiketi).
+
+## Revizyon 100 — Savaş gemisi / liman denize açılma
+
+- [ ] Denize açılan kenarı limanın sağ ya da alt tarafında olan bir liman kur (liman bittikten sonra) ve İNŞA, SAVAŞ GEMİSİ ile limana yakın denize dokun: "uygun yer" yeşili çıkmalı, gemi kurulmalı.
+- [ ] Aynı liman ile ÇIKARMA başlat (karşı kıyıya): "deniz yolu yok" hatası çıkmamalı.
+Testler: `t146` (sunucu).
+
+## Revizyon 91 — Gömülü yazı tipleri
+
+- [ ] `npm install` sonra `npm run build`: "[verifyBuild] TAMAM ... 8 gömülü yazı tipi dosyası mevcut" yazmalı.
+- [ ] Tarayıcı Ağ sekmesi: `fonts.googleapis.com` / `fonts.gstatic.com` isteği OLMAMALI; `assets/rajdhani-...woff2` ve `black-ops-one-...woff2` yerelden gelmeli.
+- [ ] Menüde başlıklar stencil (Black Ops One) görünmeli; Ğ Ş İ ı Ö Ç Ü harfleri doğru çıkmalı (ör. oyuncu adı "ĞÜŞİÖÇ ı").
+- [ ] Android'de uçak modunda aç: yazılar aynı görünmeli (eskiden sistem yazısına düşerdi).
+Testler: `t147`, `t24`, `t77`.
+
+## Revizyon B1 — Kapasite, anayasa, boot, hitap dili
+
+- [ ] `VANTAGE_MAX_ROOMS=1` ile sunucuyu aç: ikinci eşzamanlı lobi isteğinde "Sunucu yoğun. Biraz sonra tekrar denenebilir." çıkmalı; mevcut lobiye katılma çalışmalı.
+- [ ] Eğitim (ilk maç) bu sınırdan etkilenmemeli (yeni hesap, `VANTAGE_MAX_ROOMS=1` iken eğitim açılır).
+- [ ] Öğretici son adımında "GERÇEK MAÇA GİR" düğmesi titremeden / büyüyüp küçülmeden durmalı.
+- [ ] Ayarlar > Hareketi azalt AÇIKKEN zafer ve fırtına animasyonu oynamamalı; KAPALIYKEN oynamalı.
+- [ ] Ayarlar > Ses: kaydırıcıyı parmakla iz çevresinden (yaklaşık 48 px bant) tutmak kolay olmalı.
+- [ ] Profil: İSİM DEĞİŞTİR düğmesinin alt / üst kenarına dokunmak da çalışmalı.
+- [ ] Metinlerde "sen / siz", "-sın / -sin" ve "SEN" kalmamalı; maç raporunda "Ben: ..." satırı, sohbette kendi mesajında "BEN" etiketi görünmeli.
+Testler: `t148` (sunucu), `t149`, `t98`, `t14`, `t32`, `t91` (istemci).
+
+
+## Revizyon B2a — Hijyen (dokunma, gri düğmeler, eğitim ATLA, bot gecikmesi)
+
+- [ ] Ana menüde kalem simgesine ve jeton chip'ine kenarlarından dokunmak çalışmalı (48 px alan); uzun isim kalemin altına girmemeli.
+- [ ] Sunucuda `VANTAGE_FLAGS_OFF=ranked` ile aç: ana menüde DERECELİ "ŞU AN KAPALI" gri görünmeli, dokununca "Bu özellik şu an kullanılamıyor." çıkmalı, sahne açılmamalı.
+- [ ] `VANTAGE_FLAGS_OFF=shop`: Mağaza jeton paketleri, ürün SATIN AL düğmesi ve Sezon Pası SATIN AL / ATLAT gri olmalı; `offers`: özel teklif / maaş kartlarındaki fiyat düğmeleri gri; `ads`: REKLAM İZLE (mağaza, çıkış penceresi, maç sonu XP x2) gri.
+- [ ] Yeni hesapla eğitimde görev kutusunda ATLA görünmeli; dokununca ödül kaybı yazan onay açılmalı; VAZGEÇ eğitimi sürdürmeli; ATLA ana menüye dönmeli ve Jeton / XP verilmemeli.
+- [ ] Eğitimi 6 kez yarım bırakıp yeniden gir: yine eğitim odası açılmalı (deneme sınırı yok).
+- [ ] 3'ten az maçı olan hesapla hızlı maç: botlar yaklaşık 6. dakikadan sonra saldırmalı; 3+ maçlı hesapla yaklaşık 4. dakikadan sonra.
+- [ ] Lobi ve klan üye listesinde kendi satırı altın çerçeveli, "(ben)" yazısı olmamalı.
+Testler: `t150` (istemci ve sunucu), `t98`, `t140`, `t141`, `t149`, `t46` (sunucu).
+
+
+## Revizyon B2b — Amblem simgeleri, süzgeç, kontrast, rozet, Fabrika botu
+
+- [ ] Mağaza > Amblem: tüm kartlarda emoji değil mat tek renkli simge görünmeli (hayvanlar, araçlar, semboller); rengi ürün vurgu rengini izlemeli; açılışta takılma / gecikme olmamalı (dokular tembel üretilir).
+- [ ] Envanter amblem sekmesi, şerit karoları, Sezon ödül kartı, haritada oyuncu plakasındaki rozet, seçili bölge panelindeki rozet: simge görünmeli, taşmamalı. Telefonda 26-40 px'te zayıf simgeler (palmiye, kanguru, kano, eldiven, kurdele, pazı) gözle denetlenmeli.
+- [ ] Ad / sohbet: "sikiş", "yarak", "siiiktir", Kiril eş görünümlü harflerle yazılmış küfür engellenmeli; "oynayarak", "Sikkim", "Shiitake", "Mall" geçmeli.
+- [ ] Ayarlar / mağaza / menüde soluk yazılar (sürüm numarası, ipuçları, Jeton / Dereceli vurgusu) önceki sürümden biraz açık ve okunur olmalı; renk tonu değişmemeli.
+- [ ] Başka hesaptan arkadaş isteği gönderilince ana menü SOSYAL sekmesinde rozet (1, 2 ... "9+") hemen görünmeli; geri alınınca / kabul edilince / engellenince silinmeli.
+- [ ] Ekonomist botlu maçta (hızlı / özel) bot Şehirlerinin yanında en çok 2 Fabrika kurmalı; diğer kişilikler Fabrika kurmamalı.
+- [ ] Sosyal sekmesinde KODU PAYLAŞ, KLANI PAYLAŞ vb. düğmelere kenarlarından dokunmak çalışmalı (48 px).
+Testler: `t153`, `t24`, `t4`, `t9`, `t30`, `t141`, `t151`, `t152` (istemci); `t10`, `t11`, `t131`, `t151`, `t152` (sunucu).
+
+## Revizyon B2c — Bakım modu gri, lobide Dereceli gri, bağlantı gelmeden düğmeler gri
+
+- [ ] Uygulamayı açarken (hello cevabı gelmeden, ör. yavaş ağ) ana menüde HIZLI MAÇ ve DERECELİ düğmeleri kısa süre GRİ olmalı, bilgi gelince normale dönmeli. Gri iken dokunuş "Sunucu bilgisi bekleniyor." demeli, maça girmemeli.
+- [ ] Sunucuda bakımı aç (`VANTAGE_MAINTENANCE`): ana menüde HIZLI MAÇ gri, DERECELİ etiketi "BAKIMDA"; Mağaza paketleri / teklifler / REKLAM İZLE gri ("Sunucu bakımda"); Sezon SATIN AL / ATLAT gri; dokunuş "Sunucu bakımda." demeli. Devam eden maç, giriş ve hesap görünümü etkilenmemeli.
+- [ ] Bakımı kapat: açık oturumda bir sonraki hesap yenilemesinde (ya da yeniden bağlanınca) düğmeler normale dönmeli.
+- [ ] Sosyal > LOBİ: `ranked` bayrağı kapalıyken (`VANTAGE_FLAGS_OFF=ranked`) DERECELİ seçeneği gri, dokunuş "kullanılamıyor" demeli; HIZLI MAÇ lobisinde BAŞLAT açık kalmalı; lobi modu DERECELİ iken BAŞLAT gri olmalı.
+- [ ] Wi-Fi'yi kapatıp aç: bağlantı geri gelene kadar bayrağa bağlı düğmeler gri, sonra normal.
+Testler: `t154`, `t141`, `t150`, `t132`, `t86` (istemci). Sunucu değişmedi.
+
+## Revizyon D — Biyom dokusu, kutup karı, renk dağıtımı, erişilebilirlik deseni
+
+- [ ] Haritada sahipli bölgede dağ / çöl / orman dokusu eskisinden biraz belirgin görünmeli; oyuncu rengi AYNI olmalı.
+- [ ] Kuzey ucu (Grönland, Kanada, Rusya kuzeyi) mat gri-mavi kar görünmeli; kenarı düz çizgi olmamalı; dağlar kutupta da dağ kalmalı. Kar üzerinde kendi halkan (soluk sarı) ve sahip rengi net okunmalı. Güneyde kar OLMAMALI.
+- [ ] Kutupta başlayan oyuncunun (sık görülür) bölgesi kar üzerinde ayrışmalı.
+- [ ] Ayarlar > Renk körlüğü (üç mod): yakın başlayan oyuncuların renkleri ayrışmalı; yine de ayrışmayan yan yana bölgeler birkaç saniye içinde çizgi / nokta vb. desen almalı; desen titremeden kalıcı olmalı; kozmetik desen kuşanmış oyuncuya ücretsiz desen verilmemeli. Mod kapalıyken hiç desen çıkmamalı.
+- [ ] Çoklu oyunculu maçlarda kalabalık başlangıçlarda komşu renkler eskisinden daha ayrışık olmalı.
+Testler: `t155`, `t52` (istemci); `t156`, `t59` (sunucu).
+
+## Revizyon E — Harita B (600x240), gerçek enlem biyomu, Voronoi başlangıç
+
+- Sunucu `t157` (Voronoi: 60 benzersiz ova, önbellek / dondurma, CV < eski, en az 12 aralık, insanlar >= 18, K=6/10/20/40) ve `t158` (kutup serbest, enlem kuralı yok).
+- Cihazda bak: (1) harita uzaklaşınca biyom kuşakları (çöl / tropik / tayga / kar) makul mü; (2) boğazlar geçilebilir mi; (3) 60 kişilik maçta başlangıçlar eşit dağılmış mı; (4) kar üstünde doğan oyuncunun rengi okunuyor mu; (5) 3000x1200 doku düşük cihazda akıcı mı; (6) lobi -> maç geçişinde ilk hesapta takılma var mı.
+- Bilinen: oyun hızı / ekonomi yeni alana göre ayarlanmadı.
+
+## Revizyon F — Kod temizliği
+
+- İstemci 115 süit (t74 silindi), sunucu 77 süit; ESLint 0 uyarı.
+- Cihazda ayrıca bakılacak yeni şey yok. Giriş ekranı, IAP ve Auth mod seçimi değişmedi (`DevTools.resolveServiceMode`): üretim derlemesinde yine 'live'.
 __VANTAGE_EOF__
 
 cat > "capacitor.config.json" << '__VANTAGE_EOF__'
@@ -2326,13 +2457,10 @@ cat > "index.html" << '__VANTAGE_EOF__'
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#0f1012" />
     <title>VANTAGE: World PvP</title>
-    <!-- Askeri / teknik yazı tipleri: Rajdhani (gövde ve başlık yedeği) ve Black Ops One (stencil başlık).
-         Türkçe karakterler (Ğ Ş İ ı Ö Ç Ü) latin-ext alt kümesindedir. Açılışta Theme.loadFonts() bu harfleri ölçerek doğrular;
-         eksikse ya da yazı tipi yüklenmezse tüm başlıklar Rajdhani ile yazılır.
-         Çevrimdışı Android paketi için yazı tipi yerel olarak da paketlenmelidir (bkz. TEST_REHBERI). -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Black+Ops+One&display=swap" rel="stylesheet" />
+    <!-- Askeri / teknik yazı tipleri (Rajdhani + Black Ops One) oyunun İÇİNDEDİR: js/fonts.js -> @fontsource paketleri.
+         Google Fonts CDN'i KULLANILMAZ (gizlilik, çevrimdışı çalışma, gecikme). Türkçe harfler latin + latin-ext alt kümelerindedir.
+         Açılışta Theme.loadFonts() bu harfleri ölçerek doğrular; eksikse tüm başlıklar Rajdhani ile yazılır.
+         scripts/verifyBuild.mjs, dist içinde CDN adresi kalırsa ya da 8 yazı tipi dosyası eksikse derlemeyi kırar. -->
     <style>
       /* Çentik / kenar boşlukları (safe area). viewport-fit=cover ile env() değerleri gelir;
          Layout.js aynı değerleri bir ölçüm elemanıyla okuyup HUD'u içeri çeker. env() desteği yoksa 0px. */
@@ -2507,9 +2635,6 @@ cat > "js/config.js" << '__VANTAGE_EOF__'
 // 1) ANA OYUN KURALLARI
 // ---------------------------------------------------------------------
 export const GAME_RULES = Object.freeze({
-  // Oyun içinde geri sayım / maç sayacı GÖSTERİLMEZ.
-  showInGameTimer: false,
-
   // Maç, bir takım/oyuncu haritanın %60'ini fethedince biter.
   winConquestPercent: 60,
 
@@ -2522,7 +2647,6 @@ export const GAME_RULES = Object.freeze({
   // Normal modun süreleri aşağıdaki `modes` tablosundadır.
   // Altın çarpanı 1,5x: geç oyunda altın bolluğu bomba yağmuruna dönmesin.
   suddenDeath: Object.freeze({
-    triggerMinute: 15,
     goldMultiplier: 1.5,
     soldierMultiplier: 2,
     permanent: true,
@@ -2948,13 +3072,16 @@ export const LOBBY = Object.freeze({
 //   AI Komutanlar saldırmaz (yalnızca boş araziye yavaş genişler), oda tek insanlıdır, başlangıç altını artırılır.
 //   11 adım sunucuda doğrulanır; hepsi bitince bayrak true olur ve BİR KEZ küçük ödül (Jeton + XP) verilir (Revizyon 57; Revizyon 89'da ödül AYNI kaldı).
 //   Adımlar: Genişle, Fabrika, Şehir, Fabrikayı ÜST ÜSTE koy (istifleme), Savunma Karakolu, Liman, Savaş Gemisi, SAM, Füze Silosu, Bomba at, Saldır.
-//   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER. Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
+//   Eğitimi ATLAYAN oyuncu bayrağı alır ama ödülü KAYBEDER (Revizyon B2a, kullanıcı kararı: görev kutusunda onaylı ATLA düğmesi vardır; sunucu
+//   tutorial:skip bayrağı kapatır, Jeton / XP vermez, eğitim bir daha açılmaz). Eğitimi yarıda bırakan sonraki normal maçta yine eğitim odasına düşer:
+//   deneme SINIRI YOK (eski maxAttempts vanası kalktı; takılan ya da istemeyen oyuncunun çıkışı ATLA'dır). Botlar eğitim boyunca tamamen pasiftir ve zayıftır (ilk zafer).
 // ---------------------------------------------------------------------
 export const TUTORIAL = Object.freeze({
   steps: Object.freeze(['expand', 'factory', 'city', 'stack', 'post', 'port', 'ship', 'sam', 'silo', 'bomb', 'attack']), // Revizyon 89: 11 adım (stack = aynı Fabrikanın üstüne ikinci Fabrika)
   bonusGold: 620000,         // başlangıç altınına eklenir (Revizyon 89: 60K + 620K = 680K; 11 adımlı eğitimin harcaması ~580K: Fabrika 55 + Şehir 65 + 2. Fabrika 69 + Karakol 30 + Liman 80 + Savaş Gemisi 60 + SAM 75 + Silo 100 + Napalm 45; goldFloor ayrıca tıkanmayı önler)
   buildScale: 0.25,          // Revizyon 53: SADECE eğitimde bina inşa süresi x0,25 (örn. 20 sn -> 5 sn); normal / dereceli maçta 1
   speedScale: 2.5,           // Revizyon 53: SADECE eğitimde saldırı / fetih / genişleme / çıkarma / bomba hızı x2,5 (bomba bekleme süresi de bölünür)
+  claimRadius: 7,            // Revizyon 98: SADECE eğitim odasında oyuncunun başlangıç bölgesi yarıçapı (normal maçta 4; ~150 karo). 11 adımın tüm binaları (5x5 Silo dahil) rahat sığsın
   goldFloor: 150000,         // Revizyon 53: eğitim odasında insanın altını bunun altına düşmez (serbest inşa edilse bile görevler tıkanmaz)
   botCount: 3,               // odadaki AI Komutan sayısı (oda 4 kişilik)
   lobbySeconds: 3,           // özel oda: kısa geri sayım
@@ -2963,23 +3090,7 @@ export const TUTORIAL = Object.freeze({
   rewardTokens: 10,          // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (Jeton)
   rewardXp: 50,              // Revizyon 57: eğitimi sonuna kadar bitirenin tek seferlik ödülü (XP)
   botTroopCap: 1200,         // Revizyon 57: eğitim botlarının askeri bu sayıyı geçmez (zayıf hedef: ilk zafer kolay)
-  maxAttempts: 5,            // Revizyon 48: eğitim ZORUNLU (atlama yok); yalnızca takılıp kalan oyuncu sonsuza dek hapsolmasın diye 5 başlatılmış denemeden sonra serbest
 });
-
-// Boş slotları dolduran Aktif AI Komutanlar. ESKİ sabit liste: Revizyon 48'den beri sunucu js/data/botNames.js (rütbe + soyad, 1000+ isim) kullanır;
-// bu liste yalnızca geriye dönük uyumluluk için durur.
-export const AI_COMMANDERS = Object.freeze([
-  'Kmd. Volkov',
-  'Kmd. Hayes',
-  'Kmd. Tanaka',
-  'Kmd. Okafor',
-  'Kmd. Silva',
-  'Kmd. Novak',
-  'Kmd. Rahman',
-  'Kmd. Lindqvist',
-  'Kmd. Duarte',
-  'Kmd. Petrov',
-]);
 
 // Pasif AI Kabileleri: fethedilmeyi bekleyen nötr kabileler.
 // 60 oyuncu slotundan BAĞIMSIZDIR; haritaya ayrıca yerleştirilir.
@@ -3130,11 +3241,6 @@ export const CITY_EFFECTS = Object.freeze({
   growthBonusMax: 0.5,
 });
 
-/** Bu tür, yığın sayısıyla çarpılan bir getiriye sahip mi? (Şehir, Fabrika, Liman) */
-export function hasStackYield(buildingId) {
-  return buildingId === 'CITY' || buildingId === 'FACTORY' || buildingId === 'PORT';
-}
-
 const kfmt = (n) => (n % 1000 === 0 ? `${n / 1000}K` : `${(n / 1000).toFixed(1).replace('.', ',')}K`);
 
 /**
@@ -3284,7 +3390,6 @@ export function getRankedInfo(lp) {
     icon: league.icon,
     color: league.color,
     tier,
-    tierName: RANKED_TIER_NAMES[tierIdx],
     label: `${league.name} ${RANKED_TIER_NAMES[tierIdx]}`,
     lpIntoTier,
     lpForTier: league.tierLp,
@@ -3413,7 +3518,7 @@ export const NET_EVENTS = Object.freeze({
   EMOTE_SHOW: 'emote:show',            // { from, id }  yalnızca sınır komşularına / sahibi kamerada görenlere
   TUTORIAL_PROGRESS: 'tutorial:progress', // { done:{expand,factory,city,attack} }  eğitim adımı sunucuda doğrulandı
   TUTORIAL_COMPLETE: 'tutorial:complete', // { wallet, reward }  11 adım bitti (R89); bayrak kapandı, tek seferlik ödül
-  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon 48: eğitim atlanamaz; sunucu her zaman { ok:false, reason:'not_allowed' } döner (yalnızca eski istemciler için kayıtlı)
+  TUTORIAL_SKIP: 'tutorial:skip',         // (ack) Revizyon B2a: eğitim ATLANABİLİR; hesap bayrağı kapanır, ödül (Jeton / XP) VERİLMEZ; ikinci çağrı 'already_done'
   SESSION_RESUMED: 'session:resumed',
   SESSION_REJECTED: 'session:rejected',
 });
@@ -3424,6 +3529,11 @@ export const NET_EVENTS = Object.freeze({
 export const SERVER_CONFIG = Object.freeze({
   defaultPort: 3000,
   reconnectGraceMs: 30000, // bağlantı kopan oyuncuyu AI devralmadan önce bekleme süresi
+  // Revizyon B1: aynı anda açık oda üst sınırı (lobi + oynanan + özel). VANTAGE_MAX_ROOMS ile değişir.
+  // Her oda kendi 100 ms döngüsünü çalıştırır; sınırsız oda küçük bir sunucuyu (Render 512 MB) çökertir.
+  maxRooms: 8,
+  // Eğitim odaları (tek insan + 3 bot) ayrı sayılır: sınırı maxRooms x bu çarpan. Yeni oyuncular gerçek maçların yerini yemez.
+  tutorialRoomFactor: 4,
 });
 __VANTAGE_EOF__
 
@@ -3494,7 +3604,7 @@ export const COSMETIC_TYPES = Object.freeze({
   wship: { label: 'DEVRİYE', short: 'Devriye', help: 'Savaş (devriye) gemisinin boyası; herkes görür.' },
   tship: { label: 'KARGO', short: 'Kargo', help: 'Ticaret gemilerinin boyası; herkes görür.' },
   lship: { label: 'ÇIKARMA', short: 'Çıkarma', help: 'Çıkarma gemilerinin boyası; herkes görür.' },
-  maptheme: { label: 'HARİTA', short: 'Harita Teması', help: 'Yalnızca sen görürsün: kendi ekranının arazi renkleri.' },
+  maptheme: { label: 'HARİTA', short: 'Harita Teması', help: 'Yalnızca kendi ekranında görünür: arazi renkleri.' },
 });
 
 // MAĞAZA SEGMENTASYONU (Revizyon 20: Ciddi Askeri Tema)
@@ -3571,91 +3681,91 @@ const SEASON = (season, tier) => ({ kind: 'season', season, tier }); // sezon Ü
 const SEASON_P = (season, tier) => ({ kind: 'season', season, tier, track: 'premium' }); // sezon ÜCRETLİ hat (bilet gerekir; hesap: "1:5:p")
 const SUPPORTER = { kind: 'supporter', n: 1 }; // yalnızca Destekçi Paketi ile
 
-// [id, ad, nadirlik, simge(emoji), vurgu rengi, lig kilidi?, kazanma?]
+// [id, ad, nadirlik, simge (js/ui/EmblemIcons.js içindeki mat vektör simge kimliği: eg_<ad>), vurgu rengi, lig kilidi?, kazanma?]
 const EMBLEMS = [
-  ['eagle', 'Kartal', 'common', '🦅', 0xf5b83d],
-  ['wolf', 'Kurt', 'common', '🐺', 0x8b9bb0],
-  ['lion', 'Aslan', 'common', '🦁', 0xf59e0b],
-  ['bear', 'Ayı', 'common', '🐻', 0xa8650f],
-  ['shark', 'Köpekbalığı', 'common', '🦈', 0x38bdf8],
-  ['anchor', 'Çapa', 'common', '⚓', 0x38bdf8],
-  ['star', 'Yıldız', 'common', '⭐', 0xffd37a],
-  ['shield', 'Kalkan', 'common', '🛡️', 0x5aa9e6],
-  ['fox', 'Tilki', 'common', '🦊', 0xff8a2a],
-  ['horse', 'Süvari', 'common', '🐎', 0xc08a4a],
-  ['helmet', 'Miğfer', 'common', '🪖', 0x8b9bb0, null, L(3)],
-  ['compass', 'Pusula', 'common', '🧭', 0x7dd3fc, null, M(5)],
-  ['globe', 'Dünya', 'common', '🌍', 0x3ddc97],
-  ['flagpole', 'Sancak', 'common', '🚩', 0xf0524f],
-  ['swords', 'Kılıçlar', 'rare', '⚔️', 0xe2e8f0],
-  ['archer', 'Okçu', 'rare', '🏹', 0x84cc16],
-  ['cobra', 'Kobra', 'rare', '🐍', 0x56e39b],
-  ['scorpion', 'Akrep', 'rare', '🦂', 0xff7a1a],
-  ['owl', 'Baykuş', 'rare', '🦉', 0xc4b5fd],
-  ['castle', 'Kale', 'rare', '🏰', 0x8b9bb0],
-  ['trident', 'Üç Dişli', 'rare', '🔱', 0x38bdf8],
-  ['veteran', 'Gazi Madalyası', 'rare', '🎖️', 0xf5b83d, { league: 2 }],
-  ['panther', 'Pars', 'rare', '🐆', 0xffd37a],
-  ['ram', 'Koç', 'rare', '🐏', 0xc3cedb],
-  ['spider', 'Örümcek', 'rare', '🕷️', 0xe6edf3],
-  ['octopus', 'Ahtapot', 'rare', '🐙', 0xf472b6],
-  ['moon', 'Hilal', 'rare', '🌙', 0xffdd99],
-  ['sun', 'Güneş', 'rare', '☀️', 0xffb066],
-  ['snowflake', 'Kar Tanesi', 'rare', '❄️', 0x9be7ff],
-  ['radar', 'Radar', 'rare', '📡', 0x3ddc97],
-  ['skull', 'Kurukafa', 'epic', '💀', 0xe5e7eb],
-  ['dragon', 'Ejderha', 'epic', '🐉', 0xf0524f],
-  ['flame', 'Alev', 'epic', '🔥', 0xff7a1a],
-  ['bolt', 'Yıldırım', 'epic', '⚡', 0xffd37a],
-  ['volcano', 'Volkan', 'epic', '🌋', 0xff4d2d],
-  ['rocket', 'Füze Ustası', 'epic', '🚀', 0xf47a76],
-  ['tornado', 'Kasırga', 'epic', '🌪️', 0xb7c3d1],
-  ['comet', 'Kuyruklu Yıldız', 'epic', '☄️', 0xff8a2a],
-  ['alien', 'Piksel Yaratık', 'epic', '👾', 0x7be6b4],
-  ['ghost', 'Hayalet', 'epic', '👻', 0xe6edf3],
-  ['wave', 'Dev Dalga', 'epic', '🌊', 0x38bdf8],
-  ['satellite', 'Uydu', 'epic', '🛰️', 0x9be7ff],
-  ['crown', 'Taç', 'legendary', '👑', 0xf5b83d],
-  ['diamond', 'Elmas', 'legendary', '💎', 0x7dd3fc],
-  ['nuke', 'Atom', 'legendary', '☢️', 0xa3e635],
-  ['trophy', 'Şampiyon Kupası', 'legendary', '🏆', 0xf5b83d],
-  ['galaxy', 'Samanyolu', 'legendary', '🌌', 0xa78bfa],
-  ['planet', 'Gezegen', 'legendary', '🪐', 0xffb066],
-  ['sword', 'Efsane Kılıç', 'legendary', '🗡️', 0xe6edf3],
-  ['medal', 'Altın Madalya', 'legendary', '🥇', 0xf5b83d, null, W(25)],
+  ['eagle', 'Kartal', 'common', 'eg_eagle', 0xf5b83d],
+  ['wolf', 'Kurt', 'common', 'eg_wolf', 0x8b9bb0],
+  ['lion', 'Aslan', 'common', 'eg_lion', 0xf59e0b],
+  ['bear', 'Ayı', 'common', 'eg_bear', 0xa8650f],
+  ['shark', 'Köpekbalığı', 'common', 'eg_shark', 0x38bdf8],
+  ['anchor', 'Çapa', 'common', 'eg_anchor', 0x38bdf8],
+  ['star', 'Yıldız', 'common', 'eg_star', 0xffd37a],
+  ['shield', 'Kalkan', 'common', 'eg_shield', 0x5aa9e6],
+  ['fox', 'Tilki', 'common', 'eg_fox', 0xff8a2a],
+  ['horse', 'Süvari', 'common', 'eg_stallion', 0xc08a4a],
+  ['helmet', 'Miğfer', 'common', 'eg_helmet', 0x8b9bb0, null, L(3)],
+  ['compass', 'Pusula', 'common', 'eg_compass', 0x7dd3fc, null, M(5)],
+  ['globe', 'Dünya', 'common', 'eg_globe', 0x3ddc97],
+  ['flagpole', 'Sancak', 'common', 'eg_flagpole', 0xf0524f],
+  ['swords', 'Kılıçlar', 'rare', 'eg_swords', 0xe2e8f0],
+  ['archer', 'Okçu', 'rare', 'eg_bow', 0x84cc16],
+  ['cobra', 'Kobra', 'rare', 'eg_cobra', 0x56e39b],
+  ['scorpion', 'Akrep', 'rare', 'eg_scorpion', 0xff7a1a],
+  ['owl', 'Baykuş', 'rare', 'eg_owl', 0xc4b5fd],
+  ['castle', 'Kale', 'rare', 'eg_castle', 0x8b9bb0],
+  ['trident', 'Üç Dişli', 'rare', 'eg_trident', 0x38bdf8],
+  ['veteran', 'Gazi Madalyası', 'rare', 'eg_ribbonmedal', 0xf5b83d, { league: 2 }],
+  ['panther', 'Pars', 'rare', 'eg_leopard', 0xffd37a],
+  ['ram', 'Koç', 'rare', 'eg_ram', 0xc3cedb],
+  ['spider', 'Örümcek', 'rare', 'eg_spider', 0xe6edf3],
+  ['octopus', 'Ahtapot', 'rare', 'eg_octopus', 0xf472b6],
+  ['moon', 'Hilal', 'rare', 'eg_moon', 0xffdd99],
+  ['sun', 'Güneş', 'rare', 'eg_sun', 0xffb066],
+  ['snowflake', 'Kar Tanesi', 'rare', 'eg_snowflake', 0x9be7ff],
+  ['radar', 'Radar', 'rare', 'eg_radar', 0x3ddc97],
+  ['skull', 'Kurukafa', 'epic', 'eg_skull', 0xe5e7eb],
+  ['dragon', 'Ejderha', 'epic', 'eg_dragon', 0xf0524f],
+  ['flame', 'Alev', 'epic', 'eg_flame', 0xff7a1a],
+  ['bolt', 'Yıldırım', 'epic', 'eg_bolt', 0xffd37a],
+  ['volcano', 'Volkan', 'epic', 'eg_volcano', 0xff4d2d],
+  ['rocket', 'Füze Ustası', 'epic', 'eg_rocket', 0xf47a76],
+  ['tornado', 'Kasırga', 'epic', 'eg_tornado', 0xb7c3d1],
+  ['comet', 'Kuyruklu Yıldız', 'epic', 'eg_comet', 0xff8a2a],
+  ['alien', 'Piksel Yaratık', 'epic', 'eg_invader', 0x7be6b4],
+  ['ghost', 'Hayalet', 'epic', 'eg_ghost', 0xe6edf3],
+  ['wave', 'Dev Dalga', 'epic', 'eg_wave', 0x38bdf8],
+  ['satellite', 'Uydu', 'epic', 'eg_satellite', 0x9be7ff],
+  ['crown', 'Taç', 'legendary', 'eg_crown', 0xf5b83d],
+  ['diamond', 'Elmas', 'legendary', 'eg_gem', 0x7dd3fc],
+  ['nuke', 'Atom', 'legendary', 'eg_radiation', 0xa3e635],
+  ['trophy', 'Şampiyon Kupası', 'legendary', 'eg_trophy', 0xf5b83d],
+  ['galaxy', 'Samanyolu', 'legendary', 'eg_galaxy', 0xa78bfa],
+  ['planet', 'Gezegen', 'legendary', 'eg_planet', 0xffb066],
+  ['sword', 'Efsane Kılıç', 'legendary', 'eg_sword', 0xe6edf3],
+  ['medal', 'Altın Madalya', 'legendary', 'eg_medal1', 0xf5b83d, null, W(25)],
   // --- başarım ödülleri ---
-  ['honor', 'Şeref Nişanı', 'epic', '🎖️', 0xe0b84a, null, ACH('wins_50')],
-  ['warhead', 'Harp Başlığı', 'epic', '💣', 0xff7a1a, null, ACH('bombs_50')],
-  ['marshalstar', 'Mareşal Yıldızı', 'legendary', '⚜️', 0xff6a00, null, ACH('league_8')],
-  ['supporter', 'Destekçi', 'legendary', '💠', 0x38bdf8, null, SUPPORTER],
+  ['honor', 'Şeref Nişanı', 'epic', 'eg_ribbonmedal', 0xe0b84a, null, ACH('wins_50')],
+  ['warhead', 'Harp Başlığı', 'epic', 'eg_bomb', 0xff7a1a, null, ACH('bombs_50')],
+  ['marshalstar', 'Mareşal Yıldızı', 'legendary', 'eg_fleur', 0xff6a00, null, ACH('league_8')],
+  ['supporter', 'Destekçi', 'legendary', 'eg_hexgem', 0x38bdf8, null, SUPPORTER],
   // --- Sezon 1: Büyük Fetih (ödül hattı; satın alınmaz) ---
-  ['sz1_map', 'Fetih Haritası', 'rare', '🗺️', 0x7dd3fc, null, SEASON(1, 3)],
-  ['sz1_horn', 'Taarruz Borusu', 'rare', '📯', 0xf5b83d, null, SEASON(1, 7)],
-  ['sz1_dagger', 'Kılıç Ustası', 'rare', '🗡️', 0xc3cedb, null, SEASON(1, 11)],
-  ['sz1_castle', 'Fetih Kalesi', 'epic', '🏰', 0xc4b5fd, null, SEASON(1, 14)],
-  ['sz1_banner', 'Kara Sancak', 'rare', '🏴', 0x8b9bb0, null, SEASON(1, 17)],
-  ['sz1_volcano', 'Yanardağ', 'epic', '🌋', 0xff7a1a, null, SEASON(1, 22)],
-  ['sz1_crown', 'Büyük Fatih Tacı', 'legendary', '👑', 0xffb020, null, SEASON(1, 27)],
-  ['sz1_bridge', 'Köprübaşı', 'rare', '🌉', 0x7dd3fc, null, SEASON(1, 33)],
-  ['sz1_telescope', 'Keşif Dürbünü', 'rare', '🔭', 0xc3cedb, null, SEASON(1, 39)],
-  ['sz1_scroll', 'Fetih Fermanı', 'rare', '📜', 0xe6d3a3, null, SEASON(1, 44)],
-  ['sz1_citadel', 'Yüksek Hisar', 'epic', '🏯', 0xe0b84a, null, SEASON(1, 46)],
-  ['sz1_bugle', 'Savaş Borazanı', 'epic', '🎺', 0xf5b83d, null, SEASON(1, 52)],
-  ['sz1_column', 'Zafer Sütunu', 'epic', '🏛️', 0xe6edf3, null, SEASON(1, 57)],
-  ['sz1_star', 'Fetih Yıldızı', 'legendary', '🌟', 0xffd37a, null, SEASON(1, 60)],
+  ['sz1_map', 'Fetih Haritası', 'rare', 'eg_map', 0x7dd3fc, null, SEASON(1, 3)],
+  ['sz1_horn', 'Taarruz Borusu', 'rare', 'eg_horn', 0xf5b83d, null, SEASON(1, 7)],
+  ['sz1_dagger', 'Kılıç Ustası', 'rare', 'eg_sword', 0xc3cedb, null, SEASON(1, 11)],
+  ['sz1_castle', 'Fetih Kalesi', 'epic', 'eg_castle', 0xc4b5fd, null, SEASON(1, 14)],
+  ['sz1_banner', 'Kara Sancak', 'rare', 'eg_banner', 0x8b9bb0, null, SEASON(1, 17)],
+  ['sz1_volcano', 'Yanardağ', 'epic', 'eg_volcano', 0xff7a1a, null, SEASON(1, 22)],
+  ['sz1_crown', 'Büyük Fatih Tacı', 'legendary', 'eg_crown', 0xffb020, null, SEASON(1, 27)],
+  ['sz1_bridge', 'Köprübaşı', 'rare', 'eg_bridge', 0x7dd3fc, null, SEASON(1, 33)],
+  ['sz1_telescope', 'Keşif Dürbünü', 'rare', 'eg_telescope', 0xc3cedb, null, SEASON(1, 39)],
+  ['sz1_scroll', 'Fetih Fermanı', 'rare', 'eg_scroll', 0xe6d3a3, null, SEASON(1, 44)],
+  ['sz1_citadel', 'Yüksek Hisar', 'epic', 'eg_citadel', 0xe0b84a, null, SEASON(1, 46)],
+  ['sz1_bugle', 'Savaş Borazanı', 'epic', 'eg_bugle', 0xf5b83d, null, SEASON(1, 52)],
+  ['sz1_column', 'Zafer Sütunu', 'epic', 'eg_column', 0xe6edf3, null, SEASON(1, 57)],
+  ['sz1_star', 'Fetih Yıldızı', 'legendary', 'eg_glowstar', 0xffd37a, null, SEASON(1, 60)],
   // --- Sezon 1: ÜCRETLİ HAT (Sezon Bileti) ---
-  ['szp1_seal', 'Fetih Mührü', 'rare', '🔰', 0xe0b84a, null, SEASON_P(1, 2)],
-  ['szp1_boar', 'Yaban Domuzu', 'epic', '🐗', 0xc08a4a, null, SEASON_P(1, 8)],
-  ['szp1_rhino', 'Zırhlı Gergedan', 'epic', '🦏', 0xb7c3d1, null, SEASON_P(1, 13)],
-  ['szp1_tiger', 'Fetih Kaplanı', 'epic', '🐅', 0xff8a2a, null, SEASON_P(1, 17)],
-  ['szp1_elephant', 'Harp Fili', 'rare', '🐘', 0xa8b0bb, null, SEASON_P(1, 22)],
-  ['szp1_bat', 'Gece Kanadı', 'rare', '🦇', 0x8b9bb0, null, SEASON_P(1, 27)],
-  ['szp1_camel', 'Çöl Kervanı', 'rare', '🐫', 0xd9b26f, null, SEASON_P(1, 31)],
-  ['szp1_crocodile', 'Nehir Zırhı', 'epic', '🐊', 0x7be6b4, null, SEASON_P(1, 36)],
-  ['szp1_deer', 'Orman Boynuzu', 'rare', '🦌', 0xc08a4a, null, SEASON_P(1, 42)],
-  ['szp1_meteor', 'Fetih Göktaşı', 'epic', '🌠', 0xffd37a, null, SEASON_P(1, 47)],
-  ['szp1_moai', 'Taş Muhafız', 'epic', '🗿', 0xc3cedb, null, SEASON_P(1, 52)],
-  ['szp1_medal', 'Fetih Nişanı', 'legendary', '🏅', 0xffb020, null, SEASON_P(1, 60)],
+  ['szp1_seal', 'Fetih Mührü', 'rare', 'eg_seal', 0xe0b84a, null, SEASON_P(1, 2)],
+  ['szp1_boar', 'Yaban Domuzu', 'epic', 'eg_boar', 0xc08a4a, null, SEASON_P(1, 8)],
+  ['szp1_rhino', 'Zırhlı Gergedan', 'epic', 'eg_rhino', 0xb7c3d1, null, SEASON_P(1, 13)],
+  ['szp1_tiger', 'Fetih Kaplanı', 'epic', 'eg_tiger', 0xff8a2a, null, SEASON_P(1, 17)],
+  ['szp1_elephant', 'Harp Fili', 'rare', 'eg_elephant', 0xa8b0bb, null, SEASON_P(1, 22)],
+  ['szp1_bat', 'Gece Kanadı', 'rare', 'eg_bat', 0x8b9bb0, null, SEASON_P(1, 27)],
+  ['szp1_camel', 'Çöl Kervanı', 'rare', 'eg_camel', 0xd9b26f, null, SEASON_P(1, 31)],
+  ['szp1_crocodile', 'Nehir Zırhı', 'epic', 'eg_croc', 0x7be6b4, null, SEASON_P(1, 36)],
+  ['szp1_deer', 'Orman Boynuzu', 'rare', 'eg_deer', 0xc08a4a, null, SEASON_P(1, 42)],
+  ['szp1_meteor', 'Fetih Göktaşı', 'epic', 'eg_shootingstar', 0xffd37a, null, SEASON_P(1, 47)],
+  ['szp1_moai', 'Taş Muhafız', 'epic', 'eg_moai', 0xc3cedb, null, SEASON_P(1, 52)],
+  ['szp1_medal', 'Fetih Nişanı', 'legendary', 'eg_medal2', 0xffb020, null, SEASON_P(1, 60)],
 ];
 
 // [id, ad, nadirlik, çizim türü, renk1, renk2, lig kilidi?, kazanma?]
@@ -4104,46 +4214,46 @@ registerSeasonPool(seasonPoolIds());
 export const SET_DISCOUNT = 0.75;
 
 export const COSMETIC_SETS = Object.freeze([
-  { id: 'dragon', name: 'Ejderha Hanedanı', icon: '🐉', color: 0xf0524f,
+  { id: 'dragon', name: 'Ejderha Hanedanı', icon: 'eg_dragon', color: 0xf0524f,
     items: ['e:dragon', 'f:blood', 'b:crimson', 't:fire', 'x:crimson', 'n:dragonheart'] },
-  { id: 'glacier', name: 'Buzul Alayı', icon: '❄️', color: 0x9be7ff,
+  { id: 'glacier', name: 'Buzul Alayı', icon: 'eg_snowflake', color: 0x9be7ff,
     items: ['e:snowflake', 'f:ice', 'b:ice', 't:ice', 'x:ice', 'g:glacier', 'n:iceking'] },
-  { id: 'cyber', name: 'Siber Ordu', icon: '👾', color: 0x38bdf8,
+  { id: 'cyber', name: 'Siber Ordu', icon: 'eg_invader', color: 0x38bdf8,
     items: ['e:alien', 'f:magenta', 'b:violet', 'p:circuit', 'g:cyber', 'x:electric', 'k:circuit'] },
-  { id: 'empire', name: 'Altın İmparatorluk', icon: '👑', color: 0xf5b83d,
+  { id: 'empire', name: 'Altın İmparatorluk', icon: 'eg_crown', color: 0xf5b83d,
     items: ['e:crown', 'f:gold', 'b:gold', 't:gold', 'g:gold', 'n:sovereign'] },
-  { id: 'desert', name: 'Çöl Fırtınası', icon: '🦂', color: 0xe08a00,
+  { id: 'desert', name: 'Çöl Fırtınası', icon: 'eg_scorpion', color: 0xe08a00,
     items: ['e:scorpion', 'f:storm', 'b:copper', 'p:camo', 'm:desert', 'n:desertfox'] },
-  { id: 'night', name: 'Gece Baskını', icon: '🦉', color: 0x7c3aed,
+  { id: 'night', name: 'Gece Baskını', icon: 'eg_owl', color: 0x7c3aed,
     items: ['e:owl', 'f:amethyst', 'b:void', 't:shadow', 'x:void', 'n:nightraider', 'm:dusk'] },
-  { id: 'seawolf', name: 'Deniz Kurdu', icon: '🦈', color: 0x38bdf8,
+  { id: 'seawolf', name: 'Deniz Kurdu', icon: 'eg_shark', color: 0x38bdf8,
     items: ['e:shark', 'f:neon', 'b:sky', 't:ocean', 'p:waves', 'n:seawolf'] },
-  { id: 'volcano', name: 'Volkan Lordu', icon: '🌋', color: 0xff5a1f,
+  { id: 'volcano', name: 'Volkan Lordu', icon: 'eg_volcano', color: 0xff5a1f,
     items: ['e:volcano', 'f:lava', 'b:magma', 'p:flame', 'k:flame', 'n:flamelord'] },
-  { id: 'hunter', name: 'Orman Avcısı', icon: '🏹', color: 0x56e39b,
+  { id: 'hunter', name: 'Orman Avcısı', icon: 'eg_bow', color: 0x56e39b,
     items: ['e:archer', 'f:toxic', 'b:emerald', 't:toxic', 'p:camo', 'k:camo', 'n:silenthunter'] },
-  { id: 'redeagle', name: 'Kızıl Kartal', icon: '🦅', color: 0xf47a76,
+  { id: 'redeagle', name: 'Kızıl Kartal', icon: 'eg_eagle', color: 0xf47a76,
     items: ['e:eagle', 'f:rosegold', 'b:coral', 't:sakura', 'x:firework', 'n:redstorm'] },
   // --- Revizyon 35: yeni temalı setler (genişleme ürünleri) ---
-  { id: 'harbor', name: 'Liman Filosu', icon: '⚓', color: 0x5aa9e6,
+  { id: 'harbor', name: 'Liman Filosu', icon: 'eg_anchor', color: 0x5aa9e6,
     items: ['e:ship', 's:plate_celik', 'k:radar_mavi', 'f:steel_celik', 'b:celik_hat', 'n:filo_komodoru'] },
-  { id: 'savanna', name: 'Savan Akını', icon: '🦒', color: 0xe0b36a,
+  { id: 'savanna', name: 'Savan Akını', icon: 'eg_giraffe', color: 0xe0b36a,
     items: ['e:giraffe', 'f:storm_col', 'b:col_hat', 't:col_izi', 'p:dunes', 'm:savanna', 'n:col_akincisi'] },
-  { id: 'polar', name: 'Kutup Seferi', icon: '🐧', color: 0xbfeaff,
+  { id: 'polar', name: 'Kutup Seferi', icon: 'eg_penguin', color: 0xbfeaff,
     items: ['e:penguin', 'f:ice_buz', 'b:buz_serit', 't:buz_isigi', 'x:snow_gumus', 'm:tundra', 'n:kuzey_yildizi'] },
-  { id: 'forest', name: 'Orman Taburu', icon: '🌲', color: 0x3f8a4a,
+  { id: 'forest', name: 'Orman Taburu', icon: 'eg_pine', color: 0x3f8a4a,
     items: ['e:pine', 'f:laurel_orman', 'b:orman_hat', 'p:camo', 's:camo_orman', 'k:camo_orman', 'n:dag_avcisi'] },
-  { id: 'thunder', name: 'Şimşek Alayı', icon: '⚡', color: 0x4df0ff,
+  { id: 'thunder', name: 'Şimşek Alayı', icon: 'eg_bolt', color: 0x4df0ff,
     items: ['e:thunder', 'f:neon_elektrik', 'b:elektrik_isilti', 't:elektrik_hizi', 'x:bolt_elektrik', 'v:bolt_elektrik', 'n:simsek_alayi'] },
-  { id: 'inferno', name: 'Cehennem Hattı', icon: '🔥', color: 0xff6a1a,
+  { id: 'inferno', name: 'Cehennem Hattı', icon: 'eg_flame', color: 0xff6a1a,
     items: ['e:firecracker', 'f:blood_lav', 'b:lav_isilti', 't:kizil_atesi', 'x:ring_lav', 'l:ash_kizil', 'n:alev_kilic'] },
-  { id: 'jade', name: 'Zümrüt Saray', icon: '🦚', color: 0x2fbf8a,
+  { id: 'jade', name: 'Zümrüt Saray', icon: 'eg_peacock', color: 0x2fbf8a,
     items: ['e:peacock', 'f:royal_zumrut', 'b:zumrut_serit', 't:zumrut_akisi', 'g:zumrut_kaplama', 'k:radar_zumrut', 'n:vatan_bekcisi'] },
-  { id: 'sapphire', name: 'Safir Donanma', icon: '🌊', color: 0x3d7bff,
+  { id: 'sapphire', name: 'Safir Donanma', icon: 'eg_wave', color: 0x3d7bff,
     items: ['e:squid', 'f:plasma_safir', 'b:safir_isilti', 'x:star_safir', 's:plate_safir', 'k:galaxy_safir', 'n:okyanus_hakimi'] },
-  { id: 'ruby', name: 'Yakut Hanedanı', icon: '🎭', color: 0xe0245e,
+  { id: 'ruby', name: 'Yakut Hanedanı', icon: 'eg_mask', color: 0xe0245e,
     items: ['e:mask', 'f:blood_yakut', 'b:yakut_isilti', 't:yakut_hizi', 'g:yakut_isilti', 's:stripe_yakut', 'n:kan_firtinasi'] },
-  { id: 'ironclad', name: 'Demir Alay', icon: '⚙️', color: 0x9aa3ad,
+  { id: 'ironclad', name: 'Demir Alay', icon: 'eg_gear', color: 0x9aa3ad,
     items: ['e:gear', 'f:steel_gumus', 'b:gumus_hat', 't:gumus_izi', 'g:celik_zirh', 's:plain_lacivert', 'n:celik_kalkan'] },
   // --- Revizyon 35: ULTRA SETLER (MİTİK; 12 slotun birer parçası; sabit 20.000 Jeton) ---
   ...ULTRA_THEMES.map((t) => ({
@@ -4316,6 +4426,7 @@ cat > "js/data/deals.js" << '__VANTAGE_EOF__'
 import { FLAG_CATALOG } from './flags.js';
 import { COSMETIC_CATALOG } from './cosmetics.js';
 import { dayKey, msUntilDayEnd } from '../config.js';
+import { hash32 } from './quests.js';
 
 export const DEAL = Object.freeze({
   discountPercent: 50,
@@ -4356,15 +4467,6 @@ const POOLS = Object.freeze({
 });
 
 // ---- Deterministik rastgelelik (FNV-1a + mulberry32) --------------------
-function hash32(str) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
-}
-
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -4450,9 +4552,6 @@ export function effectivePrice(id, regular, dateKey = dealDateKey()) {
   return p === null ? regular : p;
 }
 
-export function isDealItem(id, dateKey = dealDateKey()) {
-  return dealForDate(dateKey).id === id;
-}
 __VANTAGE_EOF__
 
 mkdir -p "js/data"
@@ -5069,6 +5168,9 @@ export const COMMON = Object.freeze({
   busy: 'Önceki işlem sürüyor.',
   feature_disabled: 'Bu özellik şu an kullanılamıyor.',
   maintenance: 'Bakım yapılıyor. Kısa süre sonra tekrar denenebilir.',
+  // Revizyon B2c: düğme önceden gri iken dokunulunca gösterilen sakin metinler (hitapsız)
+  server_maintenance: 'Sunucu bakımda.',
+  server_connecting: 'Sunucu bilgisi bekleniyor.',
   update_required: 'Uygulamayı güncelle.',
   no_account: 'Hesap doğrulanamadı.',
   not_enough_gold: 'Yeterli Altın yok.',
@@ -5079,16 +5181,6 @@ export const COMMON = Object.freeze({
 /** Tek kaynaklı uyarı başlıkları (HUD alarmı, saha yazısı, toast aynı metni kullanır). */
 export const ALERTS = Object.freeze({
   missile: 'FÜZE GELİYOR',
-});
-
-/** Buton sözlüğü: aynı işlev her yerde aynı etiket. */
-export const BTN = Object.freeze({
-  cancel: 'VAZGEÇ',
-  close: 'KAPAT',
-  buy: 'SATIN AL',
-  collect: 'TOPLA',
-  retry: 'TEKRAR DENE',
-  next: 'DEVAM ET',
 });
 
 export const TR = Object.freeze({
@@ -5189,7 +5281,8 @@ cat > "js/main.js" << '__VANTAGE_EOF__'
 // oyun kayıt defterine (registry) konması.
 // =====================================================================
 import Phaser from 'phaser';
-import { installCrashGuard } from './utils/CrashGuard.js';
+import './fonts.js'; // Revizyon 91: Rajdhani + Black Ops One oyunun içinde (Google Fonts CDN'i yok)
+import { installCrashGuard, guardedBoot } from './utils/CrashGuard.js';
 import { Network } from './systems/Network.js';
 import { ClientWorld } from './systems/ClientWorld.js';
 import { GameScene } from './scenes/GameScene.js';
@@ -5209,6 +5302,7 @@ import { RankedScene } from './scenes/RankedScene.js';
 import { LoadingScene } from './scenes/LoadingScene.js';
 import { AudioManager } from './utils/AudioManager.js';
 import { AdsService } from './utils/Ads.js';
+import { AdMob } from './utils/AdMobPlugin.js';
 import { IAPService } from './systems/IAP.js';
 import { AuthService } from './systems/Auth.js';
 import { Haptics } from './utils/Haptics.js';
@@ -5228,7 +5322,7 @@ const audio = new AudioManager();
 audio.attachToWorld(world);
 Haptics.attachToWorld(world);
 const ageGate = new AgeGate();
-const ads = new AdsService(world, { ageGate });
+const ads = new AdsService(world, { ageGate, adMobPlugin: AdMob }); // R99: eklenti açıkça içe aktarılır (js/utils/AdMobPlugin.js)
 if (ageGate.isOk()) ads.init(); // R92: UMP + ATT + AdMob yalnızca yaş kapısı geçildikten sonra
 ads.on('adStart', () => audio.setAdSilence(true)); // Revizyon 82: reklam ekrandayken oyun sesi kesilir
 ads.on('adEnd', () => audio.setAdSilence(false));
@@ -5317,15 +5411,22 @@ function hideBootScreen() {
 }
 
 async function boot() {
-  await loadFonts(2500);
-  game = new Phaser.Game(config);
-  window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
-  installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
-  installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
-  // Yedek: postBoot hiç çalışmasa bile yükleme ekranı sonsuza dek kalmaz
+  // Yedek: açılış ekranı ne olursa olsun sonsuza dek kalmaz. Revizyon B1: beklemelerden ÖNCE kurulur.
   setTimeout(hideBootScreen, 6000);
-  applyOrientationState();
-  syncCanvasBoundsSoon();
+  // Revizyon B1: yazı tipi doğrulaması patlarsa oyun yine başlar; oyun kurulumu patlarsa sakin hata ekranı çıkar (utils/CrashGuard.js guardedBoot)
+  await guardedBoot({
+    loadFonts: () => loadFonts(2500),
+    start: () => {
+      game = new Phaser.Game(config);
+      window.__vantage = { game, network, world, audio, ads, iap, auth, settings };
+      installBackButton(game, (sc) => fadeTo(sc, 'MenuScene')); // Android GERİ tuşu (Revizyon 48)
+      installPartyRouter(game, world); // Lobi: lider başlatınca üyeler hangi ekranda olursa olsun maça geçer (Revizyon 94)
+      applyOrientationState();
+      syncCanvasBoundsSoon();
+    },
+    guard: crashGuard,
+    hideBoot: hideBootScreen,
+  });
 }
 
 // ---------------------------------------------------------------------
@@ -5425,7 +5526,7 @@ cat > "js/scenes/GameScene.js" << '__VANTAGE_EOF__'
 // bina simgeleri, bölge etiketleri ve deniz çıkarması animasyonları.
 //
 // PERFORMANS:
-//   - Tüm harita TEK bir canvas dokusuna (240x95 piksel) çizilir ve
+//   - Tüm harita TEK bir canvas dokusuna (harita boyutunda: 600x240 piksel) çizilir ve
 //     NEAREST filtreyle büyütülür. Değişen karolar sadece ilgili
 //     piksellere yazılır; doku kare başına en fazla bir kez yüklenir.
 //   - HUD ayrı bir UI kamerasında çizilir (zoom'dan etkilenmez).
@@ -5451,6 +5552,7 @@ import {
   BUILDING_CODE,
   BUILDING_SIZE,
   BUILDING_SIZE_BY_CODE,
+  isPlayerOwner,
 } from '../systems/Map.js';
 import { BUILDINGS, stackBadgeText } from '../config.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
@@ -5460,11 +5562,11 @@ import { seaRoute, routePoint } from '../systems/SeaPath.js';
 import { HUD } from '../ui/HUD.js';
 import { drawFlameFrame } from '../ui/Neon.js';
 import { flameTick, runtime } from '../ui/UiRuntime.js';
-import { adaptInt } from '../data/colorblind.js';
+import { adaptInt, ownerAdjacency, a11yPatternPlan } from '../data/colorblind.js';
 import { PAL } from '../ui/Plates.js';
 import { plateWorldScale, plateFade, shortRankLabel, shortName, PLATE_RULES } from '../ui/PlateMetrics.js';
 import { drawNameFrame, drawEmblemBadge, PATTERN_KINDS, drawShipHull } from '../ui/CosmeticArt.js';
-import { EMOJI_FONT } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, emblemInk } from '../ui/EmblemIcons.js';
 import { getFlag, drawFlag } from '../data/flags.js';
 import { Effects, BOMB_STYLE } from '../ui/Effects.js';
 import { GainMerger, ECON } from '../ui/EconomyFx.js';
@@ -5636,6 +5738,9 @@ export class GameScene extends Phaser.Scene {
 
     this._applyMapTheme(); // yalnızca benim ekranım: kuşandığım harita teması
     this._ownerPattern = new Uint8Array(256); // sahip -> toprak deseni (0 = yok)
+    this._ownerPatStrong = new Uint8Array(256); // Revizyon D 6-B: 1 = erişilebilirlik deseni (daha belirgin çizilir)
+    this._a11yPlan = new Map();                 // sahip -> ücretsiz erişilebilirlik deseni (kalıcı, yalnız bu ekranda)
+    this._a11yAt = -1e9;
     this.zoom = 1;
     this.camCx = WORLD_W / 2;
     this.camCy = WORLD_H / 2;
@@ -6209,6 +6314,13 @@ export class GameScene extends Phaser.Scene {
   /** [HAİN] damgası (Revizyon 63): aktif hainlerin bölge merkezinde mat kırmızı damga; süre bitince kalkar. Sınır rengi de buna göre yenilenir. */
   _syncTraitors() {
     const w = this.world;
+    // Revizyon D 6-B: renk körlüğü modunda erişilebilirlik desenlerini 2,5 sn'de bir güncelle (yeni atama olduysa desenleri yeniden aktar)
+    const cb = runtime.colorblind || 'off';
+    if (cb !== 'off' && Date.now() - this._a11yAt >= 2500) {
+      const before = this._a11yPlan.size;
+      this._refreshA11yPlan(cb);
+      if (this._a11yPlan.size !== before) this._syncBorderStyles();
+    }
     const active = [];
     for (const [o] of w.traitors) if (w.isTraitor(o)) active.push(o);
     const sig = active.sort((p, q) => p - q).join(',');
@@ -6544,6 +6656,20 @@ export class GameScene extends Phaser.Scene {
     this.fx.setSelection(t, size);
   }
 
+  /**
+   * Revizyon D 6-B: renk körlüğü modunda yan yana, ayrışmayan iki oyuncudan birine ücretsiz desen (yalnız bu ekran; sunucu atamaz).
+   * Komşuluk taraması 2,5 sn'de bir; atamalar kalıcıdır (titreme yok).
+   */
+  _refreshA11yPlan(mode) {
+    const now = Date.now();
+    if (now - this._a11yAt < 2500 || !this.world || !this.world.map) return;
+    this._a11yAt = now;
+    const w = this.world;
+    const adj = ownerAdjacency(w.map.owner, MAP_WIDTH, MAP_HEIGHT, (o) => isPlayerOwner(o) && !!w.owners[o] && !w.owners[o].isTribe);
+    const plan = a11yPatternPlan(adj, (o) => [w.ownerRGB[o * 3], w.ownerRGB[o * 3 + 1], w.ownerRGB[o * 3 + 2]], mode, (o) => !!w.ownerCosmetic(o, 'pattern'), this._a11yPlan);
+    this._a11yPlan = plan;
+  }
+
   /** Oyuncuların kuşandığı "SINIR" kozmetiklerini sınır katmanına aktarır. */
   _syncBorderStyles() {
     if (!this.mapRenderer) return;
@@ -6560,12 +6686,16 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.setBorderOverrides(ov);
 
     // Toprak desenleri: değiştiyse renderer ilgili parçaları yeniden boyar
+    const cbMode = runtime.colorblind || 'off';
+    if (cbMode !== 'off') this._refreshA11yPlan(cbMode);
     for (let o = 1; o < 256; o++) {
       const c = this.world.ownerCosmetic(o, 'pattern');
-      const v = c ? PATTERN_KINDS.indexOf(c.kind) + 1 : 0;
+      const a = !c && cbMode !== 'off' ? this._a11yPlan.get(o) : null;
+      const v = c ? PATTERN_KINDS.indexOf(c.kind) + 1 : a ? PATTERN_KINDS.indexOf(a) + 1 : 0;
       this._ownerPattern[o] = v;
+      this._ownerPatStrong[o] = a && v ? 1 : 0;
     }
-    this.mapRenderer.setPatterns(this._ownerPattern);
+    this.mapRenderer.setPatterns(this._ownerPattern, this._ownerPatStrong);
   }
 
   /** Sahip numarasından 0xRRGGBB rengi. */
@@ -6685,10 +6815,8 @@ export class GameScene extends Phaser.Scene {
       const frame = this.add.graphics();
       const flag = this.add.graphics();
       const badge = this.add.graphics();
-      // Yalnızca satın alınan kozmetik amblem karakteri için (rütbe simgesi badge Graphics'ine çizilir)
-      const badgeTxt = this.add
-        .text(0, 0, '', { fontFamily: EMOJI_FONT, fontSize: '14px', resolution: res })
-        .setOrigin(0.5);
+      // Yalnızca satın alınan kozmetik amblem simgesi için (B2b-1: emoji yerine mat vektör simge; rütbe simgesi badge Graphics'ine çizilir)
+      const badgeTxt = makeEmblemGlyph(this, '', 0, 0, 16, 0xffffff);
       const rank = this.add
         .text(0, 0, '', {
           fontFamily: FONT_FAMILY,
@@ -6817,18 +6945,18 @@ export class GameScene extends Phaser.Scene {
       const by = (top + RANK_H + bottom) / 2;
       pl.badge.clear();
       if (plain) {
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       } else if (emblem) {
         drawEmblemBadge(pl.badge, bx, by, RB, emblem.color, isPrestigeItem(emblem));
-        pl.badgeTxt.setText(emblem.icon);
+        setEmblemGlyph(pl.badgeTxt, emblem.icon, emblemInk(emblem.color));
       } else if (rank) {
         drawEmblemBadge(pl.badge, bx, by, RB, rank.color);
         drawIcon(pl.badge, rank.icon, bx, by, RB * 0.74, THEME.text); // vektör rütbe işareti
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       } else {
-        pl.badgeTxt.setText('');
+        setEmblemGlyph(pl.badgeTxt, '');
       }
-      pl.badgeTxt.setPosition(bx, by + 1).setVisible(!!pl.badgeTxt.text);
+      pl.badgeTxt.setPosition(bx, by);
 
       // Bayrak: plakanın üstünde
       pl.flag.clear();
@@ -8431,10 +8559,14 @@ import { EconomyFx } from '../ui/EconomyFx.js';
 import { MenuBackdrop } from '../ui/MenuBackdrop.js';
 import { PARTY_MODE_LABEL, partyReasonText } from '../data/party.js';
 import { cardOffers, detailBody } from '../data/offerCard.js';
+import { OFFER_POPUP, popupDecision, afterShown, afterDismiss, popupBody, readPopupState, writePopupState } from '../data/offerPopup.js';
 
 export const EXIT_CONFIRM_MS = 2000;     // "Çıkmak için tekrar bas" penceresi
 export const LEVEL_SEEN_KEY = 'vantage.lvseen.v1';
 const GRID = 40;
+// Revizyon B2a: kalem ve Jeton çipi dokunma alanları TOUCH.min (48 px) altına inmez; görünüm (26x26 kalem, 36 px çip) aynı kalır
+const EDIT_HIT = TOUCH.min;
+const TOKEN_HIT_H = TOUCH.min;
 const BADGE_SIZE = 18;
 
 let _memLevel = null; // localStorage yoksa (test / gizli mod) bellek yedeği
@@ -8509,7 +8641,11 @@ export class MenuScene extends Phaser.Scene {
     this._layout();
     this._refresh();
     if (this._entry) openShutters(this); // Revizyon 36: girişten sonra efektli açılış
-    if (this.ads && typeof this.ads.onMenuArrival === 'function') this.ads.onMenuArrival(); // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA)
+    this._popupDone = false;   // Revizyon 98: özel teklif popup'ı bu menü açılışı için karara bağlandı mı
+    this._popupT0 = null;
+    this._popupSkip = false;
+    // R92: yalnızca maç sonrası ilk menü varışında geçiş reklamı (mağaza çıkışında ASLA). Reklam gösterilecekse popup bu açılışta çıkmaz (R98).
+    if (this.ads && typeof this.ads.onMenuArrival === 'function' && this.ads.onMenuArrival()) this._popupSkip = true;
 
     this._scheduleGuestWarning();
     if (this.world.updateRequired) this.modals.updateRequired(this.world.updateRequired);
@@ -8518,6 +8654,7 @@ export class MenuScene extends Phaser.Scene {
     this.network.refreshAccount(); // maçtan dönünce güncel Jeton / XP (sunucu cüzdanı)
 
     this._unsubs.push(this.world.on('profile', () => { this._refresh(); this._watchUnlocks(); }));
+    this._unsubs.push(this.world.on('live', () => this._refresh())); // Revizyon B2a: kapalı özellik bilgisi sonradan gelirse düğmeler gri çizilir
     this._partyDirty = true;
     this._unsubs.push(this.world.on('party', () => { this._partyDirty = true; this._refreshLobbyBtn(); })); // R94: gelen davet penceresi
     this._watchUnlocks();
@@ -8619,10 +8756,10 @@ export class MenuScene extends Phaser.Scene {
     this.xpBar = bar(this, 150, 8, THEME.green, 12);
     this.rankText = text(this, 0, 0, '', 11, THEME_CSS.textSoft, true, 12);
 
-    // 4B: kalem düğmesi kartın KÖŞESİNDE (dokunma alanı 44x44)
+    // 4B: kalem düğmesi kartın KÖŞESİNDE (dokunma alanı Revizyon B2a'dan beri 48x48 = TOUCH.min)
     this.editBox = rect(this, 0, 0, 26, 26, THEME.panel, 1, 12.5, THEME.steel);
     this.editIc = makeIcon(this, 'pencil', 0, 0, 14, THEME.textSoft).setDepth(13);
-    this.editHit = rect(this, 0, 0, 44, 44, 0xffffff, 0.001, 13);
+    this.editHit = rect(this, 0, 0, EDIT_HIT, EDIT_HIT, 0xffffff, 0.001, 13);
     this.editHit.setInteractive({ useHandCursor: true });
     this.editHit.on('pointerdown', () => this._rename());
   }
@@ -8634,7 +8771,7 @@ export class MenuScene extends Phaser.Scene {
     this.tokenChip = rect(this, 0, 0, 120, 36, THEME.panel, 1, 12, THEME.steel);
     this.tokenIc = makeIcon(this, 'token', 0, 0, 16, THEME.ice).setDepth(13);
     this.tokenVal = text(this, 0, 0, '0', 16, THEME_CSS.iceSoft, true, 13).setOrigin(0, 0.5);
-    this.tokenHit = rect(this, 0, 0, 90, 44, 0xffffff, 0.001, 13.5);
+    this.tokenHit = rect(this, 0, 0, 90, TOKEN_HIT_H, 0xffffff, 0.001, 13.5);
     this.tokenHit.setInteractive({ useHandCursor: true });
     this.tokenHit.on('pointerdown', () => this._openStore('tokens'));
     this.tokenPlus = rect(this, 0, 0, 26, 26, THEME.green, 1, 13, THEME.greenSoft);
@@ -8767,6 +8904,42 @@ export class MenuScene extends Phaser.Scene {
       yesLabel: `${d.detail.buyLabel}  $${Number(d.detail.price).toFixed(2)}`,
       noLabel: 'KAPAT',
       onYes: () => this._buyFromCard(d),
+    });
+  }
+
+  /**
+   * Revizyon 98: ÖZEL TEKLİF POPUP'I (karar mantığı: js/data/offerPopup.js). Menü açıldıktan `delayMs` sonra, başka pencere / ödül / davet
+   * yoksa ve günlük sınır elverirse bir kez sorulur. Başka bir pencere açıksa bu açılışta HİÇ gösterilmez (pencereler üst üste binmez).
+   */
+  _tickOfferPopup(time) {
+    if (this._popupSkip) { this._popupDone = true; return; }
+    if (this._popupT0 === null || this._popupT0 === undefined) this._popupT0 = time;
+    const age = time - this._popupT0;
+    if (age < OFFER_POPUP.delayMs) return;
+    const w = this.world;
+    const list = typeof w.getOffers === 'function' ? this._offerList() : [];
+    if ((!list || !list.length) && age < OFFER_POPUP.giveUpMs) return; // teklif verisi henüz gelmedi: biraz daha bekle
+    this._popupDone = true;
+    if (!list || !list.length) return;
+    if (!this._alive || this._busy || this._renaming || !this.modal || this.modal.isOpen || this._lvPending !== undefined || this._partyDirty) return;
+    const verdict = popupDecision({
+      now: Date.now(), state: readPopupState(), hasOffer: true,
+      tutLocked: this._tutLocked(), matches: (w.profile && w.profile.matches) || 0,
+    });
+    if (!verdict.show) return;
+    this._showOfferPopup(list[0]);
+  }
+
+  _showOfferPopup(d) {
+    if (!this.modal || this.modal.isOpen) return;
+    writePopupState(afterShown(readPopupState(), Date.now())); // bugün bir daha çıkmaz (pencere nasıl kapanırsa kapansın)
+    this.modal.confirm({
+      title: 'ÖZEL TEKLİF',
+      body: popupBody(d),
+      yesLabel: 'İNCELE',
+      noLabel: 'KAPAT',
+      onYes: () => this._openOfferDetail(),
+      onNo: () => writePopupState(afterDismiss(readPopupState(), Date.now())), // KAPAT: 3 gün çıkmaz
     });
   }
 
@@ -8905,7 +9078,7 @@ export class MenuScene extends Phaser.Scene {
     const tx = cx + 68;
     this._nameX = tx;
     this._nameY = cy + 7;
-    this._nameMaxW = Math.max(60, cw - 68 - 40);
+    this._nameMaxW = Math.max(60, cw - 68 - EDIT_HIT); // B2a: kalem dokunma alanı 48 px; isim altına girmez
     this.nameText.setPosition(tx, cy + 7);
     this.lvText.setPosition(tx, cy + 28);
     this.xpText.setPosition(cx + cw - 10, cy + 29);
@@ -8931,8 +9104,8 @@ export class MenuScene extends Phaser.Scene {
     this.tokenVal.setPosition(chipX + 30, chipY + chipH / 2);
     this.tokenPlus.setPosition(chipX + chipW - 30, chipY + 5);
     this.tokenPlusTxt.setPosition(chipX + chipW - 17, chipY + 5 + 12);
-    this.tokenHit.setPosition(chipX, 4).setSize(chipW - 48, 44);
-    if (this.tokenHit.input && this.tokenHit.input.hitArea && this.tokenHit.input.hitArea.setSize) this.tokenHit.input.hitArea.setSize(chipW - 48, 44);
+    this.tokenHit.setPosition(chipX, 4).setSize(chipW - 48, TOKEN_HIT_H);
+    if (this.tokenHit.input && this.tokenHit.input.hitArea && this.tokenHit.input.hitArea.setSize) this.tokenHit.input.hitArea.setSize(chipW - 48, TOKEN_HIT_H);
     this.plusHit.setPosition(chipX + chipW - 48, 4).setSize(48, 48);
     if (this.plusHit.input && this.plusHit.input.hitArea && this.plusHit.input.hitArea.setSize) this.plusHit.input.hitArea.setSize(48, 48);
     this._drawWarnDot(gx + this.settingsBtn.w - 6, 10);
@@ -8954,9 +9127,9 @@ export class MenuScene extends Phaser.Scene {
     const by = 8 + 6;
     this.editBox.setPosition(bx, by);
     this.editIc.setPosition(bx + 13, by + 13);
-    const hx = 8 + cw - 44;
-    this.editHit.setPosition(hx, 8).setSize(44, 44);
-    if (this.editHit.input && this.editHit.input.hitArea && this.editHit.input.hitArea.setSize) this.editHit.input.hitArea.setSize(44, 44);
+    const hx = 8 + cw - EDIT_HIT;
+    this.editHit.setPosition(hx, 8).setSize(EDIT_HIT, EDIT_HIT);
+    if (this.editHit.input && this.editHit.input.hitArea && this.editHit.input.hitArea.setSize) this.editHit.input.hitArea.setSize(EDIT_HIT, EDIT_HIT);
   }
 
   _applySafe(size) {
@@ -9018,17 +9191,24 @@ export class MenuScene extends Phaser.Scene {
     const unlocked = w.isRankedUnlocked();
     this._marshal = unlocked && lg.isMarshal;
     this.nameText.setColor(this._marshal ? PAL_CSS.warn : THEME_CSS.text);
+    // Revizyon B2a: sunucu "ranked" özelliğini kapattıysa (VANTAGE_FLAGS_OFF) düğme ÖNCEDEN gri: kilitle aynı görünüm, "ŞU AN KAPALI"
+    // Revizyon B2c: gri nedeni artık üç durum: kapalı (live.off) / bakım / bilgi yok (hello gelmedi); etiket durumdan
+    const rankedOpen = unlocked && !w.isFeatureOff('ranked');
     this.rankedBtn.setLabel(
-      unlocked
-        ? `DERECELİ  •  ${lg.label}`
-        : `DERECELİ  •  SEVİYE ${RANKED.unlockLevel}  (şu an ${w.getLevel()})`
+      !unlocked
+        ? `DERECELİ  •  SEVİYE ${RANKED.unlockLevel}  (şu an ${w.getLevel()})`
+        : rankedOpen ? `DERECELİ  •  ${lg.label}` : `DERECELİ  •  ${w.featureOffLabel('ranked')}`
     );
-    this.rankedBtn.setIcon(unlocked ? 'swords' : 'lock');
-    if (this.rankedBtn.icon) this.rankedBtn.icon.setAlpha(unlocked ? 1 : 0.7);
-    this.rankedBtn.setFill(unlocked ? SECTIONS.ranked.deep : COLORS.btn);
-    this.rankedBtn.txt.setAlpha(unlocked ? 1 : 0.7);
+    this.rankedBtn.setIcon(rankedOpen ? 'swords' : 'lock');
+    if (this.rankedBtn.icon) this.rankedBtn.icon.setAlpha(rankedOpen ? 1 : 0.7);
+    this.rankedBtn.setFill(rankedOpen ? SECTIONS.ranked.deep : COLORS.btn);
+    this.rankedBtn.txt.setAlpha(rankedOpen ? 1 : 0.7);
 
     this.startBtn.setLabel(this._tutLocked() ? 'EĞİTİMİ BAŞLAT' : 'HIZLI MAÇ');
+    // Revizyon B2c: yeni maç / eğitim bakımda reddedilir, bilgi yokken de pasif: düğme gri (dokununca neden söylenir, ağ isteği yok)
+    this._playOff = w.isFeatureOff('play');
+    this.startBtn.setFill(this._playOff ? COLORS.btn : THEME.greenDeep);
+    this.startBtn.txt.setAlpha(this._playOff ? 0.7 : 1);
     this._refreshLobbyBtn();
     this._refreshOffers();
     this._applyTutLock();
@@ -9047,7 +9227,7 @@ export class MenuScene extends Phaser.Scene {
       inventory: 0,
       quests: this.world.getClaimable().total,
       leaderboard: 0,
-      social: 0,
+      social: this.world.getFriendInCount(), // Revizyon B2b-4: yanıt bekleyen arkadaş isteği
     };
     this._drawBadges();
 
@@ -9157,6 +9337,7 @@ export class MenuScene extends Phaser.Scene {
   _start() {
     if (this._busy) return;
     if (this._partyRedirect()) return;
+    if (this.world.isFeatureOff('play')) { this.toasts.show(this.world.featureOffText('play'), 'warn'); return; } // Revizyon B2c: gri düğme, ağ isteği yok
     fadeTo(this, 'GameScene', { mode: 'casual' }); // GameScene lobiye girer
   }
 
@@ -9209,6 +9390,7 @@ export class MenuScene extends Phaser.Scene {
 
   _openRanked() {
     if (this._busy || (this.modal && this.modal.isOpen)) return;
+    if (this.world.isFeatureOff('ranked')) { this.toasts.show(this.world.featureOffText('ranked'), 'warn'); return; } // Revizyon B2a / B2c: gri düğme, ağ isteği yok
     fadeTo(this, 'RankedScene');
   }
 
@@ -9225,6 +9407,7 @@ export class MenuScene extends Phaser.Scene {
       );
       return;
     }
+    if (w.isFeatureOff('ranked')) { this.toasts.show(w.featureOffText('ranked'), 'warn'); return; } // Revizyon B2a / B2c
     fadeTo(this, 'GameScene', { mode: 'ranked' });
   }
 
@@ -9324,7 +9507,7 @@ export class MenuScene extends Phaser.Scene {
       g.lineBetween(x, y + h - k, x, y + h); g.lineBetween(x, y + h, x + k, y + h);
       g.lineBetween(x + w - k, y + h, x + w, y + h); g.lineBetween(x + w, y + h, x + w, y + h - k);
     }
-    g.setAlpha(1);
+    g.setAlpha(this._playOff ? 0.4 : 1); // Revizyon B2c: düğme gri iken çerçeve de soluk
   }
 
   update(time) {
@@ -9333,6 +9516,7 @@ export class MenuScene extends Phaser.Scene {
     this._drawStartRing();
     if (this.offerSlots && time - (this._offerTick || 0) > 30000) { this._offerTick = time; this._refreshOffers(); } // geri sayım metni yarım dakikada bir tazelenir (≤3 Hz kuralı)
     if (this._lvPending !== undefined && this.modal && !this.modal.isOpen && !this._busy) this._checkLevelUp();
+    if (!this._popupDone) this._tickOfferPopup(time);
     if (this._partyDirty && this.modal && !this.modal.isOpen && !this._busy && !this._tutLocked() && this._lvPending === undefined) { this._partyDirty = false; this._promptInvite(); }
     if (!this._marshal) {
       this.nameFlame.clear();
@@ -9388,10 +9572,11 @@ cat > "js/scenes/StoreScene.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import Phaser from 'phaser';
 import { TOUCH, applySafeViewport } from '../ui/Layout.js';
-import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED } from '../config.js';
+import { ADS, IAP, STORE_CONFIG, FREE_TOKENS, RANKED, msUntilDayEnd } from '../config.js';
+import { timeLeftText } from '../data/offerCard.js';
 import { getFlagsByType, drawFlag, getFlag, RARITY } from '../data/flags.js';
 import {
-  COSMETIC_TYPES, COSMETIC_RARITY, COSMETIC_SETS, SELF_ONLY_SLOTS, SET_DISCOUNT,
+  COSMETIC_TYPES, COSMETIC_RARITY, COSMETIC_SETS, SELF_ONLY_SLOTS,
   getCosmeticsByType, getCosmetic, cosmeticLock, earnText, setMissingItems, setPrice, isLimitedItem,
   isPrestigeItem,
 } from '../data/cosmetics.js';
@@ -9409,7 +9594,8 @@ import { OFFERS, isOfferProduct } from '../data/offers.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
 import { ModalHost } from '../ui/Modal.js';
 import { AuthModals, runLinkFlow, shouldWarnGuest } from '../ui/AuthModals.js';
-import { FONT, EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager, dimOff } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, setEmblemGlyphSize, emblemInk } from '../ui/EmblemIcons.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { fs, weightFor, THEME, THEME_CSS, onFill, readable } from '../ui/Theme.js';
 import { makeIcon, drawIcon } from '../ui/Icons.js';
@@ -9446,8 +9632,8 @@ const SORT_H = SORT_CHIP_H + 8;
 
 /** Sağ alttaki sabit "Reklam İzle" düğmesi için içeriğin altında bırakılan boşluk. */
 const AD_PAD = 64;
-const AD_W = 208;
-const AD_H = 46;
+const AD_MAX_W = 440; // Revizyon 98: REKLAM İZLE geniş kart-düğme (sayfa genişliğine uyar, en çok bu kadar)
+const AD_H = 60;
 
 const GROUPS = [
   { id: 'featured', label: 'VİTRİN', tabs: ['featured'] },
@@ -9567,6 +9753,7 @@ export class StoreScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
 
     this._unsubs.push(this.world.on('profile', () => this._onProfileChanged()));
+    this._unsubs.push(this.world.on('live', () => this._onProfileChanged())); // Revizyon B2a: kapalı özellik bilgisi gelince düğmeler gri çizilir
     // Yerel profil eski olabilir (başka cihaz / sunucu sıfırlama): sunucu cüzdanını yenile
     this.world.network.refreshAccount();
 
@@ -9605,9 +9792,10 @@ export class StoreScene extends Phaser.Scene {
     // Üst satır: gruplar (tek satır, yatay kaydırma; JETON sağa sabit). Alt satır: seçili grubun sekmeleri (kaydırılabilir).
     // Revizyon 65: düğmeler dokunuşta HEMEN çalışmaz; parmak kalkınca (kaydırma değilse) sekme değişir (_tabPress / _onUp).
     this.tabBtns = GROUPS.map((g) =>
-      button(this, g.label, 100, TAB_H - 4, () => this._tabPress('main', g), {
-        depth: g.id === 'tokens' ? 24 : 22, size: 10, audio: null, icon: TAB_ICONS[g.id], iconTop: true, iconSize: 18,
-      })
+      button(this, g.label, 100, TAB_H - 4, () => this._tabPress('main', g), g.id === 'tokens'
+        // Revizyon 98: JETON büyük sabit düğme: solda Jeton simgesi, yanında "JETON" + bakiye (iki satır)
+        ? { depth: 24, size: 12, audio: null, icon: TAB_ICONS[g.id], iconSize: 22 }
+        : { depth: 22, size: 10, audio: null, icon: TAB_ICONS[g.id], iconTop: true, iconSize: 18 })
     );
     this.subBtns = {};
     for (const g of GROUPS) {
@@ -9734,7 +9922,15 @@ export class StoreScene extends Phaser.Scene {
 
   _refreshBalance() {
     this.balance.setText(`JETON  ${formatNumber(this.world.profile.tokens)}`);
+    this._refreshTokenTab();
     this._placeBalanceIcon();
+  }
+
+  /** Revizyon 98: sabit JETON düğmesinin yazısı: "JETON" + güncel bakiye. */
+  _refreshTokenTab() {
+    const i = GROUPS.findIndex((g) => g.id === 'tokens');
+    const b = i >= 0 && this.tabBtns ? this.tabBtns[i] : null;
+    if (b) b.setLabel(`JETON\n${formatNumber(this.world.profile.tokens || 0)}`);
   }
 
   _placeBalanceIcon() {
@@ -9985,7 +10181,7 @@ export class StoreScene extends Phaser.Scene {
       this._page.add(g);
       this._dealArt = { g, item, cx: artCx, cy: artCy };
       if (isCosmeticItem(item) && item.type === 'emblem') {
-        const em = this.add.text(artCx, artCy + 1, item.icon, { fontFamily: EMOJI_FONT, fontSize: '40px', resolution: RES }).setOrigin(0.5);
+        const em = makeEmblemGlyph(this, item.icon, artCx, artCy + 1, 46, emblemInk(item.color)); // B2b-1: emoji yerine mat vektör simge
         this._page.add(em);
       }
       this._drawDealArt(this._dealArt, this.time.now);
@@ -9996,7 +10192,7 @@ export class StoreScene extends Phaser.Scene {
 
       if (owned) {
         this._label(x0, y + 68, 'ALINDI', 20, THEME_CSS.greenSoft, true);
-        this._label(x0, y + 98, 'Yarın yeni bir teklif seni bekliyor.', 12, THEME_CSS.textDim);
+        this._label(x0, y + 98, 'Yarın yeni bir teklif hazır olacak.', 12, THEME_CSS.textDim);
       } else {
         const oldTxt = this._label(x0, y + 72, `${deal.regular}`, 16, THEME_CSS.textDim, false);
         this._strike(oldTxt);
@@ -10038,7 +10234,7 @@ export class StoreScene extends Phaser.Scene {
       ultras.forEach((set, i) => {
         const x = pad + i * (tw + pad);
         this._card(x, y, tw, th, THEME.card, THEME.goldDeep);
-        const ic = this.add.text(x + tw / 2, y + 8, set.icon, { fontFamily: EMOJI_FONT, fontSize: '28px', resolution: RES }).setOrigin(0.5, 0);
+        const ic = makeEmblemGlyph(this, set.icon, x + tw / 2, y + 8 + 16, 32, emblemInk(set.color));
         this._page.add(ic);
         const nm = this._label(x + tw / 2, y + 46, set.name, 11, THEME_CSS.text, true, [0.5, 0]);
         fitText(nm, tw - 8);
@@ -10068,7 +10264,7 @@ export class StoreScene extends Phaser.Scene {
         this._card(x, y, tw, th, THEME.card, stroke);
         this._label(x + tw / 2, y + 14, `${exact(pkg.total)}`, 22, THEME_CSS.goldSoft, true, [0.5, 0]);
         this._label(x + tw / 2, y + 42, pkg.firstPurchaseBonus ? `JETON  •  ${exact(pkg.base)} + ${exact(pkg.bonus)} BONUS` : `JETON  •  +%${pkg.valuePct}`, 11, pkg.firstPurchaseBonus ? PAL_CSS.warn : THEME_CSS.greenSoft, true, [0.5, 0]);
-        this._pill(x + 10, y + th - 40, tw - 20, 32, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+        this._packPill(x + 10, y + th - 40, tw - 20, 32, pkg);
         this._hits.push({ x, y, w: tw, h: th, fn: () => this._buyPackage(pkg), enabled: true });
         this._addBadge(pkg.badge, x + 8, y - 9, 'left');
         if (pkg.ticketLeft != null) this._addBadge('ticket', x + tw / 2, y + th - 66, 'center', ticketLabel(pkg.ticketLeft, pkg.ticketKind));
@@ -10105,7 +10301,8 @@ export class StoreScene extends Phaser.Scene {
    * Teklif kartı: plaka + rozet + başlık + büyük içerik satırı + açıklama + alt not + düğme.
    * @param {{kind:string, title:string, big:string, lines:string, foot?:string, footColor?:string, pill:string, pillFill:number, enabled:boolean, stroke?:number, fn:Function, footFn?:Function}} o
    */
-  _offerCard(x, y, w, h, o) {
+  _offerCard(x, y, w, h, o0) {
+    const o = this._offersOff(o0, 'pillFill');
     this._card(x, y, w, h, THEME.card, o.stroke || STROKE);
     this._label(x + 12, y + 12, o.title, 14, THEME_CSS.text, true);
     this._label(x + 12, y + 34, o.big, 20, THEME_CSS.goldSoft, true);
@@ -10166,7 +10363,7 @@ export class StoreScene extends Phaser.Scene {
       sub: `${sl.cycleDays} günlük takvim • abonelik değil`, pill, fill, enabled, dim: false, fn,
       calendar: { total: sl.cycleDays, done, active: !!sl.active },
     });
-    return rows;
+    return rows.map((r) => this._offersOff(r, 'fill'));
   }
 
   _buildOffersView() {
@@ -10232,7 +10429,7 @@ export class StoreScene extends Phaser.Scene {
         slFoot = `${sl.claimable} günlük birikti (${sl.daysLeft > 0 ? `${sl.daysLeft} gün kaldı` : 'süre doldu'})`; slFootColor = THEME_CSS.greenSoft;
       } else if (sl.canBuy) {
         slPill = `${sl.renewing ? 'YENİLE  ' : ''}$${sl.priceUSD.toFixed(2)}`; slFill = COLORS.btnActive; slEnabled = true; slFn = () => this._buyOffer(S.salary.id);
-        slFoot = sl.renewing ? `Kartın ${sl.daysLeft} gün sonra bitiyor; şimdi yenilersen süre uzar.` : '';
+        slFoot = sl.renewing ? `Kart ${sl.daysLeft} gün sonra bitiyor; şimdi yenilenirse süre uzar.` : '';
         slFootColor = PAL_CSS.warn;
       } else {
         slPill = 'AKTİF'; slFill = COLORS.btn; slEnabled = false; slFn = () => {};
@@ -10240,7 +10437,7 @@ export class StoreScene extends Phaser.Scene {
       }
       cards.push({
         kind: 'salary', title: 'MAAŞ KARTI', big: `${exact(sl.instant)} + ${sl.cycleDays} x ${sl.daily} JETON`,
-        lines: `Satın alınca ${sl.instant} Jeton, sonra ${sl.cycleDays} gün boyunca her gün ${sl.daily} Jeton. Günlükler birikir, kaçırdığın gün kaybolmaz. Abonelik değildir.`,
+        lines: `Satın alınca ${sl.instant} Jeton, sonra ${sl.cycleDays} gün boyunca her gün ${sl.daily} Jeton. Günlükler birikir, kaçırılan gün kaybolmaz. Abonelik değildir.`,
         foot: slFoot, footColor: slFootColor, pill: slPill, pillFill: slFill, enabled: slEnabled,
         stroke: sl.active ? THEME.green : COLORS.gold, fn: slFn,
       });
@@ -10310,7 +10507,7 @@ export class StoreScene extends Phaser.Scene {
     g.strokeRect(x + cw / 2 - plateW / 2 + 1, y + 9, plateW - 2, plateW - 2);
     this._page.add(g);
     if (item.type === 'emblem') {
-      this._page.add(this.add.text(x + cw / 2, y + 8 + plateW / 2, item.icon, { fontFamily: EMOJI_FONT, fontSize: '26px', resolution: RES }).setOrigin(0.5));
+      this._page.add(makeEmblemGlyph(this, item.icon, x + cw / 2, y + 8 + plateW / 2, 30, emblemInk(item.color)));
     } else {
       this._label(x + cw / 2, y + 8 + plateW / 2, COSMETIC_TYPES[item.type] ? COSMETIC_TYPES[item.type].short : '', 10, rar ? rarityInk(rar) : THEME_CSS.text, true, [0.5, 0.5], plateW - 4);
     }
@@ -10332,12 +10529,14 @@ export class StoreScene extends Phaser.Scene {
       title: 'ARŞİV ÜRÜNÜ',
       body: `${item.name}\n${exact(it.price)} Jeton\nSezon ${it.season} münhasır ürünü. İade yoktur.`,
       confirmLabel: 'SATIN AL',
+      feature: 'offers',
       price: it.price,
       onConfirm: () => this._buyArchive(it),
     });
   }
 
   async _buyArchive(it) {
+    if (this._blockedOff('offers')) return;
     const item = getCosmetic(it.id);
     const res = await this._runBusy('İşleniyor…', () => this.world.buyArchive(it.id));
     if (!res) return;
@@ -10370,6 +10569,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyOffer(productId) {
+    if (this._blockedOff('offers')) return;
     if (this._guestGate(() => this._buyOffer(productId))) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseOffer(productId));
     if (!res) return;
@@ -10378,7 +10578,7 @@ export class StoreScene extends Phaser.Scene {
       const gifts = n ? ` ve ${n} ürün` : '';
       if (productId === OFFERS.starter.id) {
         this._celebrate({ kind: 'tokens', sub: 'BAŞLANGIÇ PAKETİ' });
-        this.toasts.show(`Başlangıç Paketi: +${res.tokens} Jeton${gifts}. Ürünleri kimlik sekmelerinden kuşanabilirsin.`, 'good');
+        this.toasts.show(`Başlangıç Paketi: +${res.tokens} Jeton${gifts}. Ürünler kimlik sekmelerinden kuşanılabilir.`, 'good');
       } else if (productId === OFFERS.weekly.id) {
         this._celebrate({ kind: 'tokens', sub: 'HAFTALIK TEKLİF' });
         this.toasts.show(`Haftalık Teklif: +${res.tokens} Jeton${gifts}.`, 'good');
@@ -10469,7 +10669,7 @@ export class StoreScene extends Phaser.Scene {
   _onEmoteTap(def) {
     const w = this.world;
     if (def.free || w.ownsEmote(def.id)) {
-      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      this.toasts.show(`${def.name} (${def.meaning}): maçta TEPKİ düğmesinden gönderilir.`, 'info');
       return;
     }
     const price = emotePrice(def.id);
@@ -10482,12 +10682,14 @@ export class StoreScene extends Phaser.Scene {
       title: 'Tepki Satın Al',
       body: `${def.name}  (${def.meaning})\n${rar.label}  •  ${price} Jeton\nMaçta TEPKİ düğmesinden gönderilir.`,
       confirmLabel: 'SATIN AL',
+      feature: 'shop',
       price,
       onConfirm: () => { this._buyFrom = null; this._buyEmote(def); },
     });
   }
 
   async _buyEmote(def) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyEmote(def.id));
     if (!res || !res.ok) {
@@ -10607,14 +10809,16 @@ export class StoreScene extends Phaser.Scene {
         pkg.firstPurchaseBonus ? `${exact(pkg.base)} + ${exact(pkg.bonus)} BONUS` : pct > 0 ? `+%${pct} daha fazla` : 'başlangıç paketi',
         11, pkg.firstPurchaseBonus ? PAL_CSS.warn : pct > 0 ? THEME_CSS.greenSoft : THEME_CSS.textSoft, pkg.firstPurchaseBonus || pct > 0, [0.5, 0]
       );
-      this._pill(x + 10, cy + cardH - 42, cardW - 20, 32, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+      this._packPill(x + 10, cy + cardH - 42, cardW - 20, 32, pkg);
       this._hits.push({ x, y: cy, w: cardW, h: cardH, fn: () => this._buyPackage(pkg), enabled: true });
       if (pkg.badge) this._addBadge(pkg.badge, x + 8, cy - 9, 'left');
       if (pkg.ticketLeft != null) this._addBadge('ticket', x + cardW / 2, cy + cardH - 68, 'center', ticketLabel(pkg.ticketLeft, pkg.ticketKind));
     });
     y += Math.ceil(packages.length / cols) * (cardH + pad + 2) + 4;
 
-    // ---- Reklam İzle (Revizyon 66): paketlerin ALTINDA, orta boy; kalan hak küçük yazıyla ----
+    // ---- Reklam İzle (Revizyon 66; R98: ÜCRETSİZ JETON başlığı + geniş tek düğme, kalan hak ve yenilenme saati) ----
+    this._label(pad, y, 'ÜCRETSİZ JETON', 13, THEME_CSS.textDim, true);
+    y += 22;
     this._adY = y;
     y += AD_H + 34;
 
@@ -10670,8 +10874,8 @@ export class StoreScene extends Phaser.Scene {
   // SABİT "REKLAM İZLE" DÜĞMESİ (her sekmede, sağ altta)
   // -------------------------------------------------------------------
   _buildAdButton() {
-    this.adBtn = button(this, 'REKLAM İZLE', AD_W, AD_H, () => this._onAdButton(), {
-      depth: 40, size: 13, fill: THEME.gold, audio: this.audio,
+    this.adBtn = button(this, 'REKLAM İZLE', AD_MAX_W, AD_H, () => this._onAdButton(), {
+      depth: 40, size: 14, fill: THEME.gold, audio: this.audio, wrap: true,
     });
     this._adState = '';
     // Revizyon 66: kalan hak küçük yazı (düğmenin altında)
@@ -10692,7 +10896,9 @@ export class StoreScene extends Phaser.Scene {
     const top = this._top();
     const y = top + (this._adY || 0) - this.scroll;
     const show = this.tab === 'tokens' && this._adY != null && y >= top && y + AD_H + 22 <= this.h;
-    this.adBtn.setPos(Math.round((this.w - AD_W) / 2), Math.round(y));
+    const aw = Math.min(AD_MAX_W, this.w - 24);
+    if (this.adBtn.w !== aw || this.adBtn.h !== AD_H) this.adBtn.resize(aw, AD_H);
+    this.adBtn.setPos(Math.round((this.w - aw) / 2), Math.round(y));
     if (this.adBtn.bg.setVisible) this.adBtn.bg.setVisible(show);
     if (this.adBtn.txt.setVisible) this.adBtn.txt.setVisible(show);
     if (this.adNote) {
@@ -10704,25 +10910,33 @@ export class StoreScene extends Phaser.Scene {
   /** Düğme metni / rengi güncel durumdan (kalan hak, Destekçi, limit) gelir. */
   _refreshAd() {
     if (!this.adBtn) return;
-    const s = this.ads ? this.ads.storeButtonState() : { state: 'disabled', reward: ADS.shopExitReward, used: 0, max: ADS.maxPerDay };
-    const key = `${s.state}|${s.used}|${s.reward}`;
+    let s = this.ads ? this.ads.storeButtonState() : { state: 'disabled', reward: ADS.shopExitReward, used: 0, max: ADS.maxPerDay };
+    // Revizyon B2a: sunucu 'ads' özelliğini kapattıysa (VANTAGE_FLAGS_OFF) düğme ÖNCEDEN gri (Destekçi ödülleri otomatik; onlara dokunulmaz)
+    if (this.world.isFeatureOff('ads') && s.state !== 'supporter') s = { ...s, state: 'off' };
+    const reset = timeLeftText(msUntilDayEnd(Date.now())); // Türkiye gece yarısı: sunucu sayacıyla aynı gün sınırı
+    const key = `${s.state}|${s.used}|${s.reward}|${reset}|${s.state === 'off' ? this.world.featureOffNote('ads') : ''}`; // B2c: gri nedeni (kapalı / bakım / bekleniyor) etikette
     this._adState = s.state;
+    const left = Math.max(0, (s.max || 0) - (s.used || 0));
     if (this.adNote) {
-      const left = Math.max(0, (s.max || 0) - (s.used || 0));
-      this.adNote.setText(s.state === 'supporter' ? 'Destekçi: ödüller otomatik' : s.state === 'disabled' ? '' : `Bugün kalan hak: ${left}`);
+      this.adNote.setText(
+        s.state === 'supporter' ? 'Destekçi: ödüller otomatik'
+          : s.state === 'disabled' || s.state === 'off' ? ''
+            : s.state === 'limit' ? 'Hak her gün Türkiye gece yarısı yenilenir'
+              : `Yenilenmesine ${reset}  •  Türkiye saati`
+      );
     }
     if (this._adKey === key) return;
     this._adKey = key;
     const b = this.adBtn;
     switch (s.state) {
       case 'ready':
-        b.setLabel(`REKLAM İZLE\n+${s.reward} JETON KAZAN  •  ${s.used}/${s.max}`);
+        b.setLabel(`REKLAM İZLE, +${s.reward} JETON KAZAN\nBugün kalan hak: ${left}/${s.max}`);
         b.setFill(THEME.gold);
         b.bg.setAlpha(1);
         b.txt.setAlpha(1);
         break;
       case 'limit':
-        b.setLabel(`LİMİT DOLDU  (${s.used}/${s.max})\nYarın yenilenir`);
+        b.setLabel(`LİMİT DOLDU  (${s.used}/${s.max})\nYenilenmesine ${reset}`);
         b.setFill(COLORS.btn);
         b.bg.setAlpha(0.7);
         b.txt.setAlpha(0.8);
@@ -10732,6 +10946,12 @@ export class StoreScene extends Phaser.Scene {
         b.setFill(COLORS.btnGood);
         b.bg.setAlpha(0.85);
         b.txt.setAlpha(1);
+        break;
+      case 'off':
+        b.setLabel(`REKLAM İZLE\n${this.world.featureOffNote('ads')}`);
+        b.setFill(COLORS.btn);
+        b.bg.setAlpha(0.6);
+        b.txt.setAlpha(0.7);
         break;
       default:
         b.setLabel('REKLAM İZLE\nŞu an hazır değil');
@@ -10744,6 +10964,7 @@ export class StoreScene extends Phaser.Scene {
 
   _onAdButton() {
     if (this._modal || this._busy) return;
+    if (this._blockedOff('ads')) return; // Revizyon B2a: gri düğme, ağ isteği yok
     const s = this.ads ? this.ads.storeButtonState().state : 'disabled';
     if (s === 'ready') { this._watchAd(); return; }
     if (s === 'supporter') this.toasts.show(ADS_REASON_TEXT.ads_removed, 'info');
@@ -10832,9 +11053,7 @@ export class StoreScene extends Phaser.Scene {
     let plateG = null;
     const plateH = plate(this, bg, { style: 'panel', accent: PAL.steel, register: (g) => { plateG = g; } });
     const gfx = this.add.graphics();
-    const emoji = this.add
-      .text(cw / 2, 6, '', { fontFamily: EMOJI_FONT, fontSize: '36px', resolution: RES })
-      .setOrigin(0.5, 0);
+    const emoji = makeEmblemGlyph(this, '', cw / 2, 32, 36, 0xffffff); // B2b-1: amblem simgesi (alan adı eski kodla uyumlu kalsın diye "emoji")
     const name = this.add
       .text(cw / 2, 54, '', {
         fontFamily: FONT, fontSize: `${fs(11)}px`, fontStyle: '500', color: THEME_CSS.text, align: 'center',
@@ -10951,7 +11170,7 @@ export class StoreScene extends Phaser.Scene {
     fitText(card.status, CW - 28);
 
     card.gfx.clear();
-    card.emoji.setFontSize(36).setPosition(CW / 2, 6);
+    card.emoji.setPosition(CW / 2, 32);
     if (!cos) {
       card.emoji.setVisible(false);
       const fx = CW / 2 - 38;
@@ -10966,7 +11185,8 @@ export class StoreScene extends Phaser.Scene {
     card.emoji.setVisible(false);
     if (item.type === 'emblem') {
       drawEmblemBadge(card.gfx, CW / 2, 32, 25, item.color, isPrestigeItem(item));
-      card.emoji.setFontSize(30).setPosition(CW / 2, 15).setText(item.icon).setVisible(true);
+      setEmblemGlyph(card.emoji, item.icon, emblemInk(item.color));
+      setEmblemGlyphSize(card.emoji, 32).setPosition(CW / 2, 32);
     } else if (item.type === 'border') {
       drawBorderPreview(card.gfx, 14, 8, CW - 28, 48, item.color);
     } else if (item.type === 'trail') {
@@ -11024,7 +11244,8 @@ export class StoreScene extends Phaser.Scene {
     card.plate.setAccent(done ? THEME.green : set.color);
     card.bg.setFillStyle(done ? OK_FILL : THEME.card, 1);
     this._setPrestige(card, set.ultra ? set.color : null); // ultra setler animasyonlu PRESTİJ çerçevesi alır
-    card.emoji.setText(set.icon).setFontSize(30).setPosition(SET_W / 2, 6).setVisible(true);
+    setEmblemGlyph(card.emoji, set.icon, emblemInk(set.color));
+    setEmblemGlyphSize(card.emoji, 34).setPosition(SET_W / 2, 22);
     card.name.setText(set.name).setPosition(SET_W / 2, 44).setVisible(true);
     card.sub.setText(`${have}/${total} parça`).setColor(THEME_CSS.textSoft).setPosition(SET_W / 2, 63);
 
@@ -11275,7 +11496,7 @@ export class StoreScene extends Phaser.Scene {
       const res = await w.equipCosmetic(item.type, equipped ? null : item.id);
       if (res && res.ok) {
         const selfOnly = SELF_ONLY_SLOTS.includes(item.type);
-        this.toasts.show(equipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca sen görürsün.' : 'Herkes görecek.'}`, 'good');
+        this.toasts.show(equipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca kendi ekranında görünür.' : 'Herkes görecek.'}`, 'good');
         return;
       }
       this.toasts.show(this._flagFailText(res, 'Kuşanılamadı.'), 'warn');
@@ -11286,6 +11507,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyCosmetic(item) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyCosmetic(item.id));
     if (!res || !res.ok) {
@@ -11330,12 +11552,14 @@ export class StoreScene extends Phaser.Scene {
       title: set.name,
       body: `${missing.length} eksik parça  •  ${exact(price)} Jeton\nTek tek: ${exact(full)} Jeton  (${exact(full - price)} Jeton tasarruf)\nHepsi satın alınır ve kuşanılır.`,
       confirmLabel: 'SETİ AL',
+      feature: 'shop',
       price,
       onConfirm: () => this._buySet(set),
     });
   }
 
   async _buySet(set) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyCosmeticSet(set.id));
     if (!res || !res.ok) {
@@ -11409,6 +11633,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyFlag(item) {
+    if (this._blockedOff('shop')) return;
     const w = this.world;
     const res = await this._runBusy('İşleniyor…', () => w.buyFlag(item.id));
     if (!res || !res.ok) {
@@ -11516,6 +11741,28 @@ export class StoreScene extends Phaser.Scene {
   // -------------------------------------------------------------------
   // IAP / REKLAM EYLEMLERİ
   // -------------------------------------------------------------------
+  /**
+   * Revizyon B2a: sunucu bu özelliği (offers | shop | ads) kapattıysa ağ isteği göndermeden sakin bildirim gösterir; true döner.
+   * Düğmeler zaten önceden gri çizilir; bu, griye dokunana nedenini söyler.
+   */
+  _blockedOff(flag) {
+    if (!this.world.isFeatureOff(flag)) return false;
+    this.toasts.show(this.world.featureOffText(flag), 'warn'); // Revizyon B2c: kapalı / bakımda / bilgi bekleniyor
+    return true;
+  }
+
+  /** Teklif satırı / kartı satın alınabilirse ve 'offers' kapalıysa: gri "ŞU AN KAPALI" hap (dokunuş bildirim gösterir). TOPLA / ALINDI / AKTİF dokunulmaz. */
+  _offersOff(o, fillKey) {
+    if (!this.world.isFeatureOff('offers') || !/^(YENİLE\s+)?\$/.test(o.pill || '')) return o;
+    return { ...o, pill: this.world.featureOffLabel('offers'), [fillKey]: COLORS.btn, enabled: false, fn: () => { this._blockedOff('offers'); } };
+  }
+
+  /** Jeton paketi hapı: 'shop' kapalıysa gri "ŞU AN KAPALI", değilse fiyat. */
+  _packPill(x, y, w, h, pkg) {
+    if (this.world.isFeatureOff('shop')) this._pill(x, y, w, h, this.world.featureOffLabel('shop'), COLORS.btn, false);
+    else this._pill(x, y, w, h, `$${pkg.priceUSD.toFixed(2)}`, COLORS.btnActive);
+  }
+
   async _runBusy(label, fn) {
     if (this._busy) return null;
     this._showBusy(label);
@@ -11527,6 +11774,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyPackage(pkg) {
+    if (this._blockedOff('shop')) return;
     if (this._guestGate(() => this._buyPackage(pkg))) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseTokens(pkg.id));
     if (!res) return;
@@ -11540,6 +11788,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _buyRemoveAds() {
+    if (this._blockedOff('shop')) return;
     if (this._guestGate(() => this._buyRemoveAds())) return;
     const res = await this._runBusy('İşleniyor…', () => this.iap.purchaseRemoveAds());
     if (!res) return;
@@ -11552,6 +11801,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   async _watchAd() {
+    if (this._blockedOff('ads')) return;
     if (!this.ads || !this.ads.canWatch()) {
       this.toasts.show(ADS_REASON_TEXT.daily_limit, 'warn');
       return;
@@ -11589,11 +11839,11 @@ export class StoreScene extends Phaser.Scene {
       this._buyFrom = null;
       this._dailyChest(res);
       this.toasts.show(
-        `+${res.tokens} Jeton günlük ödül${res.supporterBonus ? ` (Destekçi bonusu dahil)` : ''}! Gün ${res.day}/${res.cycle}.`,
+        `+${res.tokens} Jeton günlük ödül${res.supporterBonus ? ` (Destekçi bonusu dahil)` : ''}. Gün ${res.day}/${res.cycle}.`,
         'good'
       );
     } else if (res.reason === 'already_claimed') {
-      this.toasts.show('Bugünkü ödülü zaten topladın.', 'info');
+      this.toasts.show('Bugünkü ödül zaten toplandı.', 'info');
       this.world.network.refreshAccount();
     } else {
       this.toasts.show(this._flagFailText(res, 'Ödül alınamadı.'), 'warn');
@@ -11677,12 +11927,12 @@ export class StoreScene extends Phaser.Scene {
     return price > 0 && runtime.bigSpend > 0 && price >= runtime.bigSpend;
   }
 
-  _confirm({ title, body, confirmLabel, cancelLabel = 'VAZGEÇ', flag = null, price = 0, onConfirm }) {
+  _confirm({ title, body, confirmLabel, cancelLabel = 'VAZGEÇ', flag = null, price = 0, feature = null, onConfirm }) {
     this._closeModal();
     const big = this._isBigSpend(price);
     if (big) {
       const have = this.world.profile.tokens;
-      body += `\n\nBÜYÜK HARCAMA: bakiyen ${have} -> ${Math.max(0, have - price)} Jeton olur.`;
+      body += `\n\nBÜYÜK HARCAMA: bakiye ${have} -> ${Math.max(0, have - price)} Jeton olur.`;
     }
     const W = this.w;
     const H = this.h;
@@ -11712,10 +11962,14 @@ export class StoreScene extends Phaser.Scene {
     add(text(this, W / 2, by, body, 14, THEME_CSS.text, false, 82)).setOrigin(0.5, 0).setAlign('center');
 
     const bw = Math.floor((pw - 36) / 2);
+    // Revizyon B2a: `feature` kapalıysa (VANTAGE_FLAGS_OFF) onay düğmesi ÖNCEDEN gri; dokunuş pencereyi kapatmaz, nedeni söyler
+    const featureOff = !!feature && this.world.isFeatureOff(feature);
     const yes = add(button(this, confirmLabel, bw, 42, () => {
+      if (featureOff) { this._blockedOff(feature); return; }
       this._closeModal();
       onConfirm();
     }, { depth: 83, fill: big ? COLORS.btnDanger : COLORS.btnGood, size: 14, audio: this.audio }));
+    if (featureOff) dimOff(yes);
     const no = add(button(this, cancelLabel, bw, 42, () => this._closeModal(), {
       depth: 83, size: 14, audio: this.audio,
     }));
@@ -11750,7 +12004,7 @@ export class StoreScene extends Phaser.Scene {
     plate(this, needPanel, { style: 'panel', accent: PAL.danger });
 
     add(title_(this, W / 2, py + 14, 'JETONUN YETMİYOR', 20, THEME_CSS.redSoft, 82)).setOrigin(0.5, 0);
-    add(text(this, W / 2, py + 48, `${name}: ${exact(price)} Jeton\nBakiyen: ${exact(this.world.profile.tokens)}  •  Eksik: ${exact(short)} Jeton`, 14, THEME_CSS.text, false, 82))
+    add(text(this, W / 2, py + 48, `${name}: ${exact(price)} Jeton\nBakiye: ${exact(this.world.profile.tokens)}  •  Eksik: ${exact(short)} Jeton`, 14, THEME_CSS.text, false, 82))
       .setOrigin(0.5, 0).setAlign('center');
     if (pkg) {
       add(text(this, W / 2, py + 100, `Önerilen: ${exact(pkg.total)} Jeton  (${'$'}${pkg.priceUSD.toFixed(2)})`, 13, THEME_CSS.greenSoft, true, 82)).setOrigin(0.5, 0);
@@ -11768,10 +12022,13 @@ export class StoreScene extends Phaser.Scene {
     buy.setPos(px + 12, rowY);
     no.setPos(px + 24 + bw, rowY);
     if (canAd) {
+      const adsOff = this.world.isFeatureOff('ads'); // Revizyon B2a: kapalıysa önceden gri; dokunuş pencereyi kapatmaz
       const ad = add(button(this, `REKLAM İZLE  +${ADS.shopExitReward} JETON`, pw - 24, 38, () => {
+        if (adsOff) { this._blockedOff('ads'); return; }
         this._closeModal();
         this._watchAd();
       }, { depth: 83, fill: COLORS.btnGood, size: 13, audio: this.audio }));
+      if (adsOff) dimOff(ad);
       ad.setPos(px + 12, rowY + 52);
     }
 
@@ -11873,7 +12130,7 @@ export class StoreScene extends Phaser.Scene {
     else if (owned) {
       const fresh = this._justBought === item.id;
       add(text(this, cx, rowY, fresh ? 'SATIN ALINDI' : 'ALINDI', 18, fresh ? THEME_CSS.greenSoft : THEME_CSS.textSoft, true, 82)).setOrigin(0.5, 0);
-      if (fresh) add(text(this, cx, rowY + 26, 'Kuşanmak için KUŞAN\'a bas; şu an kuşandığın ürün değişmez.', 12, THEME_CSS.textDim, false, 82)).setOrigin(0.5, 0);
+      if (fresh) add(text(this, cx, rowY + 26, 'Kuşanmak için KUŞAN\'a bas; şu an kuşanılan ürün değişmez.', 12, THEME_CSS.textDim, false, 82)).setOrigin(0.5, 0);
     }
     else if (earn) add(text(this, cx, rowY, `KAZAN: ${earn}`, 15, THEME_CSS.iceSoft, true, 82)).setOrigin(0.5, 0);
     else if (lock) add(text(this, cx, rowY, lock, 15, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
@@ -11896,7 +12153,10 @@ export class StoreScene extends Phaser.Scene {
     const close = add(button(this, 'KAPAT', owner ? Math.floor((pw - 36) / 2) : pw - 24, 42, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     if (owner) {
       const bw = Math.floor((pw - 36) / 2);
+      // Revizyon B2a: satın alma ('buy' / 'need' -> Jeton paketleri) sunucuca kapalıysa düğme ÖNCEDEN gri; KUŞAN / ÇIKAR etkilenmez
+      const shopOff = (owner === 'buy' || owner === 'need') && this.world.isFeatureOff('shop');
       const act = add(button(this, labels[owner], bw, 42, () => {
+        if (shopOff) { this._blockedOff('shop'); return; }
         this._buyFrom = { x: cx, y: areaY + areaH / 2 };
         this._closeModal();
         if (owner === 'buy') this._buyGate(item, price);
@@ -11907,6 +12167,7 @@ export class StoreScene extends Phaser.Scene {
           this._setTab('tokens');
         }
       }, { depth: 83, fill: owner === 'need' ? THEME.gold : COLORS.btnGood, size: 14, audio: this.audio }));
+      if (shopOff) dimOff(act);
       act.setPos(px + 12, by);
       close.setPos(px + 24 + bw, by);
     } else {
@@ -11927,6 +12188,7 @@ export class StoreScene extends Phaser.Scene {
       title: t ? `${t.short} Satın Al` : 'Bayrak Satın Al',
       body: `${item.name}\n${rarityOf(item).label}  •  ${exact(price)} Jeton${t ? `\n${t.help}` : ''}`,
       confirmLabel: 'SATIN AL',
+      feature: 'shop',
       flag: cos ? null : item,
       price,
       onConfirm: go,
@@ -12147,6 +12409,7 @@ export class StoreScene extends Phaser.Scene {
   }
 
   update(time, delta) {
+    if (this.adBtn && time - (this._adTick || 0) > 30000) { this._adTick = time; this._refreshAd(); } // yenilenme sayacı dakikada bir değişir (≤3 Hz kuralı)
     // Atalet
     if (!this._drag && Math.abs(this.vel) > 0.4) {
       this.scroll += this.vel * (delta / 16);
@@ -12198,6 +12461,8 @@ cat > "js/systems/AI.js" << '__VANTAGE_EOF__'
 //   1) 0-2 dk    : Uykuda (hiçbir şey yapmaz)
 //   2) 2-4 dk    : Yavaş büyüme (sadece sahipsiz toprağa, düşük yüzdeyle)
 //   3) Aktif saldırı ve genişleme: bot başına 3:30-5:00 arasında başlar (Revizyon 85; hepsi aynı anda uyanmaz)
+//      Revizyon B2a (2-B): odada ilk 3 maçını oynayan (yeni) oyuncu varsa aktif aşama NOMİNAL 4:00 yerine 6:00'da başlar (bot başına 5:30-7:00;
+//      kişilik farkları korunur). YALNIZCA zaman kayar: altın / asker / hız bonusu YOKTUR (setNewcomerDelay).
 //
 // Revizyon 85: 4 kişilik (Saldırgan / Savunmacı / Ekonomist / Fırsatçı) + nötr (devralınan oyuncu, eski yedek). Kişilik yalnızca KARAR
 // ağırlıklarını değiştirir; altın / asker / hız bonusu YOKTUR. Bir botun karar hatası tick'i düşürmez (tick içinde yakalanır).
@@ -12205,9 +12470,8 @@ cat > "js/systems/AI.js" << '__VANTAGE_EOF__'
 // Performans: AI karar döngüsü seyrek çalışır. Ekranda olmayan AI'lar
 // 3 saniyede bir, ekranda olanlar 1 saniyede bir düşünür.
 // =====================================================================
-import { PASSIVE_TRIBES, BUILDINGS, buildingCost } from '../config.js';
+import { PASSIVE_TRIBES, buildingCost } from '../config.js';
 import {
-  GameMap,
   OWNER,
   TERRAIN,
   MAP_SIZE,
@@ -12215,10 +12479,18 @@ import {
   isTribeOwner,
   mulberry32,
 } from './Map.js';
-import { TroopSystem, OWNER_KIND, TROOP_CONFIG } from './Troops.js';
-import { Combat, COMBAT_CONFIG } from './Combat.js';
+import { OWNER_KIND } from './Troops.js';
 
 export const AI_PHASE = Object.freeze({ DORMANT: 1, SLOW_GROWTH: 2, ACTIVE: 3 });
+
+/**
+ * Revizyon B2a (2-B): yeni oyuncu koruması. Odada SAYILAN maçı `matches`'ten az olan insan varsa botların aktif aşaması geç başlar
+ * (nominal 4:00 -> `activeStartMs`). Altın / asker / hız bonusu YOK; yalnızca saldırıya geçiş gecikir. Karar sunucudadır (server.js createGame).
+ */
+export const NEWCOMER_AI = Object.freeze({
+  matches: 3,                    // sayılan (eğitim / özel / terk edilen hariç) maç sayısı eşiği: bu kadar maç oynayan artık yeni değildir
+  activeStartMs: 6 * 60 * 1000,  // yeni oyuncu odasında nominal aktif aşama başlangıcı
+});
 
 export const AI_BEHAVIOR = Object.freeze({
   slowGrowthStartMs: 2 * 60 * 1000,  // 2. dakika
@@ -12230,7 +12502,7 @@ export const AI_BEHAVIOR = Object.freeze({
   thinkJitter: 0.15,
   slowPhaseIntervalMultiplier: 2,
 
-  tribeSpawnMinDistance: 9,   // Revizyon 44: harita 380x150 (eskiden 6)
+  tribeSpawnMinDistance: 9,   // Revizyon 44 (harita 380x150 iken; B haritasında 600x240 aynı değer geçerli) (eskiden 6)
   tribeClaimRadius: 2,
   commanderSpawnMinDistance: 14,  // Revizyon 45 (R44: 12; eskiden 7): en-iyi-aday örneklemesiyle birlikte düzgün dağılım
   commanderClaimRadius: 4,   // 4: 5x5 Füze Silosu başlangıç bölgesine sığar
@@ -12250,32 +12522,33 @@ export const AI_BEHAVIOR = Object.freeze({
 //   cautionShift    : + ise güçlü komşudan daha çok kaçınır, - ise cesur
 //   neutralBonus / tribeBonus / traitorBonus / weakWeight : hedef puanı ağırlıkları
 //   buildIntervalScale, cityCap, portCap, postCap          : inşa temposu ve üst sınırlar (fiyat merdiveni yine geçerlidir)
+//   factoryCap, factoryPerCity (Revizyon B2b-5)            : Fabrika sayısı hedefi = min(factoryCap, ceil(Şehir sayısı x factoryPerCity)); 0 = Fabrika kurmaz
 // ---------------------------------------------------------------------
 export const AI_PERSONALITIES = Object.freeze({
   neutral: Object.freeze({
     id: 'neutral', label: 'Dengeli', aggression: [0.7, 0.7], activeAt: [4 * 60 * 1000, 4 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 0, tribeBonus: 0, traitorBonus: 0, weakWeight: 1,
-    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 6,
+    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 6, factoryCap: 0, factoryPerCity: 0,
   }),
   aggressive: Object.freeze({
     id: 'aggressive', label: 'Saldırgan', aggression: [0.75, 0.95], activeAt: [3.5 * 60 * 1000, 4 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 10, tribeBonus: 10, traitorBonus: 10, weakWeight: 1,
-    buildIntervalScale: 1.1, cityCap: 4, portCap: 1, postCap: 4,
+    buildIntervalScale: 1.1, cityCap: 4, portCap: 1, postCap: 4, factoryCap: 0, factoryPerCity: 0,
   }),
   defensive: Object.freeze({
     id: 'defensive', label: 'Savunmacı', aggression: [0.55, 0.7], activeAt: [4.25 * 60 * 1000, 5 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0.05, cautionShift: 0.1, neutralBonus: 10, tribeBonus: 0, traitorBonus: 0, weakWeight: 1,
-    buildIntervalScale: 0.9, cityCap: 4, portCap: 1, postCap: 6,
+    buildIntervalScale: 0.9, cityCap: 4, portCap: 1, postCap: 6, factoryCap: 0, factoryPerCity: 0,
   }),
   economist: Object.freeze({
     id: 'economist', label: 'Ekonomist', aggression: [0.55, 0.75], activeAt: [4 * 60 * 1000, 5 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0.05, cautionShift: 0.05, neutralBonus: 10, tribeBonus: 0, traitorBonus: 0, weakWeight: 0.9,
-    buildIntervalScale: 0.85, cityCap: 4, portCap: 1, postCap: 5,
+    buildIntervalScale: 0.85, cityCap: 4, portCap: 1, postCap: 5, factoryCap: 2, factoryPerCity: 0.5,
   }),
   opportunist: Object.freeze({
     id: 'opportunist', label: 'Fırsatçı', aggression: [0.65, 0.9], activeAt: [3.75 * 60 * 1000, 4.75 * 60 * 1000],
     maxActiveDelta: 0, reserveShift: 0, cautionShift: 0, neutralBonus: 0, tribeBonus: 15, traitorBonus: 20, weakWeight: 1.3,
-    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 5,
+    buildIntervalScale: 1, cityCap: 4, portCap: 1, postCap: 5, factoryCap: 0, factoryPerCity: 0,
   }),
 });
 /** Atama sırası (4 kişilik takım; "neutral" atanmaz). */
@@ -12311,6 +12584,7 @@ export class AIManager {
     // araziye yavaşça genişler, oyunculara / kabilelere saldırmaz, bina kurmaz, çıkarma yapmaz.
     this.safeMode = false;
     this.passive = false; // Revizyon 57: eğitimde botlar HİÇBİR şey yapmaz (ne saldırı ne genişleme)
+    this.activeShiftMs = 0; // Revizyon B2a: yeni oyuncu odasında aktif aşama kayması (setNewcomerDelay); 0 = normal oda
   }
 
   // -------------------------------------------------------------------
@@ -12335,14 +12609,17 @@ export class AIManager {
   }
 
   /** Boş slotları dolduracak AI Komutanları yerleştirir ve yönetime alır. */
-  setupCommanders(ownerIds, excludeTiles = []) {
+  setupCommanders(ownerIds, excludeTiles = [], presetTiles = null) {
     const cfg = AI_BEHAVIOR;
-    const tiles = this.map.findSpawnTiles(
-      ownerIds.length,
-      cfg.commanderSpawnMinDistance,
-      this.rng,
-      excludeTiles
-    );
+    // Revizyon E: simetrik dağılım (spawnLayout.js) hazır bot karoları verirse onlar kullanılır; yoksa eski en-iyi-aday yöntemi
+    const tiles = presetTiles && presetTiles.length >= ownerIds.length
+      ? presetTiles
+      : this.map.findSpawnTiles(
+        ownerIds.length,
+        cfg.commanderSpawnMinDistance,
+        this.rng,
+        excludeTiles
+      );
     const placed = [];
     ownerIds.forEach((owner, i) => {
       if (i >= tiles.length) return;
@@ -12366,7 +12643,7 @@ export class AIManager {
     }
     const P = AI_PERSONALITIES[pid];
     const between = (r) => r[0] + this.rng() * (r[1] - r[0]);
-    const activeAt = between(P.activeAt);
+    const activeAt = between(P.activeAt) + this.activeShiftMs;
     this.commanders.set(owner, {
       owner,
       personality: pid,
@@ -12402,6 +12679,7 @@ export class AIManager {
   exportState() {
     return {
       elapsedMs: this.elapsedMs,
+      activeShiftMs: this.activeShiftMs,
       tribes: this.tribes.map((t) => ({ owner: t.owner, name: t.name, tile: t.tile })),
       commanders: [...this.commanders.values()].map((c) => ({ ...c })),
     };
@@ -12411,6 +12689,7 @@ export class AIManager {
   importState(s) {
     const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
     this.elapsedMs = num(s && s.elapsedMs);
+    this.activeShiftMs = Math.max(0, Math.min(10 * 60 * 1000, num(s && s.activeShiftMs))); // eski yedek: 0
     this.tribes = [];
     this.commanders = new Map();
     for (const t of (s && Array.isArray(s.tribes) ? s.tribes : [])) {
@@ -12422,7 +12701,7 @@ export class AIManager {
         owner: c.owner,
         personality: AI_PERSONALITIES[c.personality] ? c.personality : 'neutral', // eski yedek: nötr
         aggression: num(c.aggression, 0.7),
-        activeAt: num(c.activeAt, AI_BEHAVIOR.activeStartMs),
+        activeAt: num(c.activeAt, AI_BEHAVIOR.activeStartMs + this.activeShiftMs),
         nextThinkAt: num(c.nextThinkAt),
         nextBuildAt: num(c.nextBuildAt),
         nextNavalAt: num(c.nextNavalAt),
@@ -12441,10 +12720,16 @@ export class AIManager {
   /** Eğitim: tamamen pasif komutanlar (düşünmezler). */
   setPassive(on) { this.passive = !!on; }
 
+  /**
+   * Yeni oyuncu odası (Revizyon B2a, 2-B): aktif aşama nominal 4:00 yerine 6:00'da başlar (kayma = NEWCOMER_AI.activeStartMs - activeStartMs).
+   * Komutanlar EKLENMEDEN ÖNCE çağrılmalıdır (activeAt eklenirken hesaplanır). Altın / asker / hız bonusu VERMEZ.
+   */
+  setNewcomerDelay(on) { this.activeShiftMs = on ? Math.max(0, NEWCOMER_AI.activeStartMs - AI_BEHAVIOR.activeStartMs) : 0; }
+
   getPhase() {
     if (this.safeMode && this.elapsedMs >= AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.SLOW_GROWTH;
     if (this.elapsedMs < AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.DORMANT;
-    if (this.elapsedMs < AI_BEHAVIOR.activeStartMs) return AI_PHASE.SLOW_GROWTH;
+    if (this.elapsedMs < AI_BEHAVIOR.activeStartMs + this.activeShiftMs) return AI_PHASE.SLOW_GROWTH;
     return AI_PHASE.ACTIVE;
   }
 
@@ -12455,7 +12740,7 @@ export class AIManager {
   getPhaseFor(ent) {
     if (this.elapsedMs < AI_BEHAVIOR.slowGrowthStartMs) return AI_PHASE.DORMANT;
     if (this.safeMode) return AI_PHASE.SLOW_GROWTH;
-    return this.elapsedMs < (Number.isFinite(ent.activeAt) ? ent.activeAt : AI_BEHAVIOR.activeStartMs) ? AI_PHASE.SLOW_GROWTH : AI_PHASE.ACTIVE;
+    return this.elapsedMs < (Number.isFinite(ent.activeAt) ? ent.activeAt : AI_BEHAVIOR.activeStartMs + this.activeShiftMs) ? AI_PHASE.SLOW_GROWTH : AI_PHASE.ACTIVE;
   }
 
   tick(dtSeconds) {
@@ -12636,7 +12921,12 @@ export class AIManager {
 
     // Fiyat merdiveni nedeniyle sınırlar: en çok 4 Şehir, 1 Liman, 6 Savunma Karakolu
     const wantOrder = [];
-    if (map.countBuildings(owner, 'CITY') < P.cityCap) wantOrder.push('CITY');
+    // Revizyon B2b-5: Fabrika (yalnızca factoryCap > 0 olan kişilik: Ekonomist). Hedef Şehir sayısıyla orantılıdır; ilk Şehirden
+    // sonra devreye girer ve bir sonraki Şehirden ÖNCE sıraya konur (Şehir kamyon gelirini Fabrikadan alır). Fiyat merdiveni geçerlidir.
+    const cities = map.countBuildings(owner, 'CITY');
+    const factoryWant = P.factoryCap > 0 ? Math.min(P.factoryCap, Math.ceil(cities * P.factoryPerCity)) : 0;
+    if (map.countBuildings(owner, 'FACTORY') < factoryWant) wantOrder.push('FACTORY');
+    if (cities < P.cityCap) wantOrder.push('CITY');
     if (map.countBuildings(owner, 'PORT') < P.portCap) wantOrder.push('PORT');
     if (map.countBuildings(owner, 'DEFENSE_POST') < P.postCap) wantOrder.push('DEFENSE_POST');
 
@@ -12676,18 +12966,8 @@ cat > "js/systems/Auth.js" << '__VANTAGE_EOF__'
 import { STORE_CONFIG, NET_EVENTS } from '../config.js';
 import { COMMON } from '../i18n/tr.js';
 import { Emitter } from './Emitter.js';
-import { DEV_TOOLS } from '../utils/DevTools.js';
+import { resolveServiceMode } from '../utils/DevTools.js';
 import { createTestAuthProvider } from '../utils/TestProviders.js';
-
-/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek sağlayıcı bağlanana kadar "beklemede"). */
-function resolveMode() {
-  if (!DEV_TOOLS) return 'live';
-  try {
-    const env = import.meta.env;
-    if (env && env.VITE_AUTH_MODE) return env.VITE_AUTH_MODE;
-  } catch (_) { /* Vite dışı ortam */ }
-  return 'test';
-}
 
 export const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
 
@@ -12756,7 +13036,7 @@ export class AuthService extends Emitter {
   constructor(world, options = {}) {
     super();
     this.world = world;
-    this.mode = options.mode || resolveMode();
+    this.mode = options.mode || resolveServiceMode('VITE_AUTH_MODE');
     // Gerçek Google / Apple girişi mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
     this.provider = this.mode === 'test' ? createTestAuthProvider() : null;
     this._busy = false;
@@ -13025,7 +13305,7 @@ import {
   unpackPending,
 } from './Map.js';
 import { Emitter, NET_STATUS } from './Emitter.js';
-import { TR, ALERTS } from '../i18n/tr.js';
+import { TR, ALERTS, COMMON } from '../i18n/tr.js';
 import { COMBAT_CONFIG, neutralPackagePlan, neutralPackageTiles } from './Combat.js';
 import { TRADE_CONFIG, warshipStationCheck } from './Trade.js';
 import { runtime } from '../ui/UiRuntime.js';
@@ -13142,6 +13422,7 @@ const DEFAULT_PROFILE = Object.freeze({
   name: 'Komutan',
   nameChanges: 0,            // sunucudaki isim değişikliği sayısı (ilki ücretsiz; Revizyon 35)
   nameChangeCost: 0,         // sıradaki isim değişikliğinin Jeton bedeli (sunucu bildirir)
+  friendInCount: 0,          // yanıt bekleyen gelen arkadaş isteği sayısı (sunucu bildirir; menü SOSYAL rozeti, Revizyon B2b-4)
   xp: 0,
   tokens: 0,
   ownedFlags: [],            // satın alınan bayrak ID'leri
@@ -13227,6 +13508,13 @@ function loadProfile() {
 // ---------------------------------------------------------------------
 // CLIENT WORLD
 // ---------------------------------------------------------------------
+/**
+ * Revizyon B2c-1: sunucuda BAKIM açıkken reddedilen YENİ eylemler (server/server.js: joinLobby + partyLiveBlock = 'play' / 'ranked';
+ * denyAck = 'ads' / 'offers' / 'shop'). 'bombs' (havadaki bomba / maç içi) ve 'link' (hesap bağlama) bakımda AÇIK kalır.
+ * 'play' bir sunucu bayrağı değil, istemci takma adıdır: yeni maç / eğitim / lobi başlatma.
+ */
+export const LIVE_MAINTENANCE_BLOCKS = Object.freeze(['play', 'ranked', 'shop', 'offers', 'ads']);
+
 export class ClientWorld extends Emitter {
   /** @param {import('./Network.js').Network} network */
   constructor(network) {
@@ -13246,6 +13534,7 @@ export class ClientWorld extends Emitter {
     this.lastLostTile = new Int32Array(256).fill(-1); // sahip -> kaybettiği son karo
     this.you = null;
     this.live = { off: [], maintenance: false, message: '' }; // Revizyon 86: sunucudan gelen kapalı özellikler / bakım
+    this.liveKnown = false; // Revizyon B2c-3: hello cevabı (hesap durumu) gelene kadar canlı bayrak bilgisi YOK: bayrağa bağlı düğmeler pasif / gri
     this.updateRequired = null;
 
     // Sahip tablosu (0..255)
@@ -13351,7 +13640,14 @@ export class ClientWorld extends Emitter {
     if (p && p.ok && p.live && typeof p.live === 'object') {
       const off = Array.isArray(p.live.off) ? p.live.off.filter((x) => typeof x === 'string').slice(0, 12) : [];
       const m = p.live.maintenance && p.live.maintenance.on === true;
-      this.live = { off, maintenance: m, message: m && typeof p.live.maintenance.msg === 'string' ? p.live.maintenance.msg.slice(0, 120) : '' };
+      const next = { off, maintenance: m, message: m && typeof p.live.maintenance.msg === 'string' ? p.live.maintenance.msg.slice(0, 120) : '' };
+      const changed = !this.liveKnown || next.maintenance !== this.live.maintenance || next.message !== this.live.message || next.off.join(',') !== this.live.off.join(',');
+      this.live = next;
+      this.liveKnown = true;
+      if (changed) this.emit('live', this.live); // B2c: yalnızca değişince (her cüzdan yenilemesinde sahneler yeniden çizilmez)
+    } else if (p && p.ok && !this.liveKnown) {
+      // Eski sunucu (live alanı yok): hesap durumu geldi, bilgi "hepsi açık" varsayılır; yine de bir kez bildirilir
+      this.liveKnown = true;
       this.emit('live', this.live);
     }
     // Sunucu hesap açmayı / doğrulamayı sınırladı (IP sınırı, hız sınırı): oyuncuya kısa bir bildirim
@@ -13387,6 +13683,7 @@ export class ClientWorld extends Emitter {
       adsWatched: w.adsWatched,
       xpBoost: w.xpBoost || { date: '', count: 0 },
       loginClaimedToday: !!w.loginClaimedToday,
+      friendInCount: Number.isInteger(w.friendInCount) ? Math.max(0, Math.min(99, w.friendInCount)) : 0, // Revizyon B2b-4: menü sosyal rozeti
       loginDay: w.loginDay || 0,
       authBonusClaimed: w.authBonusClaimed,
       recoverySet: w.recoverySet === true,
@@ -13442,6 +13739,53 @@ export class ClientWorld extends Emitter {
   markTutorialDone() {
     const k = this._tutKey();
     try { if (k && typeof localStorage !== 'undefined') localStorage.setItem(k, '1'); } catch (e) { /* depolama kapalı: sunucu bayrağı yeterli */ }
+  }
+
+  /**
+   * Revizyon B2a: sunucu bu özelliği kapattı mı (VANTAGE_FLAGS_OFF: offers | ads | ranked | shop | bombs | link)? Hello cevabındaki `live.off`
+   * listesine bakar (ağ isteği yok). Eski sunucuda liste yoktur: hepsi açık sayılır. Düğmeler bununla ÖNCEDEN gri çizilir; reddetme metni beklenmez.
+   */
+  isFeatureOff(flag) {
+    return this.featureState(flag) !== 'open';
+  }
+
+  /**
+   * Revizyon B2c: bayrağa bağlı bir düğmenin durumu (ağ isteği yok):
+   *   'unknown'     : hello cevabı henüz gelmedi (ya da bağlantı koptu) -> bilgi yok, düğme pasif / gri (B2c-3)
+   *   'maintenance' : sunucu bakımda ve bu eylem bakımda reddedilir (B2c-1; bkz. LIVE_MAINTENANCE_BLOCKS)
+   *   'off'         : sunucu bu özelliği kapattı (live.off; B2a)
+   *   'open'        : açık
+   * Bakım ayrı bayraktır (live.off kapsamaz); öncelik: unknown > maintenance > off.
+   */
+  featureState(flag) {
+    if (!this.liveKnown) return 'unknown';
+    const live = this.live || {};
+    if (live.maintenance === true && LIVE_MAINTENANCE_BLOCKS.includes(flag)) return 'maintenance';
+    if (Array.isArray(live.off) && live.off.includes(flag)) return 'off';
+    return 'open';
+  }
+
+  /** Gri düğmeye dokununca gösterilen sakin metin (durumdan): bakım / bilgi bekleniyor / kapalı. */
+  featureOffText(flag) {
+    const st = this.featureState(flag);
+    if (st === 'maintenance') {
+      const m = this.live && typeof this.live.message === 'string' ? this.live.message.trim() : '';
+      return m && m !== COMMON.maintenance ? `${COMMON.server_maintenance} ${m}` : COMMON.server_maintenance; // sunucunun özel mesajı varsa eklenir
+    }
+    if (st === 'unknown') return COMMON.server_connecting;
+    return COMMON.feature_disabled;
+  }
+
+  /** Gri düğme / hap üzerindeki kısa etiket (durumdan). */
+  featureOffLabel(flag) {
+    const st = this.featureState(flag);
+    return st === 'maintenance' ? 'BAKIMDA' : st === 'unknown' ? 'BEKLENİYOR' : 'ŞU AN KAPALI';
+  }
+
+  /** Gri düğmenin ikinci satırındaki kısa not (ör. reklam düğmesi): durumdan. */
+  featureOffNote(flag) {
+    const st = this.featureState(flag);
+    return st === 'maintenance' ? 'Sunucu bakımda' : st === 'unknown' ? 'Bilgi bekleniyor' : 'Şu an kapalı';
   }
 
   /** Eğitimi ATLA (Revizyon 57): sunucu bayrağı kapatır, ödül VERİLMEZ. */
@@ -13660,6 +14004,12 @@ export class ClientWorld extends Emitter {
       this._lbCache.set(`${category}:${scope}`, { t: now, res: out });
     }
     return out;
+  }
+
+  /** Revizyon B2b-4: yanıt bekleyen gelen arkadaş isteği sayısı (sunucu cüzdanından; menü SOSYAL rozeti). */
+  getFriendInCount() {
+    const n = this.profile && this.profile.friendInCount;
+    return Number.isInteger(n) && n > 0 ? Math.min(99, n) : 0;
   }
 
   /** Toplanmayı bekleyen sezon kademesi sayısı (menü rozeti). */
@@ -13903,6 +14253,8 @@ export class ClientWorld extends Emitter {
     const n = this.network;
     n.on('status', (status, info) => {
       if (status !== 'connected') this._partySynced = false; // bağlantı yenilenince lobi durumu yeniden istenir
+      // Revizyon B2c-3: bağlantı koptu / yenileniyor -> canlı bayrak bilgisi eskidi; yeni hello cevabı gelene kadar bayrağa bağlı düğmeler gri
+      if (status !== 'connected' && this.liveKnown) { this.liveKnown = false; this.emit('live', this.live); }
       this.emit('connection', status, info);
     });
     n.on('sessionLost', () => {
@@ -15260,7 +15612,6 @@ cat > "js/systems/Combat.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import { GAME_RULES, DIPLOMACY, BOMBS, conquestRatioMultiplier, neutralConquestGold, neutralGoldMultiplier } from '../config.js';
 import {
-  GameMap,
   OWNER,
   TERRAIN,
   BUILDING_CODE,
@@ -15269,7 +15620,7 @@ import {
   isPlayerOwner,
   OWNER_ARRAY_SIZE,
 } from './Map.js';
-import { TroopSystem, OWNER_KIND } from './Troops.js';
+import { OWNER_KIND } from './Troops.js';
 import { ConstructionSystem } from './Construction.js';
 import { seaRoute } from './SeaPath.js';
 
@@ -15442,7 +15793,6 @@ export const COMBAT_CONFIG = Object.freeze({
 
   diplomacy: Object.freeze({
     ceasefireMs: DIPLOMACY.ceasefireMs,                    // ateşkes süresi moda göre: normal 90 sn, ranked 120 sn (Revizyon 29)
-    allianceDurationMs: DIPLOMACY.ceasefireMs.casual,      // (eski ad) varsayılan = normal mod süresi
     proposalTtlMs: DIPLOMACY.proposalTtlMs,                // teklif 20 sn geçerli
     reproposeCooldownMs: DIPLOMACY.reproposeCooldownMs,    // aynı oyuncuya yeniden teklif için 60 sn bekleme
     maxCeasefires: DIPLOMACY.maxCeasefires,                // eşzamanlı en çok 2 ateşkes (her iki taraf için)
@@ -17066,21 +17416,8 @@ import { COMMON } from '../i18n/tr.js';
 import { SEASON_PREMIUM } from '../data/season.js';
 import { isOfferProduct, offerProduct } from '../data/offers.js';
 import { Emitter } from './Emitter.js';
-import { DEV_TOOLS } from '../utils/DevTools.js';
+import { resolveServiceMode } from '../utils/DevTools.js';
 import { createTestIapProvider } from '../utils/TestProviders.js';
-
-/**
- * Servis modu. ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_IAP_MODE=test bile olsa 'test' SEÇİLMEZ: 'live' döner
- * (gerçek sağlayıcı henüz bağlı değil => servis "beklemede", satın alma düğmeleri "bu sürümde etkin değil" der).
- */
-function resolveMode() {
-  if (!DEV_TOOLS) return 'live';
-  try {
-    const env = import.meta.env;
-    if (env && env.VITE_IAP_MODE) return env.VITE_IAP_MODE;
-  } catch (_) { /* Vite dışı ortam */ }
-  return 'test';
-}
 
 export const IAP_REASON_TEXT = Object.freeze({
   cancelled: 'Satın alma iptal edildi.',
@@ -17120,7 +17457,7 @@ export class IAPService extends Emitter {
   constructor(world, options = {}) {
     super();
     this.world = world;
-    this.mode = options.mode || resolveMode();
+    this.mode = options.mode || resolveServiceMode('VITE_IAP_MODE');
     // Gerçek sağlayıcı (Google Play / App Store) mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
     this.provider = this.mode === 'test' ? createTestIapProvider(world) : null;
     this._busy = false;
@@ -17266,7 +17603,7 @@ mkdir -p "js/systems"
 cat > "js/systems/Map.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - js/systems/Map.js
-// Gerçek dünya haritası (380x150), karo sahipliği, binalar, komşuluk,
+// Gerçek dünya haritası (600x240), karo sahipliği, binalar, komşuluk,
 // stratejik boğazlar ve deniz havzaları.
 //
 // Sunucu yetkilidir: harita durumu (owner/building) sadece sunucuda
@@ -17278,12 +17615,14 @@ import { BUILDINGS, GAME_RULES, LOBBY, PASSIVE_TRIBES, footprintOffset } from '.
 // ---------------------------------------------------------------------
 // SABİTLER
 // ---------------------------------------------------------------------
-export const MAP_WIDTH = 380;
-export const MAP_HEIGHT = 150;
+// Revizyon E (Harita B): 600x240 (eskiden 380x150). 1 karo ~0,6 derece boylam, ~0,59 derece enlem. Karo sayısı 144.000 (Uint16 sınırı 65.534'ü aşar:
+// binanın kök dizisi Uint32, sunucu chunk numarası Uint16).
+export const MAP_WIDTH = 600;
+export const MAP_HEIGHT = 240;
 export const MAP_SIZE = MAP_WIDTH * MAP_HEIGHT;
 const SPAWN_SAMPLES = 24; // Revizyon 45: başlangıç seçiminde her adım için çekilen aday sayısı
 
-// Projeksiyon: eşdikdörtgen. 1 karo ~ 0.95 derece.
+// Projeksiyon: eşdikdörtgen (Revizyon E: 600x240 haritada 1 karo ~ 0,6 derece boylam, ~0,59 derece enlem).
 const LON_MIN = -180;
 const LAT_TOP = 83;
 const LAT_BOTTOM = -58;
@@ -17307,7 +17646,6 @@ export const OWNER = Object.freeze({
 export const OWNER_ARRAY_SIZE = 256;
 
 export const ownerIdForSlot = (slot) => slot + 1;
-export const slotForOwnerId = (ownerId) => ownerId - 1;
 export const ownerIdForTribe = (tribeIndex) => OWNER.FIRST_TRIBE + tribeIndex;
 export const isPlayerOwner = (o) => o >= OWNER.FIRST_PLAYER && o <= OWNER.LAST_PLAYER;
 export const isTribeOwner = (o) => o >= OWNER.FIRST_TRIBE && o <= OWNER.LAST_TRIBE;
@@ -17661,7 +17999,7 @@ export class GameMap {
     // Değişken durum
     this.owner = new Uint8Array(MAP_SIZE);     // karo sahibi (0..255)
     this.building = new Uint8Array(MAP_SIZE);  // bina kodu (0 = yok); binanın TÜM karolarında yazılıdır
-    this.root = new Uint16Array(MAP_SIZE);     // binanın kök (sol-üst) karosu + 1 (0 = yok)
+    this.root = new Uint32Array(MAP_SIZE);     // binanın kök (sol-üst) karosu + 1 (0 = yok); Revizyon E: Uint16 65.534 karoyu aşamaz
     this.stack = new Uint32Array(MAP_SIZE);    // yığındaki AYNI türden bina sayısı (>= 1); SADECE kök karoda yazılıdır (0 = yok)
     this.ruinUntil = new Uint32Array(MAP_SIZE); // harabe (alınamaz) bitiş zamanı, oyun ms (0 = yok)
     this._ruinSet = new Set();                 // harabe karoları (yineleme için)
@@ -18260,11 +18598,24 @@ export class GameMap {
     return out;
   }
 
-  /** İki kıyı karosu aynı deniz havzasına açılıyor mu? */
+  /**
+   * Revizyon 100: bir BİNANIN (ör. 2x2 Liman) kaplama alanının tamamının açıldığı deniz havzaları. `i` bir bina karosuysa
+   * kök + tüm kaplama karoları taranır; değilse tek karo gibi davranır. Eskiden yalnızca kök karoya bakılıyordu:
+   * deniz limanın sağ / alt kenarındaysa liman "denize açılmıyor" sayılıyor, savaş gemisi kurulamıyordu.
+   */
+  getBuildingWaterBodies(i, out = new Set()) {
+    const root = this.building[i] !== 0 ? this.rootOf(i) : -1;
+    if (root < 0) return this.getAdjacentWaterBodies(i, out);
+    const size = BUILDING_SIZE_BY_CODE[this.building[root]] || 1;
+    for (const t of this.footprintTiles(root, size)) this.getAdjacentWaterBodies(t, out);
+    return out;
+  }
+
+  /** İki kıyı karosu (ya da bina) aynı deniz havzasına açılıyor mu? */
   sharesWaterBody(a, b) {
-    const setA = this.getAdjacentWaterBodies(a, new Set());
+    const setA = this.getBuildingWaterBodies(a, new Set());
     if (setA.size === 0) return false;
-    const setB = this.getAdjacentWaterBodies(b, new Set());
+    const setB = this.getBuildingWaterBodies(b, new Set());
     for (const w of setA) if (setB.has(w)) return true;
     return false;
   }
@@ -18335,7 +18686,7 @@ export class GameMap {
     for (let i = 0; i < MAP_SIZE; i++) {
       if (this.terrain[i] !== TERRAIN.PLAIN || this.owner[i] !== OWNER.NONE) continue;
       const y = this.yOf(i);
-      if (y < 6 || y > MAP_HEIGHT - 4) continue; // kutup bölgelerinden uzak dur
+      if (y < 6 || y > MAP_HEIGHT - 4) continue; // harita kenarından uzak dur (kutup karı serbest: Revizyon E kararı)
       if (this._landCountAround(i, 2) < 14) continue; // minik adalardan kaçın
       candidates.push(i);
     }
@@ -19114,7 +19465,7 @@ cat > "js/systems/Troops.js" << '__VANTAGE_EOF__'
 // Ani Ölüm (moda göre: casual 10. dk, ranked 15. dk): asker üretimi kalıcı olarak 2x.
 // =====================================================================
 import { GAME_RULES, CITY_CAPACITY, CITY_EFFECTS } from '../config.js';
-import { GameMap, OWNER, OWNER_ARRAY_SIZE } from './Map.js';
+import { OWNER, OWNER_ARRAY_SIZE } from './Map.js';
 
 export const OWNER_KIND = Object.freeze({
   NONE: 0,
@@ -19368,7 +19719,7 @@ cat > "js/ui/CosmeticArt.js" << '__VANTAGE_EOF__'
 // VANTAGE: World PvP - js/ui/CosmeticArt.js
 // Kozmetiklerin çizimi (haritada isim etiketi + mağaza önizlemesi aynı kodu kullanır).
 //   drawNameFrame()     : isim çerçevesi (10 tasarım, animasyonlu)
-//   drawEmblemBadge()   : amblem / rütbe rozetinin mat plakası (simge emoji ayrı Text)
+//   drawEmblemBadge()   : amblem / rütbe rozetinin mat plakası (simge: js/ui/EmblemIcons.js mat vektör, ayrı Image)
 //   drawBorderPreview() : sınır stili küçük harita parçası
 //   drawTrailPreview()  : saldırı izi okunun önizlemesi
 //   patternFactor()     : toprak deseni (harita + önizleme aynı fonksiyon)
@@ -19965,7 +20316,6 @@ cat > "js/ui/Effects.js" << '__VANTAGE_EOF__'
 // PERFORMANS: eşzamanlı efekt sayıları sınırlıdır (MAX_*). Tüm tween'li
 // nesneler _alive kümesinde izlenir ve destroy() ile temizlenir.
 // =====================================================================
-import Phaser from 'phaser';
 import { MAP_WIDTH } from '../systems/Map.js';
 import { COMBAT_CONFIG } from '../systems/Combat.js';
 import { FONT_FAMILY, fs, THEME, THEME_CSS } from './Theme.js';
@@ -21007,7 +21357,7 @@ import { NET_STATUS } from '../systems/Emitter.js';
 import { TRADE_CONFIG } from '../systems/Trade.js';
 import { formatNumber, formatGold } from '../systems/ClientWorld.js';
 import { TR, t, ALERTS } from '../i18n/tr.js';
-import { pressFeedback } from './Widgets.js';
+import { pressFeedback, dimOff } from './Widgets.js';
 import { Haptics } from '../utils/Haptics.js';
 import { VolumePanel } from './VolumePanel.js';
 import { plate, PAL, PAL_CSS, accentFor, flagGlyph, cssColor } from './Plates.js';
@@ -21020,6 +21370,7 @@ import { getCosmetic, isPrestigeItem } from '../data/cosmetics.js';
 import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, weightFor, onFill } from './Theme.js';
 import { playStorm } from './Storm.js';
 import { makeIcon, setIcon, BOMB_ICON, rankIconId } from './Icons.js';
+import { makeEmblemGlyph, setEmblemGlyph, emblemInk } from './EmblemIcons.js';
 import { ensureBuildingArt } from './BuildingArt.js';
 import { ensureShipArt, SHIP_TEX_W, SHIP_TEX_H } from './ShipArt.js';
 import { ADS_REASON_TEXT } from '../utils/Ads.js';
@@ -21661,7 +22012,7 @@ export class HUD {
   }
 
   // -------------------------------------------------------------------
-  // "FÜZE GELİYOR!" UYARISI (kırmızı kenar parlaması + başlık)
+  // "FÜZE GELİYOR" UYARISI (kırmızı kenar parlaması + başlık)
   // -------------------------------------------------------------------
   _buildAlarm() {
     this.alarmGfx = this._reg(this.scene.add.graphics(), 50);
@@ -21717,7 +22068,7 @@ export class HUD {
       for (const a of this.incoming.values()) soon = Math.min(soon, a);
       const sec = Math.max(0, Math.ceil((soon - now) / 1000));
       const multi = this.incoming.size > 1 ? ` x${this.incoming.size}` : '';
-      const label = `FÜZE GELİYOR!${multi}  ${sec} sn`;
+      const label = `${ALERTS.missile}${multi}  ${sec} sn`; // tek kaynak: tr.js ALERTS.missile (ünlemsiz)
       if (this.alarmTxt.text !== label) this.alarmTxt.setText(label);
       const show = sec <= ALARM_MAX_S; // en fazla 8 sn önceden
       this.alarmTxt.setVisible(show);
@@ -21738,7 +22089,7 @@ export class HUD {
     this.selCardG = this._reg(this.scene.add.graphics(), 10.4); // kart zemini (kozmetik)
     this._selCardItem = null;
     this.selBadge = this._reg(this.scene.add.graphics(), 11);
-    this.selBadgeTxt = this._text('', 18, THEME_CSS.text, false, 12).setOrigin(0.5); // yalnızca kozmetik amblem karakteri
+    this.selBadgeTxt = this._reg(makeEmblemGlyph(this.scene, '', 0, 0, 22, 0xffffff), 12); // yalnızca kozmetik amblem simgesi (B2b-1: vektör; alan adı eski kodla uyumlu)
     this.selBadgeIcon = this._icon('rank_0', 20, THEME.text, 12);                 // rütbe / kabile / bayrak ikonu
     this.selTroopsIc = this._icon('soldier', 14, THEME.green, 12);
     this.selTitle = this._text('', 15, THEME_CSS.text, true);
@@ -21769,12 +22120,13 @@ export class HUD {
     this.selBadge.clear();
     const bx = x + 26;
     const by = y + 28;
-    this.selBadgeTxt.setVisible(false);
+    setEmblemGlyph(this.selBadgeTxt, '');
     this.selBadgeIcon.setVisible(false);
     if (emblem) {
-      // Kozmetik amblem (satın alınan karakter) - ikon seti 2. turda vektöre çevrilecek
+      // Kozmetik amblem (satın alınan simge: B2b-1'den beri mat vektör)
       drawEmblemBadge(this.selBadge, bx, by, 16, emblem.color, isPrestigeItem(emblem));
-      this.selBadgeTxt.setText(emblem.icon).setPosition(bx, by + 1).setVisible(true);
+      setEmblemGlyph(this.selBadgeTxt, emblem.icon, emblemInk(emblem.color));
+      this.selBadgeTxt.setPosition(bx, by);
     } else if (rank) {
       drawEmblemBadge(this.selBadge, bx, by, 16, rank.color);
       setIcon(this.selBadgeIcon, rank.icon, rank.color);
@@ -22243,7 +22595,7 @@ export class HUD {
       const st = w.warshipBuildState();
       if (!st.ok) {
         this._toast(st.reason === 'no_port' ? 'Savaş gemisi için önce bitmiş bir Liman gerekir.'
-          : st.reason === 'too_many_warships' ? 'Savaş gemisi sınırına ulaştınız.'
+          : st.reason === 'too_many_warships' ? 'Savaş gemisi sınırına ulaşıldı.'
           : 'Bitmiş her limanın zaten savaş gemisi var.', 'warn');
         return;
       }
@@ -22844,7 +23196,7 @@ export class HUD {
       this._protWasOn = true;
       this._protEndUntil = 0;
       this._setProtStyle(false);
-      const label = `DOĞUŞ KORUMASI  •  ${Math.ceil(ms / 1000)} sn  •  saldırırsan biter`;
+      const label = `DOĞUŞ KORUMASI  •  ${Math.ceil(ms / 1000)} sn  •  saldırıda biter`;
       if (this.protBanner.text !== label) this.protBanner.setText(label);
       this.protBanner.setPosition(this.w / 2, stackY());
       if (!this.protBanner.visible) this.protBanner.setVisible(true);
@@ -23053,7 +23405,7 @@ export class HUD {
       fill: COLOR.btnGood,
       size: 13,
     });
-    this.enSelf = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // "Sen: 500 Karo, 3 Bomba, 12 Eleme"
+    this.enSelf = this._text('', 12, PAL_CSS.gold, true, 72).setOrigin(0.5, 0); // "Ben: 500 Karo, 3 Bomba, 12 Eleme"
     this.enReportBtn = this._button('MAÇ RAPORU', EN_BTN_W, 48, () => this._openReport(), {
       depth: 72,
       fill: THEME.goldDeep,
@@ -23073,7 +23425,7 @@ export class HUD {
     this._xpBtnShown = false;
     this._xpState = { e: null, bonus: 0, busy: false };
     this._reportAvail = false; // sunucu bu maç için rapor gönderdi mi
-    this._selfLine = '';       // "Sen: ..." satırı (ekrana sığarsa gösterilir)
+    this._selfLine = '';       // "Ben: ..." satırı (ekrana sığarsa gösterilir)
     this.report = new MatchReportPanel(this); // Maç Raporu paneli (js/ui/MatchReport.js)
   }
 
@@ -23091,6 +23443,7 @@ export class HUD {
   _playVictory(skin) {
     const sc = this.scene;
     if (!skin || !sc.tweens || typeof sc.tweens.add !== 'function') return;
+    if (runtime.reduceMotion) return; // Revizyon B1: Hareketi azalt: zafer teması (fırtına / şimşek / yağmur / havai fişek / alev / taç) hiç oynamaz
     const W = this.w;
     const H = this.h;
     const pal = skin.palette && skin.palette.length ? skin.palette : [0xffffff];
@@ -23280,6 +23633,9 @@ export class HUD {
     const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
     this._xpBtnShown = !!(rw && rw.xp > 0 && !(rw.xpBonus > 0) && adXp === 0 && ads && ads.canWatchXp && ads.canWatchXp());
     this.enXpBtn.setLabel(`REKLAM İZLE: XP x2  (+${rw && rw.xp > 0 ? rw.xp : 0})`);
+    // Revizyon B2a: sunucu 'ads' özelliğini kapattıysa düğme ÖNCEDEN gri (dokunuş nedeni söyler); açıksa normal görünüm
+    if (this._adsOff()) dimOff(this.enXpBtn);
+    else { this.enXpBtn.setFill(COLOR.btnGood); this.enXpBtn.bg.setAlpha(1); this.enXpBtn.txt.setAlpha(1); }
 
     // Ranked sonucu
     const rk = rw && rw.ranked;
@@ -23287,7 +23643,7 @@ export class HUD {
     if (rk) {
       const before = getRankedInfo(rk.lpBefore);
       const after = getRankedInfo(rk.lp);
-      this.enRank.setText(rk.left ? 'MAÇTAN AYRILDIN' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
+      this.enRank.setText(rk.left ? 'MAÇTAN AYRILINDI' : `SIRALAMA: #${rk.placement} / ${w.lobby.maxPlayers || 60}`);
       const d = rk.delta;
       const cutTxt = rk.partyCut > 0 ? `  (grup kesintisi -${rk.partyCut})` : '';
       this.enLp.setText((d > 0 ? `+${d} LP` : d < 0 ? `${d} LP` : '±0 LP') + cutTxt);
@@ -23303,7 +23659,7 @@ export class HUD {
           if (this.audio) this.audio.play('seal');
         } catch (e) { /* damga görsel süs; hata maç sonunu bozmaz */ }
       } else if (after.index < before.index) {
-        this.enLeague.setText(`DÜŞTÜN: ${before.label}  >>  ${after.label}`);
+        this.enLeague.setText(`DÜŞÜŞ: ${before.label}  >>  ${after.label}`);
         this.enLeague.setColor(PAL_CSS.danger);
       } else {
         this.enLeague.setText(
@@ -23316,7 +23672,7 @@ export class HUD {
       this.enLpBar.fg.setFillStyle(after.color, 1);
       this.enLpBar.setRatio(after.progress);
     }
-    // Maç Raporu: sunucu gönderdiyse düğme + "Sen: ..." satırı
+    // Maç Raporu: sunucu gönderdiyse düğme + "Ben: ..." satırı
     const rp = e.report;
     this._reportAvail = !!(rp && Array.isArray(rp.rows) && rp.rows.length > 0);
     this._selfLine = this._reportAvail && rp.me ? reportYouLine(rp.me) : '';
@@ -23361,7 +23717,7 @@ export class HUD {
     const pd = bonusOn ? 20 : 0;
     const gd = progOn ? 18 : 0;
     const base = (ranked ? 292 : 194) + pd + gd + (boostOn ? 44 : 0); // bonus + görev satırı + XP x2 düğmesi için ek yükseklik
-    // "Sen: 500 Karo, 3 Bomba, 12 Eleme" satırı yalnızca ekrana sığıyorsa (küçük ekranda Maç Raporu panelinde görünür)
+    // "Ben: 500 Karo, 3 Bomba, 12 Eleme" satırı yalnızca ekrana sığıyorsa (küçük ekranda Maç Raporu panelinde görünür)
     const selfOn = this._selfLine !== '' && base + 18 <= h - 8;
     const sd = selfOn ? 18 : 0;
     this.enSelf.setText(selfOn ? this._selfLine : '');
@@ -23405,10 +23761,16 @@ export class HUD {
   }
 
   /** Maç sonu "REKLAM İZLE: XP x2": sunucu son maçın XP'sini bir kez ikiye katlar. */
+  /** Revizyon B2a: sunucu ödüllü reklamı kapattı mı? (world.live.off) */
+  _adsOff() {
+    return !!(this.world && typeof this.world.isFeatureOff === 'function' && this.world.isFeatureOff('ads'));
+  }
+
   async _watchXpAd() {
     const ads = this.scene.registry && this.scene.registry.get ? this.scene.registry.get('ads') : null;
     const st = this._xpState;
     if (!ads || !st || st.busy) return;
+    if (this._adsOff()) { this._toast(this.world.featureOffText('ads'), 'warn'); return; }
     st.busy = true;
     try {
       const res = await ads.showRewarded({ placement: 'xp2' });
@@ -23462,7 +23824,7 @@ export class HUD {
     this.elDim = this._rect(this.w, this.h, COLOR.dim, 0.6, 90);
     this.elDim.setInteractive();
     this.elPanel = this._panel(EL_W, EL_H, 91, PAL.danger);
-    this.elTitle = this._title('ELENDİN', 24, PAL_CSS.danger, 92).setOrigin(0.5, 0);
+    this.elTitle = this._title('ELENDİ', 24, PAL_CSS.danger, 92).setOrigin(0.5, 0);
     this.elBody = this._text('', 13, THEME_CSS.text, false, 92).setOrigin(0.5, 0);
     this.elBody.setAlign('center');
     this.elBody.setWordWrapWidth(EL_W - 40);
@@ -23474,7 +23836,7 @@ export class HUD {
     // izleme çubuğu (üstte, haritayı kapatmaz)
     this.spBar = this._rect(10, 52, COLOR.panel, 0.94, 60, null);
     this.spIc = this._icon('eye', 16, THEME.gold, 61);
-    this.spText = this._text('İZLİYORSUN', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
+    this.spText = this._text('İZLEME MODU', 13, PAL_CSS.gold, true, 61).setOrigin(0, 0.5);
     this.spFollow = this._button('TAKİP: AÇIK', 112, 44, () => this.scene.toggleFollowLeader(), { depth: 61, fill: COLOR.btnActive, size: 11 });
     this.spAgain = this._button(this._againLabel(), 118, 44, () => this._elRejoin(), { depth: 61, fill: COLOR.btnGood, size: 11 });
     this.spExit = this._button('ÇIK', 60, 44, () => this._elExit(), { depth: 61, fill: COLOR.btnDanger, size: 12 });
@@ -23720,7 +24082,7 @@ export class HUD {
       return;
     }
     const top = this.world.getTopOwners(1)[0];
-    const lead = top ? `${top.isMe ? 'SEN' : top.name} %${top.pct.toFixed(1)}` : '';
+    const lead = top ? `${top.isMe ? 'BEN' : top.name} %${top.pct.toFixed(1)}` : '';
     const sec = Math.ceil(rem / 1000);
     this.clBanner.setText(`SON ${sec} SANİYE  •  ÖNDE: ${lead}`);
     const hot = sec <= 10;
@@ -23910,7 +24272,7 @@ export class HUD {
     on('combat', (e) => {
       const me = this.world.youOwner;
       if ((e.type === 'bomb:warning' || e.type === 'bomb:launch') && e.target === me && e.attacker !== me) {
-        this.incoming.set(e.id, e.arriveAt); // uyarı olayı yalnızca hedefe gider (siren + FÜZE GELİYOR!)
+        this.incoming.set(e.id, e.arriveAt); // uyarı olayı yalnızca hedefe gider (siren + FÜZE GELİYOR)
       } else if (e.type === 'bomb:explode' || e.type === 'bomb:intercepted') {
         this.incoming.delete(e.id);
         if (e.type === 'bomb:explode' && Array.isArray(e.victims) && e.victims.includes(me)) {
@@ -24081,7 +24443,7 @@ export class HUD {
     const alive = me !== 0 && w.isAlive(me);
 
     // ---- Başlık ve bilgi satırları ----
-    this.selTitle.setText(mine ? 'Senin Toprağın' : o === OWNER.NONE ? 'Sahipsiz Toprak' : w.ownerName(o));
+    this.selTitle.setText(mine ? 'Kendi Toprağı' : o === OWNER.NONE ? 'Sahipsiz Toprak' : w.ownerName(o));
     this._selHasId = o !== OWNER.NONE;
     if (o !== OWNER.NONE) {
       this._drawSelectionIdentity(o);
@@ -24150,7 +24512,7 @@ export class HUD {
       if (binfo.pending > 0) {
         // İSKELE: "İNŞAYI İPTAL ET" altının %50'sini iade eder (aynı iki adımlı onay)
         actions.push({
-          label: armed ? 'EMİN MİSİN? DOKUN' : 'İNŞAYI İPTAL ET',
+          label: armed ? 'ONAYLA: DOKUN' : 'İNŞAYI İPTAL ET',
           enabled: alive,
           fill: COLOR.btnDanger,
           fn: () => this._cancelBuildTap(binfo.root, t),
@@ -24158,7 +24520,7 @@ export class HUD {
       }
       if (binfo.built > 0) {
         actions.push({
-          label: armed && binfo.pending === 0 ? 'EMİN MİSİN? DOKUN' : 'YIK',
+          label: armed && binfo.pending === 0 ? 'ONAYLA: DOKUN' : 'YIK',
           enabled: alive,
           fill: COLOR.btnDanger,
           fn: () => this._demolishTap(binfo.root, t),
@@ -24861,7 +25223,7 @@ function starPts(x, y, R, rot = -Math.PI / 2) {
 // Genel saydamlık çarpanı (drawIcon çağrısı süresince geçerli): hayalet / soluk çizimler için
 let GA = 1;
 
-function mk(g, cx, cy, r, c) {
+export function mk(g, cx, cy, r, c) {
   const ga = GA;
   const X = (u) => cx + u * r;
   const Y = (u) => cy + u * r;
@@ -25683,6 +26045,22 @@ for (let i = 0; i < 16; i++) {
 
 export const ICON_IDS = Object.freeze(Object.keys(DRAWERS));
 
+// ---------------------------------------------------------------------
+// İKON PAKETİ (Revizyon B2b-1): ek ikon kümeleri (ör. amblem simgeleri, js/ui/EmblemIcons.js) buraya kaydedilir.
+// Paket ikonları ensureIcons() ile TOPLU üretilmez (yüzlerce doku açılışı yavaşlatırdı);
+// makeIcon / setIcon ilk kullanımda yalnızca o ikonun dokusunu üretir (ensureIcon).
+// ---------------------------------------------------------------------
+const PACK = {};
+export function registerIconPack(map) {
+  Object.assign(PACK, map);
+}
+export function hasIcon(id) {
+  return !!(DRAWERS[id] || PACK[id]);
+}
+function drawerOf(id) {
+  return DRAWERS[id] || PACK[id] || null;
+}
+
 /** Bina kimliği -> ikon kimliği. */
 export const BUILDING_ICON = Object.freeze({
   DEFENSE_POST: 'b_post',
@@ -25716,7 +26094,7 @@ export function rankIconId(index) {
  * Bilinmeyen kimlik sessizce yok sayılır (false döner).
  */
 export function drawIcon(g, id, cx, cy, r, color = 0xffffff, alpha = 1) {
-  const fn = DRAWERS[id];
+  const fn = drawerOf(id);
   if (!fn || !g) return false;
   GA = alpha;
   try {
@@ -25742,13 +26120,31 @@ export function ensureIcons(scene) {
   }
 }
 
+/** Tek bir ikonun BEYAZ dokusunu (yoksa) üretir; paket ikonları için tembel üretim. */
+export function ensureIcon(scene, id) {
+  if (!scene || !scene.textures || !scene.add) return false;
+  const key = TEX_PREFIX + id;
+  if (scene.textures.exists(key)) return true;
+  const fn = drawerOf(id);
+  if (!fn) return false;
+  const half = TEX_SIZE / 2;
+  const g = scene.add.graphics();
+  g.setVisible(false);
+  fn(g, half, half, half - 4, 0xffffff);
+  g.generateTexture(key, TEX_SIZE, TEX_SIZE);
+  g.destroy();
+  return true;
+}
+
 /** Renklendirilmiş ikon Image'ı. size = ekran piksel boyu. */
 export function makeIcon(scene, id, x, y, size, color = 0xffffff) {
   ensureIcons(scene);
+  ensureIcon(scene, id);
   const img = scene.add.image(x, y, TEX_PREFIX + id);
   img.setDisplaySize(size, size);
   img.setTint(color);
   img._iconId = id;
+  img._iconScene = scene; // setIcon: paket ikonlarının dokusunu tembel üretmek için (Phaser'da img.scene de vardır)
   return img;
 }
 
@@ -25756,6 +26152,8 @@ export function makeIcon(scene, id, x, y, size, color = 0xffffff) {
 export function setIcon(img, id, color) {
   if (!img) return;
   if (id && img._iconId !== id) {
+    const sc = img._iconScene || img.scene;
+    if (sc) ensureIcon(sc, id);
     img.setTexture(TEX_PREFIX + id);
     img._iconId = id;
   }
@@ -25844,13 +26242,18 @@ cat > "js/ui/MapStyle.js" << '__VANTAGE_EOF__'
 import { MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { BIOME_TINT } from './Theme.js';
 
-const LAT_TOP = 83;      // Map.js ile aynı projeksiyon (1 karo ~ 1,5 derece)
-const LAT_STEP = 1.5;
+const LAT_TOP = 83;      // Map.js ile aynı projeksiyon (Revizyon D+1: enlem artık MAP_HEIGHT'tan hesaplanır)
+const LAT_BOTTOM = -58; // Map.js ile aynı
+/** Gürültü ölçeği: biyom lekeleri eski 380 karo genişlikteki harita ile dünya oranında aynı boyda kalır. */
+const NOISE_SCALE = MAP_WIDTH / 380;
 
 // ---------------------------------------------------------------------
 // BİYOM (yalnızca görsel): 0 = ova/çimen, 1 = orman, 2 = çöl, 3 = dağ, -1 = su
 // ---------------------------------------------------------------------
-export const BIOME = Object.freeze({ WATER: -1, GRASS: 0, FOREST: 1, DESERT: 2, MOUNTAIN: 3 });
+export const BIOME = Object.freeze({ WATER: -1, GRASS: 0, FOREST: 1, DESERT: 2, MOUNTAIN: 3, POLAR: 4 });
+/** Revizyon D 4-C: kutup biyomu eşiği (derece). Kenar, nem gürültüsüyle +-POLAR_JITTER derece oynar (düz çizgi olmasın). */
+export const POLAR_LAT = 66;
+export const POLAR_JITTER = 2;
 
 export function hash2(x, y) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263);
@@ -25891,7 +26294,8 @@ export function tileBaseRgb(x, y, terrain, table, waterDist = 0, coastal = false
   const biome = biomeAt(x, y, terrain);
   const tint = biome === BIOME.FOREST ? BIOME_TINT.forest
     : biome === BIOME.DESERT ? BIOME_TINT.desert
-      : biome === BIOME.MOUNTAIN ? BIOME_TINT.mountain : null;
+      : biome === BIOME.MOUNTAIN ? BIOME_TINT.mountain
+        : biome === BIOME.POLAR ? BIOME_TINT.polar : null;
   let out = rgb;
   if (tint) {
     out = [
@@ -25939,13 +26343,23 @@ export function computeWaterDistance(map) {
   return dist;
 }
 
+/** Varsayılan arazi renk tablosu (MapRenderer ve sunucu renk dağıtımı aynı tabloyu kullanır). */
+export const DEFAULT_TERRAIN_TABLE = Object.freeze({
+  [TERRAIN.WATER]: [21, 63, 94],
+  [TERRAIN.PLAIN]: [136, 156, 110],
+  [TERRAIN.HIGHLAND]: [147, 135, 102],
+  [TERRAIN.STRAIT]: [213, 202, 159],
+});
+
 /** Karonun biyomu (deterministik; sunucu ve istemci aynı sonucu verir). */
 export function biomeAt(x, y, terrain) {
   if (terrain === TERRAIN.WATER) return BIOME.WATER;
   if (terrain === TERRAIN.HIGHLAND) return BIOME.MOUNTAIN;
-  const lat = LAT_TOP - (y + 0.5) * LAT_STEP;
+  // Revizyon D+1: GERÇEK enlem (Map.js tileToLonLat ile aynı projeksiyon). Eskiden 1,5 derece / karo sanılıyordu: kuşaklar kaymıştı.
+  const lat = LAT_TOP - ((y + 0.5) / MAP_HEIGHT) * (LAT_TOP - LAT_BOTTOM);
   const alat = Math.abs(lat);
-  const m = valueNoise(x / 8 + 40, y / 8 + 17) * 0.65 + valueNoise(x / 3.2, y / 3.2) * 0.35; // 0..1 nem
+  const m = valueNoise(x / (8 * NOISE_SCALE) + 40, y / (8 * NOISE_SCALE) + 17) * 0.65 + valueNoise(x / (3.2 * NOISE_SCALE), y / (3.2 * NOISE_SCALE)) * 0.35; // 0..1 nem
+  if (alat >= POLAR_LAT + (m - 0.5) * 2 * POLAR_JITTER) return BIOME.POLAR;       // Revizyon D 4-C: kar / buz (yayla yukarıda dağ kaldı)
   if (alat >= 12 && alat <= 36) {                    // subtropik kuşak: çöl ağırlıklı
     if (m < 0.6) return BIOME.DESERT;
     return m > 0.82 ? BIOME.FOREST : BIOME.GRASS;
@@ -26283,6 +26697,9 @@ cat > "js/ui/Theme.js" << '__VANTAGE_EOF__'
 //   4) Metin kontrastı: ana metin / panel >= 12:1, ikincil >= 5:1; her düğme dolgusu üstündeki yazıyla
 //      >= 4.5:1 (bkz. onFill(), test t30). Koyu dolgu (zeytin, kan kırmızısı) üstünde AÇIK yazı,
 //      açık dolgu (kehribar) üstünde KOYU yazı kullanılır.
+//      Revizyon B2b-3 (WCAG AA): textMute, violet ve orange artık bg / panel / card / bar / cardHi yüzeylerinin HEPSİNDE >= 4.5:1.
+//      Basamak sırası korunsun diye textDim de biraz açıldı (text > textSoft > textDim > textMute). Renk yalnızca AÇILDI,
+//      renk tonu (hue) aynı; yeni sabit eklenmedi. Tonlama (t30): iki basamak arası en az 1 kontrast puanı.
 //
 // Sayısal (0xRRGGBB, Phaser dolgu) ve CSS ('#rrggbb', metin) biçimleri birlikte verilir.
 // 60 oyuncu rengi sunucuyla paylaşıldığı için js/config.js -> PLAYER_COLORS içindedir.
@@ -26314,8 +26731,8 @@ export const THEME = Object.freeze({
   // Metin
   text: 0xd1d5db,      // kirli beyaz
   textSoft: 0xb3b8c0,
-  textDim: 0x8c929c,
-  textMute: 0x6b7280,  // mat gri (yalnızca devre dışı / ipucu)
+  textDim: 0x9aa0aa,   // B2b-3: 0x8c929c -> 0x9aa0aa (textMute AA olunca basamak korunur)
+  textMute: 0x888e9b,  // mat gri (devre dışı / ipucu); B2b-3: 0x6b7280 -> 0x888e9b (cardHi üstünde 4.5:1)
 
   // Anlam renkleri. xxx = çizgi / halka rengi, xxxSoft = metin / ikon, xxxDeep = düğme dolgusu
   ice: 0x6a8fb0,       // seçim, bilgi
@@ -26332,8 +26749,8 @@ export const THEME = Object.freeze({
   red: 0xb23a34,       // kuru kan kırmızısı: tehlike, düşman
   redSoft: 0xdc8f88,
   redDeep: 0x8b1a1a,
-  orange: 0xc47a35,    // pas turuncusu: bomba, uyarı
-  violet: 0x8576a0,    // sönük mor: Jeton, Ranked
+  orange: 0xc87c36,    // pas turuncusu: bomba, uyarı (B2b-3: 0xc47a35 -> 0xc87c36, cardHi üstünde 4.5:1)
+  violet: 0x9588ad,    // sönük mor: Jeton, Ranked (B2b-3: 0x8576a0 -> 0x9588ad, cardHi üstünde 4.5:1)
   violetDeep: 0x4b3f63,
   steel: 0x6b7280,
 
@@ -26459,14 +26876,6 @@ export function weightFor(size, bold) {
   return size >= 16 ? '700' : '600';
 }
 
-/** Phaser metin stili (resolution çağıran tarafından eklenir). */
-export function textStyle(size, color, bold = false, extra = null) {
-  return Object.assign(
-    { fontFamily: FONT_FAMILY, fontSize: `${fs(size)}px`, fontStyle: weightFor(size, bold), color },
-    extra || {}
-  );
-}
-
 /** Başlık stili: stencil tek ağırlık (400) / yedek Rajdhani kalın; gölge yok. */
 export function displayStyle(size, color, extra = null) {
   return Object.assign(
@@ -26552,6 +26961,8 @@ export const BIOME_TINT = Object.freeze({
   forest: Object.freeze({ rgb: [26, 47, 51], mix: 0.62 }),   // koyu, mavimsi çam (#1a2f33): kamuflaj yeşilinden net ayrılır (ΔE >= 20)
   desert: Object.freeze({ rgb: [200, 170, 104], mix: 0.7 }),   // tozlu kum ocre'si (ova ile farkı >= 40)
   mountain: Object.freeze({ rgb: [124, 128, 136], mix: 0.42 }),
+  // Revizyon D 4-C: kutup (|enlem| >= ~66): mat gri-mavi kar / buz. Saf beyaz DEĞİL: kendi halkam (soluk sarı) ve kumsal okunur kalsın.
+  polar: Object.freeze({ rgb: [208, 222, 238], mix: 0.6 }),
 });
 
 /** Arazi (r,g,b) — karo başına hafif doku farkı eklenir. */
@@ -26584,7 +26995,9 @@ cat > "js/ui/Tutorial.js" << '__VANTAGE_EOF__'
 //   4) İLK ZAFER (10A): son adımda zayıf düşman karosu fethedilir; ekranda net "FETHEDİLDİ" geri bildirimi.
 //   5) BİTİŞ KARTI (4A + B, 5B): büyük GERÇEK MAÇA GİR, küçük ANA MENÜ, "Eğitimi Tekrarla" bağlantısı. Otomatik geçiş YOK; 60 sn sonra GERÇEK MAÇA GİR
 //      düğmesi hafifçe nabız atar (zorlamaz).
-//   6) ATLA YOK (Revizyon 93): eğitimde atlama düğmesi bulunmaz; her adım, istenen iş yapılınca kendiliğinden bir sonrakine geçer.
+//   6) ATLA VAR (Revizyon B2a, kullanıcı kararı; Revizyon 93'teki "ATLA YOK" kaldırıldı): görev kutusunda GÖSTER'in yanında küçük ATLA düğmesi, onay ister.
+//      Atlayan hesap bayrağını kapatır ama ödülü KAYBEDER (sunucu tutorial:skip: Jeton / XP yok, eğitim bir daha açılmaz). Tekrar eğitimi (zaten ödülsüz) için düğme yok.
+//      Her adım yine istenen iş yapılınca kendiliğinden bir sonrakine geçer; ATLA yalnızca takılan ya da istemeyen oyuncu içindir (eski 5 deneme vanası kalktı).
 // Ödül yalnızca sunucudan gelir (tutorial:complete { reward }); Revizyon 89'da ödül AYNI. Sunucu 11 adımı bağımsız doğrular.
 // İttifak ve tepki dersleri eğitimde YOK; onlar oyunda ilk görülünce bağlamsal ipucu balonuyla (ui/Hints.js) öğretilir.
 // =====================================================================
@@ -26750,7 +27163,7 @@ export class Tutorial {
     if (this.state === 'off') return;
     this.state = 'off';
     this._releaseLock();
-    if (this.card) { this._stopNudge(); this.card.close(); this.card = null; }
+    if (this.card) { this.card.close(); this.card = null; }
     if (this._unsub) { this._unsub(); this._unsub = null; }
     for (const o of this.objs) {
       if (o.input) o.disableInteractive();
@@ -26780,6 +27193,8 @@ export class Tutorial {
     this.barBg = this._own(h._rect(10, 4, THEME.text, 0.25, DEPTH + 1, null));
     this.barFg = this._own(h._rect(1, 4, PAL.info, 1, DEPTH + 2, null));
     this.showBtn = h._button('GÖSTER', 92, BTN_H, () => this._showTarget(), { size: SZ.btn, depth: DEPTH + 1 });
+    // Revizyon B2a: ATLA (onaylı; ödül kaybolur). Görsel 92x30, dokunma alanı hitPadFor ile 92x48
+    this.skipBtn = h._button('ATLA', 92, BTN_H, () => this._askSkip(), { size: SZ.btn, depth: DEPTH + 1, fill: THEME.btn, name: 'tut-skip' });
     this.g = this._own(h._reg(this.scene.add.graphics(), DEPTH - 1)); // 3B: yalnızca ince çerçeve çizilir (ok YOK)
     // 3B: kısa metin balonu
     this.bBg = this._own(h._rect(120, 24, THEME.panel, 0.96, 96, null));
@@ -26805,6 +27220,7 @@ export class Tutorial {
     this._brShown(false);
     this._vicShow(false);
     this.showBtn.setVisible(false);
+    this.skipBtn.setVisible(false);
   }
 
   _boxWidth() {
@@ -26833,6 +27249,7 @@ export class Tutorial {
     this._barW = bw;
     this._syncBar();
     this.showBtn.setPos(x + 14, y + bh - BTN_H - 8);
+    this.skipBtn.setPos(x + 14 + 92 + 8, y + bh - BTN_H - 8);
     this._layoutBrief();
     this._layoutVictory();
   }
@@ -26865,6 +27282,7 @@ export class Tutorial {
     if (this._boxVisible === v) return;
     this._boxVisible = v;
     [this.box, this.accent, this.tag, this.title, this.body, this.barBg, this.barFg].forEach((o) => o.setVisible(v));
+    if (this.skipBtn) this.skipBtn.setVisible(v && this._rewardable !== false); // tekrar eğitiminde (ödül zaten yok) ATLA gösterilmez
   }
 
   _bubbleShown(v) {
@@ -27112,7 +27530,7 @@ export class Tutorial {
   }
 
   _cardBody() {
-    const did = this.learned.length > 0 ? `Yaparak öğrendiklerin: ${this.learned.join(', ')}.\n\n` : '';
+    const did = this.learned.length > 0 ? `Yaparak öğrenilenler: ${this.learned.join(', ')}.\n\n` : '';
     let reward;
     if (!this._rewardable) reward = 'Tekrar eğitimi ödül vermez.';
     else {
@@ -27130,26 +27548,49 @@ export class Tutorial {
     if (st && st.kind === 'tutorialEnd' && !st.nudged && this._cardAge >= TUTORIAL.nudgeSeconds * 1000) st.nudge();
   }
 
-  _stopNudge() {
-    const st = this.card && this.card.state;
-    if (st && typeof st.stopNudge === 'function') st.stopNudge();
-  }
-
   _cardPlay() {
-    this._stopNudge();
     this.finish();
     this.scene.rejoinLobby();
   }
 
   _cardMenu() {
-    this._stopNudge();
     this.finish();
     this.scene.returnToMenu();
   }
 
+  /** ATLA: onay penceresi. Ödülün kaybolacağı açıkça yazılır; onaylanmadan hiçbir şey gönderilmez. */
+  _askSkip() {
+    if (this.state !== 'run' && this.state !== 'celebrate') return;
+    if (this._skipping || (this.card && this.card.isOpen)) return;
+    this._ensureModals();
+    this.card.confirm({
+      title: 'EĞİTİMİ ATLA',
+      body: `Eğitim atlanırsa ödül verilmez (${this._rewardText()}) ve eğitim yeniden açılmaz.`,
+      yesLabel: 'ATLA',
+      noLabel: 'VAZGEÇ',
+      danger: true,
+      onYes: () => { this._doSkip(); },
+    });
+  }
+
+  /** Sunucu bayrağı kapatır (ödül YOK); sonra eğitim odasından ana menüye dönülür. Hata olursa eğitim sürer. */
+  async _doSkip() {
+    if (this._skipping) return;
+    this._skipping = true;
+    let res = null;
+    try { res = await this.world.skipTutorial(); } catch (e) { res = null; }
+    this._skipping = false;
+    if (this.state === 'off') return;
+    if (res && (res.ok || res.reason === 'already_done')) {
+      this.finish();
+      this.scene.returnToMenu();
+      return;
+    }
+    this.hud._toast('Eğitim atlanamadı. Tekrar denenebilir.', 'warn');
+  }
+
   /** Eğitimi Tekrarla: yeni eğitim odası (ödül ve XP yok). */
   _cardRepeat() {
-    this._stopNudge();
     this.finish();
     if (this.scene.cancelBombTargeting) this.scene.cancelBombTargeting();
     if (this.scene.cancelBuildDrag) this.scene.cancelBuildDrag();
@@ -27569,20 +28010,18 @@ cat > "js/ui/TutorialModals.js" << '__VANTAGE_EOF__'
 // VANTAGE: World PvP - js/ui/TutorialModals.js
 // Eğitim bitiş kartı (Revizyon 57, 4A + B + 5B):
 //   - Ortada BÜYÜK "GERÇEK MAÇA GİR" (dolu düğme), altında KÜÇÜK "ANA MENÜ" (çerçeveli) ve yanında "Eğitimi Tekrarla" bağlantısı.
-//   - OTOMATİK GEÇİŞ YOK: oyuncu bekletilir. `state.nudge()` çağrılınca (60 sn sonra) GERÇEK MAÇA GİR düğmesi HAFİFÇE nabız atar;
-//     zorlamaz, hiçbir şey kendiliğinden kapanmaz. Hareket azaltma açıksa nabız yerine düğme yalnızca hafifçe aydınlanır.
+//   - OTOMATİK GEÇİŞ YOK: oyuncu bekletilir. `state.nudge()` çağrılınca (60 sn sonra) GERÇEK MAÇA GİR düğmesi bir kez hafifçe aydınlanır;
+//     zorlamaz, hiçbir şey kendiliğinden kapanmaz. Revizyon B1: nabız / ölçek animasyonu YOK (düğme sabit; anayasa: düğmede yalnız basılınca çökme).
 // Mat, parlamasız; emoji yok.
 // =====================================================================
 import { COLORS, text, rect, button } from './Widgets.js';
 import { PAL, PAL_CSS } from './Plates.js';
-import { runtime } from './UiRuntime.js';
 
 const PAD = 16;
 const HEAD_H = 46;
 export const PLAY_H = 56;
 export const MENU_H = 34;
 export const MENU_W = 120;
-export const PULSE_SCALE = 1.03;
 
 export class TutorialModals {
   /**
@@ -27645,21 +28084,11 @@ export class TutorialModals {
     st.repeatLine = ul;
     st.bodyText = bodyInfo.body;
     st.nudged = false;
-    st.nudgeTween = null;
-    /** 60 sn sonra: GERÇEK MAÇA GİR hafifçe nabız atar (zorlamaz). */
+    /** 60 sn sonra: GERÇEK MAÇA GİR bir kez hafifçe aydınlanır (animasyon yok; zorlamaz). */
     st.nudge = () => {
       if (st.nudged) return;
       st.nudged = true;
-      if (runtime.reduceMotion) { play.setFill(COLORS.btnActive); return; }
-      if (sc.tweens && sc.tweens.add) {
-        st.nudgeTween = sc.tweens.add({
-          targets: [play.bg, play.txt], scale: PULSE_SCALE, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-        });
-      }
-    };
-    st.stopNudge = () => {
-      if (st.nudgeTween && typeof st.nudgeTween.stop === 'function') st.nudgeTween.stop();
-      st.nudgeTween = null;
+      play.setFill(COLORS.btnActive);
     };
     return st;
   }
@@ -27920,12 +28349,13 @@ import { THEME, THEME_CSS, FONT_FAMILY, FONT_DISPLAY, fs, fsd, displayWeight, we
 import { makeIcon, setIcon } from './Icons.js';
 import { runtime } from './UiRuntime.js';
 import { adaptHex } from '../data/colorblind.js';
+import { COMMON } from '../i18n/tr.js';
 
 export const FONT = FONT_FAMILY; // Rajdhani (askeri / teknik) + sistem yedeği
 // Başlık yazı tipi: Black Ops One (stencil); yüklenemezse Rajdhani. Yalnızca başlıklar / büyük düğmeler.
 // Sabit değil FONKSİYON: yazı tipi güvenlik ağı (Theme.loadFonts) açılışta kararı değiştirebilir.
 export const stencilFont = () => FONT_DISPLAY;
-// Yalnızca ÜLKE BAYRAĞI ve kozmetik amblem karakterleri için (arayüz ikonları emoji DEĞİLDİR: js/ui/Icons.js)
+// Yazı tipi yedeği (artık hiçbir ekran emoji çizmez: bayraklar kodla, amblemler js/ui/EmblemIcons.js ile vektör; B2b-1)
 export const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 export const RES = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
 /** Yazı çözünürlüğü: ayar servisi kuruluysa kalite tablosundan (Revizyon 35), değilse Phaser varsayılanı. */
@@ -27942,6 +28372,21 @@ export const COLORS = Object.freeze({
   gold: THEME.gold,
   bar: THEME.bar,
 });
+
+/**
+ * Revizyon B2a: sunucunun KAPATTIĞI özelliğin düğmesi önceden gri: nötr dolgu (COLORS.btn) + soluk yazı / simge. Dokunuş yine alınır;
+ * çağıran, dokununca ağ isteği göndermeden `FEATURE_OFF_TEXT` bildirimini gösterir. Düğme API'si hem Widgets.button hem HUD._button ile uyumludur.
+ */
+export function dimOff(btn) {
+  if (!btn) return btn;
+  btn.setFill(COLORS.btn);
+  if (btn.bg && btn.bg.setAlpha) btn.bg.setAlpha(0.6);
+  if (btn.txt && btn.txt.setAlpha) btn.txt.setAlpha(0.7);
+  if (btn.icon && btn.icon.setAlpha) btn.icon.setAlpha(0.7);
+  return btn;
+}
+/** Kapalı özellik düğmesine dokununca gösterilen sakin bildirim (hitapsız). */
+export const FEATURE_OFF_TEXT = COMMON.feature_disabled;
 
 /** Metal panel (opak antrasit + paslı kenar + perçin + çizik + vurgu şeridi). Dönen nesne bir dikdörtgendir. */
 export function panel(scene, x, y, w, h, depth = 10, accent = PAL.info, alpha = 1) {
@@ -28351,7 +28796,7 @@ export class AdsService extends Emitter {
     this.mode = options.mode || resolveMode();
     // Test modunda sahte sağlayıcı; canlı modda AdMob (Capacitor eklentisi yoksa null = "beklemede"). Banner YOK.
     this.provider = options.provider !== undefined ? options.provider
-      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider();
+      : this.mode === 'test' ? createTestAdProvider() : createAdMobProvider(undefined, null, options.adMobPlugin || null);
     this.ageGate = options.ageGate || new AgeGate();
     this.policy = options.policy || new InterstitialPolicy({ now: options.now });
     this.storage = options.storage !== undefined ? options.storage : (() => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (_) { return null; } })();
@@ -28416,7 +28861,16 @@ export class AdsService extends Emitter {
     if (!armed) return false;
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     setTimeout(() => { this.showInterstitial({ placement: 'menu_return', armed: true }); }, INTERSTITIAL.menuReturnDelayMs);
-    return true;
+    // Revizyon 98: dönüş değeri "bu varışta reklam GERÇEKTEN gösterilecek mi" (eskiden her maç sonrası true idi; menüdeki özel teklif
+    // popup'ı bu yüzden her maç sonrası bastırılıyordu). Politika şimdi uygunsa true.
+    return this._menuAdDue();
+  }
+
+  _menuAdDue() {
+    if (!this.provider || typeof this.provider.showInterstitial !== 'function' || !this.enabled) return false;
+    const was = this.policy.menuArmed;
+    this.policy.menuArmed = true;
+    try { return this.policy.check('menu_return', this._interstitialCtx()).ok === true; } finally { this.policy.menuArmed = was; }
   }
 
   _interstitialCtx() {
@@ -30339,13 +30793,15 @@ cat > "package.json" << '__VANTAGE_EOF__'
     "preview": "vite preview",
     "cap:add:android": "cap add android",
     "cap:add:ios": "cap add ios",
-    "cap:sync": "npm run build && cap sync",
+    "cap:sync": "npm run build && cap sync && node scripts/admobNative.mjs",
+    "admob:native": "node scripts/admobNative.mjs",
     "cap:android": "npm run cap:sync && cap open android",
     "cap:migrate": "cap migrate",
     "cap:ios": "npm run cap:sync && cap open ios",
     "start": "node server/server.js"
   },
   "dependencies": {
+    "@capacitor-community/admob": "^8.0.0",
     "@capacitor/android": "^8.0.0",
     "@capacitor/app": "^8.0.0",
     "@capacitor/core": "^8.0.0",
@@ -30356,6 +30812,8 @@ cat > "package.json" << '__VANTAGE_EOF__'
     "@capacitor/share": "^8.0.0",
     "@capacitor/splash-screen": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
+    "@fontsource/black-ops-one": "^5.2.0",
+    "@fontsource/rajdhani": "^5.2.0",
     "cors": "^2.8.5",
     "express": "^4.21.1",
     "phaser": "^3.80.1",
@@ -30406,7 +30864,7 @@ import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'crypto';
 
 import {
   IAP, ADS, STORE_CONFIG, FREE_TOKENS, calcIapTokens, canWatchAd, getRankFromXP, getRankedInfo, dayKey,
-  isRankedUnlocked, LEGACY_RANKED_UNLOCK_XP, TUTORIAL,
+  isRankedUnlocked, LEGACY_RANKED_UNLOCK_XP,
 } from '../js/config.js';
 import { getFlag } from '../js/data/flags.js';
 import { validateName } from '../js/data/names.js';
@@ -30664,12 +31122,12 @@ export class AccountStore {
     if (!Number.isInteger(acc.tutorialAttempts) || acc.tutorialAttempts < 0) acc.tutorialAttempts = 0;
   }
 
-  /** İlk normal maç eğitim odasında mı oynanmalı? (tamamlanmadı ve deneme hakkı var) */
+  /** İlk normal maç eğitim odasında mı oynanmalı? (tamamlanmadı ya da ATLANMADI; Revizyon B2a: deneme sınırı yok, çıkış ATLA'dır) */
   tutorialDue(acc) {
-    return acc.hasCompletedTutorial !== true && (acc.tutorialAttempts || 0) < TUTORIAL.maxAttempts;
+    return acc.hasCompletedTutorial !== true;
   }
 
-  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar (yarıda bırakanı sonsuza dek zorlamamak için). */
+  /** Eğitim maçı BAŞLADI (Revizyon 41: lobiye girmek değil): deneme sayacı artar. Revizyon B2a: yalnızca SAYAÇ (sınır yok; hesap dosyası alanı korunur). */
   beginTutorial(acc) {
     acc.tutorialAttempts = (acc.tutorialAttempts || 0) + 1;
     this._markDirty();
@@ -31140,6 +31598,14 @@ export class AccountStore {
   }
 
   /** İstemciye gösterilecek cüzdan (secret/özet YOK). */
+  /** Revizyon B2b-4: yaşayan hesaplardan gelen, yanıt bekleyen arkadaş isteği sayısı (en çok 99; yalnızca okur, kayıt değiştirmez). */
+  friendInCount(acc) {
+    const list = acc && Array.isArray(acc.friendIn) ? acc.friendIn : [];
+    let n = 0;
+    for (const id of list) if (this.get(id)) n++;
+    return Math.min(99, n);
+  }
+
   wallet(acc) {
     const rank = getRankFromXP(acc.xp);
     if (syncProgress(acc, todayKey())) this._markDirty(); // gece yarısı: günlük görevler yenilenir
@@ -31173,6 +31639,7 @@ export class AccountStore {
       authBonusAvailable: !acc.authBonusClaimed && this.authBonusEnabled, // menüde "+10 JETON" vaadi buna bağlı
       loginDay: acc.login ? acc.login.day : 0,                              // toplanan günlük ödül sayısı
       loginClaimedToday: !!acc.login && acc.login.date === todayKey(),
+      friendInCount: this.friendInCount(acc), // Revizyon B2b-4: bekleyen gelen arkadaş isteği sayısı (menü rozeti)
       xpBoost: { date: acc.xpBoost ? acc.xpBoost.date : '', count: acc.xpBoost ? acc.xpBoost.count : 0 },
       matches: acc.matches,
       wins: acc.wins,
@@ -32010,7 +32477,7 @@ const CX = Math.ceil(MAP_WIDTH / CHUNK.size);
 const CY = Math.ceil(MAP_HEIGHT / CHUNK.size);
 export const CHUNK_COUNT = CX * CY;
 
-const CHUNK_OF = new Uint8Array(MAP_SIZE);
+const CHUNK_OF = new Uint16Array(MAP_SIZE); // Revizyon E: 600x240 = 570 parça (> 255)
 const TILES_OF = Array.from({ length: CHUNK_COUNT }, () => []);
 for (let i = 0; i < MAP_SIZE; i++) {
   const c = Math.floor((i / MAP_WIDTH) / CHUNK.size) * CX + Math.floor((i % MAP_WIDTH) / CHUNK.size);
@@ -32236,10 +32703,12 @@ import {
 } from '../js/systems/Map.js';
 import { TroopSystem, OWNER_KIND } from '../js/systems/Troops.js';
 import { Combat, isValidAttackPercent, COMBAT_CONFIG } from '../js/systems/Combat.js';
-import { AIManager } from '../js/systems/AI.js';
+import { AIManager, NEWCOMER_AI } from '../js/systems/AI.js';
 import { OwnerBounds, filterEvents } from './eventFilter.js';
 import { EmoteHub } from './emotes.js';
 import { assignSpawnColors } from './colors.js';
+import { tileBaseRgb, DEFAULT_TERRAIN_TABLE } from '../js/ui/MapStyle.js';
+import { pickSpawns, getSpawnSites } from '../js/systems/spawnLayout.js';
 import { EMOTE_COOLDOWN_MS } from '../js/data/emotes.js';
 import { pickBotNames } from '../js/data/botNames.js';
 import { Economy } from './economy.js';
@@ -32356,6 +32825,13 @@ const envNum = (name, fallback) => {
 // İlk maç eğitim odası: varsayılan AÇIK. Yerel test / yük testi için VANTAGE_TUTORIAL=0 kapatır.
 const TUTORIAL_ENABLED = process.env.VANTAGE_TUTORIAL !== '0';
 const TRUST_PROXY_HOPS = envNum('VANTAGE_TRUST_PROXY_HOPS', process.env.NODE_ENV === 'production' ? 1 : 0);
+// Revizyon B1: oda sınırı. VANTAGE_MAX_ROOMS (tam sayı >= 1; geçersiz / 0 / boş = varsayılan). Eğitim odaları ayrı sayılır.
+const MAX_ROOMS = (() => {
+  const n = Math.floor(envNum('VANTAGE_MAX_ROOMS', SERVER_CONFIG.maxRooms));
+  return n >= 1 ? n : SERVER_CONFIG.maxRooms;
+})();
+const MAX_TUTORIAL_ROOMS = MAX_ROOMS * SERVER_CONFIG.tutorialRoomFactor;
+const BUSY_MESSAGE = 'Sunucu yoğun. Biraz sonra tekrar denenebilir.';
 const FLOOD_PER_SEC = envNum('VANTAGE_FLOOD_PER_SEC', GUARD.floodEventsPerSecond);
 const DATA_DIR = path.dirname(store.filePath);
 const ipGuard = new IpAccountGuard({
@@ -32420,7 +32896,7 @@ const GAME = Object.freeze({
   maxDtSeconds: 0.5,           // olay döngüsü takılırsa bir tick'te en fazla bu kadar ilerle
   maxTickErrors: 30,           // art arda bu kadar tick hatasında (3 sn) oda kapatılır: donmuş oda sonsuza dek kalmasın
   statsEveryTicks: 10,         // asker / istatistik yayını: 100 ms x 10 = 1 sn
-  humanSpawnDistance: 18,      // insan oyuncular arası en az karo mesafesi (Revizyon 44: harita 380x150 oldu; 60 kişide medyan komşu ~18 karo)
+  humanSpawnDistance: 18,      // insan oyuncular arası en az karo mesafesi (Revizyon 44, 380x150 haritada ölçüldü; Revizyon E'de harita 600x240 oldu, değer korundu. Voronoi yerleşimde de en az bu mesafe aranır)
   humanClaimRadius: 4,         // insan başlangıç bölgesi yarıçapı (AI komutanlarla aynı; 5x5 silo sığar)
   maxActionsPerSecond: 12,     // oyuncu başına eylem hız sınırı (anti-spam)
 });
@@ -32502,6 +32978,27 @@ function createRoom(mode = 'casual', { tutorial = false, replay = false, custom 
   };
   rooms.set(room.id, room);
   return room;
+}
+
+/** Açık oda sayısı: eğitim odaları (tutorial=true) ve diğerleri ayrı sayılır. */
+function roomCount(tutorial = false) {
+  let n = 0;
+  for (const r of rooms.values()) if (!!r.tutorial === !!tutorial) n++;
+  return n;
+}
+
+let lastBusyLogAt = 0;
+/** Yeni oda açılabilir mi? Sınır doluysa false (dakikada en çok bir günlük satırı). Anlık görüntüden geri yükleme sınırlanmaz. */
+function canCreateRoom(tutorial = false) {
+  const cap = tutorial ? MAX_TUTORIAL_ROOMS : MAX_ROOMS;
+  const n = roomCount(tutorial);
+  if (n < cap) return true;
+  const now = Date.now();
+  if (now - lastBusyLogAt > 60000) {
+    lastBusyLogAt = now;
+    console.warn(`[oda] sınır dolu: ${n}/${cap}${tutorial ? ' (eğitim)' : ''}; yeni oda açılmadı`);
+  }
+  return false;
 }
 
 /** Odada lobi üyeleri için ayrılmış (henüz girmemiş) yer sayısı; süresi dolan ayırmalar silinir. */
@@ -32710,6 +33207,24 @@ function creditOf(room) {
   return g.credit;
 }
 
+/**
+ * Revizyon B2a (2-B): odada ilk NEWCOMER_AI.matches (3) SAYILAN maçını oynayan insan var mı? Sayaç: progress.stats.matches (eğitim, özel maç,
+ * terk edilen / sayılmayan maç hariç). Varsa botların aktif aşaması 6:00'da başlar (altın / asker bonusu YOK). Yalnızca hızlı (casual) herkese
+ * açık odada: eğitim zaten pasif, dereceli Seviye 10 ister, özel (lobi) odayı lider kurar.
+ */
+function roomHasNewcomer(room) {
+  if (room.tutorial || room.custom || room.mode !== 'casual') return false;
+  for (const p of room.players.values()) {
+    if (p.isAI || !p.accountId) continue;
+    const a = store.get(p.accountId);
+    if (!a) continue;
+    const st = a.progress && a.progress.stats;
+    const counted = st && Number.isFinite(st.matches) ? st.matches : (a.matches || 0);
+    if (counted < NEWCOMER_AI.matches) return true;
+  }
+  return false;
+}
+
 function createGame(room) {
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const rng = mulberry32(seed);
@@ -32721,19 +33236,22 @@ function createGame(room) {
   const bots = [...room.players.values()].filter((p) => p.isAI);
 
   // 1) İnsanlar
-  const humanTiles = map.findSpawnTiles(humans.length, GAME.humanSpawnDistance, rng);
+  // Revizyon E: normal maçta simetrik (eşit kara) dağılım; eğitim odasında ve az oyunculu odada eski yöntem
+  const layout = room.tutorial ? null : pickSpawns(map, humans.length + bots.length, humans.length, GAME.humanSpawnDistance, rng);
+  const humanTiles = layout ? layout.humanTiles : map.findSpawnTiles(humans.length, GAME.humanSpawnDistance, rng);
   humans.forEach((p, i) => {
     const tile = humanTiles[i];
     if (tile === undefined) {
       console.warn(`[${room.id}] ${p.name} için başlangıç karosu bulunamadı.`);
       return;
     }
-    map.claimArea(tile, GAME.humanClaimRadius, p.ownerId);
+    map.claimArea(tile, room.tutorial ? TUTORIAL.claimRadius : GAME.humanClaimRadius, p.ownerId); // Revizyon 98: eğitimde daha geniş başlangıç
     troops.register(p.ownerId, OWNER_KIND.HUMAN);
   });
 
   // 2) AI Komutanlar  3) Pasif kabileler
-  const placed = ai.setupCommanders(bots.map((b) => b.ownerId), humanTiles);
+  if (roomHasNewcomer(room)) ai.setNewcomerDelay(true); // Revizyon B2a (2-B): komutanlar eklenmeden ÖNCE (activeAt hesaplanırken kayma eklenir)
+  const placed = ai.setupCommanders(bots.map((b) => b.ownerId), humanTiles, layout ? layout.botTiles : null);
   ai.setupTribes([...humanTiles, ...placed.map((p) => p.tile)]);
 
   // Oyuncu renkleri (Revizyon 32): mat palet sınırlı olduğu için birbirine YAKIN başlayanlara en uzak renkler verilir.
@@ -32744,7 +33262,12 @@ function createGame(room) {
     const pl = placed.find((x) => x.owner === b.ownerId);
     spawnEntries.push({ key: b, tile: pl ? pl.tile : 0, human: false, slot: b.slot });
   }
-  for (const [player, color] of assignSpawnColors(spawnEntries, PLAYER_COLORS, MAP_WIDTH)) player.color = color;
+  // Revizyon D 6-B: başlangıç karosunun GERÇEK taban rengi (biyom tonlu) ve renk körlüğü (protan / deutan / tritan) simülasyonu hesaba katılır
+  const spawnBase = (tile) => {
+    const rgb = tileBaseRgb(tile % MAP_WIDTH, (tile / MAP_WIDTH) | 0, map.terrain[tile], DEFAULT_TERRAIN_TABLE, 0, false);
+    return (Math.round(rgb[0]) << 16) | (Math.round(rgb[1]) << 8) | Math.round(rgb[2]);
+  };
+  for (const [player, color] of assignSpawnColors(spawnEntries, PLAYER_COLORS, MAP_WIDTH, { baseAt: spawnBase, cvd: true })) player.color = color;
 
   // İlk maç eğitimi: botlar saldırmaz (güvenli mod) + Fabrika ve Şehir için başlangıç altını artırılır
   if (room.tutorial) {
@@ -32820,7 +33343,7 @@ function startMatch(room) {
     beginMatch(room);
   } catch (err) {
     console.error(`[${room.id}] Maç başlatılamadı:`, err);
-    failRoom(room, 'Maç başlatılamadı, lütfen tekrar deneyin.');
+    failRoom(room, 'Maç başlatılamadı, tekrar denenmeli.');
   }
 }
 
@@ -33506,12 +34029,12 @@ function joinLobby(socket, rawPayload) {
 
   const acc = store.get(socket.data.accountId);
   if (!acc) {
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Hesap doğrulanamadı, tekrar deneyin.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Hesap doğrulanamadı, tekrar denenmeli.' });
     return;
   }
   if (accountRoom.has(acc.id) && !evictAccount(acc.id, socket)) {
     // Eski oturum devralınamadı (oda bu sırada kapanıyor / hata): kısa süre sonra yeniden dene
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Önceki maçın kapanıyor, birkaç saniye bekleyip tekrar dene.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Önceki maç kapanıyor, birkaç saniye beklenip tekrar denenmeli.' });
     return;
   }
 
@@ -33556,12 +34079,18 @@ function joinLobby(socket, rawPayload) {
     }
   } else {
     room = tutorialRoom ? null : findOpenLobby(mode);
-    if (!room) room = createRoom(mode, { tutorial: tutorialRoom, replay });
+    if (!room) {
+      if (!canCreateRoom(tutorialRoom)) { // Revizyon B1: oda sınırı dolu; açık lobi de yok
+        socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'server_busy', message: BUSY_MESSAGE });
+        return;
+      }
+      room = createRoom(mode, { tutorial: tutorialRoom, replay });
+    }
   }
 
   const slot = freeSlot(room);
   if (slot === -1) {
-    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Lobi dolu, tekrar deneyin.' });
+    socket.emit(NET_EVENTS.LOBBY_ERROR, { message: 'Lobi dolu, tekrar denenmeli.' });
     return;
   }
 
@@ -34039,6 +34568,13 @@ function socialHandler(fn) {
   };
 }
 const handleFriends = socialHandler((acc) => friendsView(store, acc, isOnline));
+/** Revizyon B2b-4: karşı tarafın gelen istek sayısı değiştiyse (istek / geri alma / engel) çevrimiçi ise hesap durumu yenilenir. */
+function pushAccountTo(accountId) {
+  const t = store.get(accountId);
+  if (!t) return;
+  const sock = Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === t.id);
+  if (sock) pushAccount(sock, t);
+}
 const handleFriendAct = socialHandler((acc, q) => {
   const res = friendAction(store, acc, String(q.action || ''), q.key);
   const t = res.ok ? findAccount(store, q.key) : null;
@@ -34046,6 +34582,7 @@ const handleFriendAct = socialHandler((acc, q) => {
     const sock = Array.from(io.sockets.sockets.values()).find((s) => s.data && s.data.accountId === t.id);
     if (sock) sock.emit('social:friend_request', {});
   }
+  if (t && (res.result === 'sent' || res.result === 'cancelled')) pushAccountTo(t.id);
   return res;
 });
 const handleClanMine = socialHandler((acc) => clans.mine(acc, isOnline));
@@ -34070,7 +34607,10 @@ const handleChatList = lightHandler((acc, q) => clans.chatList(acc, Number(q.sin
 const handleChatSend = lightHandler((acc, q) => clans.chatSend(acc, q));
 const handleBlock = socialHandler((acc, q) => {
   const a = String(q.action || '');
-  return a === 'mute' || a === 'unmute' ? clans.mute(acc, a, q.key) : blockAction(store, acc, a, q.key);
+  if (a === 'mute' || a === 'unmute') return clans.mute(acc, a, q.key);
+  const res = blockAction(store, acc, a, q.key);
+  if (res.ok && a === 'block') { const t = findAccount(store, q.key); if (t) pushAccountTo(t.id); } // engellenenin bekleyen istek sayısı değişmiş olabilir
+  return res;
 });
 const handleBlocked = socialHandler((acc) => blockedView(store, acc));
 const handleReport = socialHandler((acc, q) => {
@@ -34489,6 +35029,13 @@ function partyLiveBlock(party) {
   return null;
 }
 
+/** Oda sınırı: lobi için açık oda da yok, yeni oda da açılamıyorsa 'server_busy' (aksi null). */
+function partyBusyBlock(party) {
+  if (!party) return null;
+  const joinable = party.mode === 'custom' ? null : findOpenLobby(party.mode, party.members.size);
+  return joinable || canCreateRoom(false) ? null : 'server_busy';
+}
+
 /** Lider başlattı: oda seç / kur, yer ayır, üyelere PARTY_GO yolla. */
 function launchParty(go) {
   const n = go.members.length;
@@ -34533,6 +35080,9 @@ function handleParty(socket, p, ack) {
       const cur = parties.partyOf(acc.id);
       const blk = action === 'start' || (cur && cur.state === 'check') ? partyLiveBlock(cur) : null;
       if (blk) { res = { ok: false, reason: blk, touched: [] }; break; }
+      // Revizyon B1: oda sınırı dolu ve katılınacak açık lobi yoksa lobi başlatılmaz (GO üretilmeden önce)
+      const busy = action === 'start' || (cur && cur.state === 'check') ? partyBusyBlock(cur) : null;
+      if (busy) { res = { ok: false, reason: busy, touched: [] }; break; }
       res = action === 'start' ? parties.start(acc.id) : parties.setReady(acc.id, q.ready === true);
       break;
     }
@@ -34575,7 +35125,7 @@ function rejectLimited(socket, event, args) {
   const ack = args.find((a) => typeof a === 'function');
   if (ack) return ack({ ok: false, reason: 'rate_limited' });
   if (event === NET_EVENTS.ACCOUNT_HELLO) socket.emit(NET_EVENTS.ACCOUNT_STATE, { ok: false, reason: 'rate_limited' });
-  else if (event === NET_EVENTS.LOBBY_JOIN) socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'rate_limited', message: 'Çok hızlı denediniz, biraz bekleyin.' });
+  else if (event === NET_EVENTS.LOBBY_JOIN) socket.emit(NET_EVENTS.LOBBY_ERROR, { code: 'rate_limited', message: 'Çok hızlı deneme yapıldı, biraz beklenmeli.' });
   else if (event === NET_EVENTS.SESSION_RESUME) socket.emit(NET_EVENTS.SESSION_REJECTED, { reason: 'rate_limited' });
   return undefined;
 }
@@ -34845,6 +35395,7 @@ function restoreRooms() {
 
 // Test erişimi (sahte soket testleri)
 export const _rooms = rooms;
+export const _limits = Object.freeze({ maxRooms: MAX_ROOMS, maxTutorialRooms: MAX_TUTORIAL_ROOMS }); // Revizyon B1 (test)
 export const _store = store;
 export const _ipGuard = ipGuard;
 export const _limiter = limiter;
@@ -34857,6 +35408,7 @@ export const _parties = parties;
 export const _settleMatch = settleMatch;
 export const _destroyRoom = destroyRoom;
 export const _fillWithAI = fillWithAI;
+export const _roomHasNewcomer = roomHasNewcomer; // test kancası (Revizyon B2a)
 export const _restoreRooms = restoreRooms;
 
 // ---------------------------------------------------------------------
@@ -34917,6 +35469,8 @@ if (SNAPSHOTS_ENABLED) {
 
 server.listen(PORT, () => {
   console.log(`VANTAGE sunucusu ${PORT} portunda çalışıyor.`);
+  // Revizyon E: 60 oyunculu simetrik başlangıç yerleşimi önceden hesaplanır (ilk maçta bekleme olmasın; tek seferlik)
+  setTimeout(() => { try { getSpawnSites(GameMap.createWorld(), LOBBY.maxPlayers); } catch (err) { console.error('[spawn] ön hesap hatası:', err); } });
   console.log(clientHost.mounted
     ? `İstemci yayında: ${clientHost.dir}`
     : `İstemci yayınlanmıyor (${clientHost.reason}); yalnızca API / socket sunucusu.`);
@@ -35619,7 +36173,9 @@ cat > "js/ui/Storm.js" << '__VANTAGE_EOF__'
 // Performans: en çok STORM_MAX_OBJECTS (~100) nesne, hepsi basit şekil, süre sonunda kendini yok eder.
 // Yalnızca süs: tıklama almaz. Neon / parıltı serbesttir (prestij ürün).
 // Plan (konumlar, süreler) SAF fonksiyondur ve test edilebilir; çizim playStorm() içindedir.
+// Revizyon B1: "Hareketi azalt" açıksa playStorm hiçbir şey çizmez (null döner); şimşek flaşı, sarsıntı ve parçacıklar oynamaz.
 // =====================================================================
+import { runtime } from './UiRuntime.js';
 
 export const STORM_MAX_OBJECTS = 110;
 export const STORM_MAX_MS = 5200; // en geç biten nesnenin (gecikme + süre) üst sınırı
@@ -35762,6 +36318,7 @@ function strokePath(g, pts, width, color, alpha) {
  *   release : nesne yok olurken HUD kaydından çıkarır
  */
 export function playStorm(sc, W, H, pal, reg, release, rnd = Math.random) {
+  if (runtime.reduceMotion) return null; // Revizyon B1: Hareketi azalt
   if (!sc || !sc.tweens || typeof sc.tweens.add !== 'function') return null;
   const plan = stormPlan(W, H, pal, rnd);
 
@@ -36332,10 +36889,6 @@ export const LIFETIME_STATS = Object.freeze([
   'bestTiles', 'bestBombs', 'bestDestroyed', 'bestPercent', 'questsClaimed',
 ]);
 
-export const STAT_LABEL = Object.freeze({
-  matches: 'maç', wins: 'zafer', tiles: 'karo', bombs: 'bomba', destroyed: 'bina yıkımı', built: 'bina',
-});
-
 // ---------------------------------------------------------------------
 // GÜNLÜK GÖREVLER
 // ---------------------------------------------------------------------
@@ -36382,7 +36935,7 @@ export const QUEST_DAILY_TOTAL = Object.freeze({
 });
 
 /** FNV-1a 32 bit: gün anahtarından deterministik sayı. */
-function hash32(str) {
+export function hash32(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -36435,7 +36988,7 @@ export const ACHIEVEMENTS = Object.freeze([
   A('bombs_50', 'Cephanelik', 'Toplam 50 bomba isabet ettir.', 'bombs', 50, 30, 'e:warhead'),
   A('built_150', 'Müteahhit', 'Toplam 150 bina inşa et.', 'built', 150, 20, 'b:bastion'),
   A('percent_50', 'Hâkimiyet', 'Bir maçı haritanın %50\'sine sahip bitir.', 'bestPercent', 50, 25, 'n:overlord'),
-  A('level_16', 'Mareşal Rütbesi', 'Rütbe ilerlemende Mareşal\'e (Seviye 16) ulaş.', 'level', 16, 10),
+  A('level_16', 'Mareşal Rütbesi', 'Rütbe ilerlemesinde Mareşal\'e (Seviye 16) ulaş.', 'level', 16, 10),
   A('league_8', 'Dereceli Mareşal', 'Dereceli\'de Mareşal ligine ulaş.', 'league', 8, 80, 'e:marshalstar'),
   A('ranked_wins_5', 'Derece Avcısı', 'Dereceli\'de 5 maç kazan.', 'rankedWins', 5, 20),
   A('quests_30', 'Düzenli Asker', '30 günlük görev tamamla.', 'questsClaimed', 30, 25, 'b:sentinel'),
@@ -37043,7 +37596,7 @@ export class QuestScene extends Phaser.Scene {
     let y = GAP;
     y = this._note(
       `Bugünkü toplam ödül: ${QUEST_DAILY_TOTAL.tokens} Jeton + ${QUEST_DAILY_TOTAL.xp} XP. ` +
-      `Görevler yalnızca en az ${Math.round(QUEST_RULES.minAliveSeconds / 60)} dakika hayatta kaldığın ve aktif oynadığın maçlarda ilerler.`,
+      `Görevler yalnızca en az ${Math.round(QUEST_RULES.minAliveSeconds / 60)} dakika hayatta kalınan ve aktif oynanan maçlarda ilerler.`,
       y, left, total
     );
     const states = questStates(p.progress);
@@ -37525,9 +38078,6 @@ export function registerSeasonPool(pool) {
   DEF_CACHE.clear();
 }
 
-/** Havuz kayıtlı mı? (Testler için.) */
-export function hasSeasonPool() { return !!POOL; }
-
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -37644,12 +38194,6 @@ export function getSeasonDef(n) {
   }
   DEF_CACHE.set(num, def);
   return def;
-}
-
-/** "SEZON 1: BÜYÜK FETİH" */
-export function seasonTitle(n) {
-  const d = getSeasonDef(n);
-  return `Sezon ${d.n}: ${d.name}`;
 }
 
 /** Hat adı -> tanımdaki dizi ('free' | 'premium' (Elit) | 'command'). */
@@ -37855,7 +38399,7 @@ import { formatCountdown } from '../data/deals.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { TR } from '../i18n/tr.js';
 import {
-  EMOJI_FONT, RES, COLORS, text, title as title_, rect, button, fitText, ToastManager,
+  COLORS, text, title as title_, rect, button, fitText, ToastManager, dimOff,
 } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar, SECTIONS } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
@@ -37865,6 +38409,7 @@ import { Haptics } from '../utils/Haptics.js';
 import { breathAlpha } from '../ui/StoreUi.js';
 import { seasonEndLines } from '../ui/SocialUi.js';
 import { Stamp } from '../ui/Stamp.js';
+import { makeEmblemGlyph, emblemInk } from '../ui/EmblemIcons.js';
 import { runtime } from '../ui/UiRuntime.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 
@@ -37987,6 +38532,7 @@ export class SeasonScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this._onUp, this);
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this._unsubs.push(this.world.on('live', () => this._rebuild())); // Revizyon B2c: bakım / bilgi durumu değişince SATIN AL düğmeleri güncellenir
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
   }
@@ -38365,7 +38911,7 @@ export class SeasonScene extends Phaser.Scene {
     const rar = COSMETIC_RARITY[item.rarity];
     const tag = COSMETIC_TYPES[item.type] ? COSMETIC_TYPES[item.type].label : '';
     if (item.type === 'emblem') {
-      this._add(col, keep(this.add.text(cx, cy, item.icon, { fontFamily: EMOJI_FONT, fontSize: '28px', resolution: RES }).setOrigin(0.5)));
+      this._add(col, keep(makeEmblemGlyph(this, item.icon, cx, cy, 32, emblemInk(item.color))));
     } else if (item.type === 'frame') {
       const g = this._add(col, keep(this.add.graphics()));
       g.lineStyle(4, item.c2, 1);
@@ -38481,6 +39027,7 @@ export class SeasonScene extends Phaser.Scene {
 
   async _buyTicket(level = 'elit') {
     if (this._busy) return;
+    if (this.world.isFeatureOff('shop')) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
     this._busy = true;
     try {
       const res = await this.world.buySeasonPass(level);
@@ -38508,6 +39055,7 @@ export class SeasonScene extends Phaser.Scene {
 
   async _buySkip(count) {
     if (this._busy) return;
+    if (this.world.isFeatureOff('shop')) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
     this._busy = true;
     try {
       const res = await this.world.buyTierSkip(count);
@@ -38597,13 +39145,13 @@ export class SeasonScene extends Phaser.Scene {
 
     const lines = lv === 'command' ? [
       `Elit hattının tamamı + KOMUTA hattı: ${cmdSum.cosmetics} üst düzey ürün (her 5. kademede).`,
-      `Kazandığın her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
+      `Kazanılan her Pas XP'sine +%${cmdPct} ek (Elit'te +%${elitPct}).`,
       rank >= 1
-        ? `Elit pasın sayılır: yalnızca farkı (${fmtCount(price)} Jeton) ödersin. JETON İADESİ YOKTUR.`
+        ? `Elit pas sayılır: yalnızca fark (${fmtCount(price)} Jeton) ödenir. JETON İADESİ YOKTUR.`
         : 'Yalnızca bu sezon geçerlidir. JETON İADESİ YOKTUR.',
     ] : [
       `${s.name}: ücretli hat, ${SEASON_RULES.tierCount} kademe. ${sum.cosmetics} kozmetik + ${sum.flags} bayrak.`,
-      `Kazandığın her Pas XP'sine +%${elitPct} ek. Hak ettiğin kademeler sezon sonunda otomatik toplanır.`,
+      `Kazanılan her Pas XP'sine +%${elitPct} ek. Hak edilen kademeler sezon sonunda otomatik toplanır.`,
       'Pas yalnızca bu sezon için geçerlidir. JETON İADESİ YOKTUR.',
     ];
     if (rank === 0 && cmdOk && this.h >= 400) lines.unshift(`Karşılaştırma: Elit ${fmtCount(SEASON_PREMIUM.ticketPrice)} Jeton, Komuta ${fmtCount(SEASON_PREMIUM.commandPrice)} Jeton. Elit'ten Komuta'ya geçişte yalnızca fark ödenir (${fmtCount(SEASON_PREMIUM.commandPrice - SEASON_PREMIUM.ticketPrice)}).`);
@@ -38612,18 +39160,22 @@ export class SeasonScene extends Phaser.Scene {
     body.setLineSpacing(4);
 
     const priceY = py + ph - 120;
-    add(text(this, this.w / 2, priceY, `Fiyat: ${fmtCount(price)} Jeton   •   Bakiyen: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
+    add(text(this, this.w / 2, priceY, `Fiyat: ${fmtCount(price)} Jeton   •   Bakiye: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     if (!enough) {
       add(text(this, this.w / 2, priceY + 20, `Eksik: ${fmtCount(price - have)} Jeton`, 13, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     }
 
     const bw = Math.floor((pw - 36) / 2);
     const by = py + ph - 56;
+    // Revizyon B2a: 'shop' kapalıysa SATIN AL ÖNCEDEN gri; dokunuş pencereyi kapatmaz, nedeni söyler (JETON AL mağazaya gider; etkilenmez)
+    const shopOff = enough && this.world.isFeatureOff('shop');
     const yes = add(button(this, enough ? 'SATIN AL' : 'JETON AL', bw, 44, () => {
+      if (shopOff) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
       this._closeModal();
       if (enough) this._buyTicket(lv);
       else fadeTo(this, 'StoreScene', { tab: 'tokens' });
     }, { depth: 83, fill: enough ? COLORS.btnGood : THEME.gold, size: 14, audio: this.audio }));
+    if (shopOff) dimOff(yes);
     const no = add(button(this, 'VAZGEÇ', bw, 44, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     yes.setPos(px + 12, by);
     no.setPos(px + 24 + bw, by);
@@ -38670,17 +39222,20 @@ export class SeasonScene extends Phaser.Scene {
     body.setLineSpacing(4);
 
     const priceY = py + ph - 120;
-    add(text(this, this.w / 2, priceY, `Bedel: ${fmtCount(price)} Jeton   •   Bakiyen: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
+    add(text(this, this.w / 2, priceY, `Bedel: ${fmtCount(price)} Jeton   •   Bakiye: ${fmtCount(have)} Jeton`, 14, enough ? THEME_CSS.goldSoft : THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     if (!enough) {
       add(text(this, this.w / 2, priceY + 20, `Eksik: ${fmtCount(price - have)} Jeton`, 13, THEME_CSS.redSoft, true, 82)).setOrigin(0.5, 0);
     }
     const bw = Math.floor((pw - 36) / 2);
     const by = py + ph - 56;
+    const shopOff = enough && this.world.isFeatureOff('shop'); // Revizyon B2a (yukarıdakiyle aynı)
     const yes = add(button(this, enough ? 'ATLAT' : 'JETON AL', bw, 44, () => {
+      if (shopOff) { this.toasts.show(this.world.featureOffText('shop'), 'warn'); return; }
       this._closeModal();
       if (enough) this._buySkip(n);
       else fadeTo(this, 'StoreScene', { tab: 'tokens' });
     }, { depth: 83, fill: enough ? COLORS.btnGood : THEME.gold, size: 14, audio: this.audio }));
+    if (shopOff) dimOff(yes);
     const no = add(button(this, 'VAZGEÇ', bw, 44, () => this._closeModal(), { depth: 83, size: 14, audio: this.audio }));
     yes.setPos(px + 12, by);
     no.setPos(px + 24 + bw, by);
@@ -39340,10 +39895,6 @@ export const LEADERBOARD_SCOPES = Object.freeze([
   Object.freeze({ id: 'friends', label: 'ARKADAŞLAR', ready: true }),
   Object.freeze({ id: 'clan', label: 'KLAN', ready: true }),
 ]);
-export function isLeaderboardScope(id) {
-  return LEADERBOARD_SCOPES.some((c) => c.id === id && c.ready);
-}
-
 export function isLeaderboardCategory(id) {
   return LEADERBOARD.categories.some((c) => c.id === id);
 }
@@ -39387,10 +39938,10 @@ export function favoriteBomb(types) {
   return best;
 }
 
-/** Maç raporundaki kendi satırım: "Sen: 500 Karo, 3 Bomba, 12 Eleme". */
+/** Maç raporundaki kendi satırım: "Ben: 500 Karo, 3 Bomba, 12 Eleme". */
 export function reportYouLine(me) {
   if (!me) return '';
-  return `Sen: ${fmtInt(me.tiles)} Karo, ${fmtInt(me.bombs)} Bomba, ${fmtInt(me.kills)} Eleme`;
+  return `Ben: ${fmtInt(me.tiles)} Karo, ${fmtInt(me.bombs)} Bomba, ${fmtInt(me.kills)} Eleme`;
 }
 
 /** Satır sayısı yetmeyen / kimse hak etmeyen yıldız için: bir yıldız kartının değeri yok mu? */
@@ -39504,7 +40055,7 @@ cat > "js/ui/MatchReport.js" << '__VANTAGE_EOF__'
 //
 //   - "Maçın yıldızları": En Çok Karo Fetheden / En Çok Bomba Atan / En Çok Düşman Öldüren
 //   - Tablo: sıra, komutan, karo, bomba, eleme, puan (ilk 8 satır; kendi satırın her zaman görünür ve VURGULU)
-//   - Alt satır: "Sen: 500 Karo, 3 Bomba, 12 Eleme"
+//   - Alt satır: "Ben: 500 Karo, 3 Bomba, 12 Eleme"
 //
 // Veri sunucudan gelir (server/matchReport.js -> reportFor); bu dosya yalnızca gösterir.
 // Görünüm: "Savaş Odası" (mat metal plaka, kehribar vurgu, keskin köşe). HUD'un üretici yardımcılarını kullanır.
@@ -39569,7 +40120,7 @@ export class MatchReportPanel {
         head: h._text(cat.title, 9, THEME_CSS.textDim, true, DEPTH + 2),
         name: h._text('-', 14, THEME_CSS.goldSoft, true, DEPTH + 2),
         val: h._text('', 11, THEME_CSS.textSoft, false, DEPTH + 2),
-        tag: h._text('SEN', 9, PAL_CSS.gold, true, DEPTH + 2),
+        tag: h._text('BEN', 9, PAL_CSS.gold, true, DEPTH + 2),
       };
     });
 
@@ -39793,7 +40344,7 @@ import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { makeIcon, rankIconId, medalIconId, medalMetal, medalMetalCss } from '../ui/Icons.js';
 import { PAL, PAL_CSS } from '../ui/Plates.js';
 import { fadeIn } from '../utils/Transitions.js';
-import { applySafeViewport } from '../ui/Layout.js';
+import { applySafeViewport, hitPadFor } from '../ui/Layout.js';
 
 const HEADER_H = 50;
 const PAD = 12;
@@ -39980,7 +40531,11 @@ export class ProfileScene extends Phaser.Scene {
     const rowY = y + H - 40;
     this._add(rect(this, left + 8, rowY - 6, total - 16, 1, THEME.line, 1, 6));
     const btnW = 148;
-    const nb = this._add(rect(this, left + 14, rowY, btnW, 32, THEME.btn, 1, 6, PAL.info));
+    const btnH = 32;
+    this._add(rect(this, left + 14, rowY, btnW, btnH, THEME.btn, 1, 6, PAL.info));
+    // Revizyon B1: görsel 148x32 kalır, dokunma alanı hitPadFor ile en az 48 px'e tamamlanır (kartın dışına taşmaz: rowY - 8 .. rowY + 40)
+    const pad = hitPadFor(btnW, btnH);
+    const nb = this._add(rect(this, left + 14 - pad.x, rowY - pad.y, btnW + 2 * pad.x, btnH + 2 * pad.y, 0xffffff, 0.001, 8));
     nb.setInteractive({ useHandCursor: true });
     nb.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this.nameEditor.start(); });
     this._nameBtn = nb;
@@ -40358,7 +40913,7 @@ export class LeaderboardScene extends Phaser.Scene {
   _buildFooter() {
     this.footBg = rect(this, 0, 0, this.w, FOOT_H, THEME.goldDeep, 1, 20, THEME.gold);
     this.footBg.setInteractive();
-    this.footTag = text(this, 0, 0, 'SEN', 10, PAL_CSS.gold, true, 22);
+    this.footTag = text(this, 0, 0, 'BEN', 10, PAL_CSS.gold, true, 22);
     this.footRank = text(this, 0, 0, '-', 18, PAL_CSS.gold, true, 22);
     this.footName = text(this, 0, 0, '', 14, THEME_CSS.text, true, 22);
     this.footLeague = text(this, 0, 0, '', 12, THEME_CSS.textSoft, true, 22);
@@ -40395,22 +40950,22 @@ export class LeaderboardScene extends Phaser.Scene {
       this.footRank.setText('-');
       this.footLeague.setText('');
       this.footValue.setText('');
-      this.footNote.setText(this.state === 'loading' ? 'Sıralaman yükleniyor…' : 'Sıralaman alınamadı.');
+      this.footNote.setText(this.state === 'loading' ? 'Sıralama yükleniyor…' : 'Sıralama alınamadı.');
       return;
     }
     if (me.listed && me.rank) {
       this.footRank.setText(`#${fmtInt(me.rank)}`);
       this.footLeague.setText(this._entryLeague(me));
       this.footValue.setText(this._entryValue(me));
-      this.footNote.setText(me.rank <= LEADERBOARD.size ? 'En İyi 100 içindesin' : `${fmtInt(d.total)} oyuncu arasında`);
+      this.footNote.setText(me.rank <= LEADERBOARD.size ? 'En İyi 100 içinde' : `${fmtInt(d.total)} oyuncu arasında`);
     } else {
       this.footRank.setText('-');
       this.footLeague.setText('');
       this.footValue.setText('');
       this.footNote.setText(
         this.category === 'lp'
-          ? 'Sıralamada değilsin: listeye girmek için bir Dereceli maç oyna.'
-          : 'Sıralamada değilsin: listeye girmek için bir maç oyna ve XP kazan.'
+          ? 'Sıralamada yer alınmıyor: listeye girmek için bir Dereceli maç oynanmalı.'
+          : 'Sıralamada yer alınmıyor: listeye girmek için bir maç oynanıp XP kazanılmalı.'
       );
     }
   }
@@ -40435,7 +40990,7 @@ export class LeaderboardScene extends Phaser.Scene {
       const msg = this.state === 'loading'
         ? 'Sıralama yükleniyor…'
         : this.errorReason === 'rate_limited'
-          ? 'Çok sık istedin, birkaç saniye sonra tekrar dene.'
+          ? 'Çok sık istek yapıldı, birkaç saniye sonra tekrar denenmeli.'
           : 'Sıralama alınamadı. Bağlantı kontrol edilip ekran yeniden açılmalı.';
       this._add(text(this, c.left + 8, y + 16, msg, 14, THEME_CSS.textSoft, false, 6));
       y += 56;
@@ -40763,11 +41318,6 @@ export function reportFor(report, ownerId) {
     me: mine ? publicRow(mine) : null,
     mvp: report.mvp,
   };
-}
-
-/** Raporun belirli bir oyuncu satırı (kariyer işleme için; bomba türleri dahil). */
-export function rowOf(report, ownerId) {
-  return report.rows.find((r) => r.o === ownerId) || null;
 }
 
 /** Bu oyuncu hangi MVP kategorilerinde 1. oldu? (kariyer "MVP sayısı" için) */
@@ -41165,7 +41715,6 @@ export const EMOTES = Object.freeze([
   Object.freeze({ id: 'em_eagle',  name: 'Kartal',       meaning: 'Hâkimiyet',  free: false, rarity: 'epic',   icon: 'em_eagle',       color: 0xc28b35 }),
 ]);
 
-export const EMOTE_IDS = Object.freeze(EMOTES.map((e) => e.id));
 export const FREE_EMOTE_IDS = Object.freeze(EMOTES.filter((e) => e.free).map((e) => e.id));
 export const STORE_EMOTES = Object.freeze(EMOTES.filter((e) => !e.free));
 
@@ -41181,12 +41730,6 @@ export function emotePrice(id) {
   if (!e) return null;
   if (e.free) return 0;
   return STORE_CONFIG.cosmeticPrices[e.rarity] ?? null;
-}
-
-/** Geçerli bir ücretsiz işaret mi? */
-export function isFreeEmote(id) {
-  const e = BY_ID.get(id);
-  return !!(e && e.free);
 }
 
 /**
@@ -41347,7 +41890,8 @@ import {
   drawPaletteChips, drawMapThemePreview,
 } from '../ui/CosmeticArt.js';
 import { formatNumber } from '../systems/ClientWorld.js';
-import { FONT, EMOJI_FONT, RES, COLORS, text, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { FONT, RES, COLORS, text, button, fitText, ToastManager } from '../ui/Widgets.js';
+import { makeEmblemGlyph, setEmblemGlyph, setEmblemGlyphSize, emblemInk } from '../ui/EmblemIcons.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { fs, THEME, THEME_CSS, onFill, readable } from '../ui/Theme.js';
 import { makeIcon, setIcon } from '../ui/Icons.js';
@@ -41355,14 +41899,15 @@ import { cssColor, PAL, plate } from '../ui/Plates.js';
 import { fadeIn, fadeTo } from '../utils/Transitions.js';
 
 export const INV_HEADER_H = 50;
-export const INV_CHIP_H = 30;
+// Revizyon 98: dokunma hedefleri TOUCH.min = 48 px (görsel 40 + 8 px boşluk; dokunma alanları satır adımına tam oturur); eski 30 / 34 / 142 / 28 px parmakla zor basılıyordu
+export const INV_CHIP_H = 48;
 export const INV_CHIP_ROWS = 2;
-export const INV_STRIP_H = 34;
+export const INV_STRIP_H = 48;
 export const TONE_MS = 200;
 export const INV_CARD_W = 104;
-export const INV_CARD_H = 142;
+export const INV_CARD_H = 150;
 export const INV_GAP = 8;
-const BTN_H = 28;
+const BTN_H = 36;
 const OK_FILL = 0x1f2410;
 const LEAGUE_NAMES = RANKED.leagues.map((l) => l.name);
 
@@ -41454,10 +41999,10 @@ export class InventoryScene extends Phaser.Scene {
   _buildHeader() {
     buildHeaderBar(this, { section: 'inventory', title: 'CEPHANELİK', height: this._top() });
     this.sub = text(this, 0, 0, '', 10, THEME_CSS.textDim, false, 22);
-    this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 30, () => this._toggleFilter(), {
+    this.filterBtn = button(this, 'SADECE SAHİP OLDUKLARIM', 236, 40, () => this._toggleFilter(), {
       depth: 22, size: 11, audio: this.audio, icon: 'check', iconSize: 14,
     });
-    this.sortBtn = button(this, 'SIRA: KATALOG', 150, INV_STRIP_H - 6, () => this._toggleSort(), { depth: 22, size: 11, audio: this.audio });
+    this.sortBtn = button(this, 'SIRA: KATALOG', 150, INV_STRIP_H - 8, () => this._toggleSort(), { depth: 22, size: 11, audio: this.audio });
     this.stripLabel = text(this, 0, 0, 'YÜKLÜ', 10, THEME_CSS.textDim, true, 22);
     this.stripNone = text(this, 0, 0, 'Kuşanılan ürün yok', 11, THEME_CSS.textDim, false, 22);
     this.stripG = this.add.graphics().setDepth(22);
@@ -41466,7 +42011,7 @@ export class InventoryScene extends Phaser.Scene {
       hit.setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => { if (this.audio) this.audio.play('click'); this._setCategory(c.id); });
       const txt = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${fs(9)}px`, fontStyle: '700', color: THEME_CSS.textSoft, resolution: RES }).setOrigin(0.5).setDepth(24);
-      const emo = this.add.text(0, 0, '', { fontFamily: EMOJI_FONT, fontSize: '14px', resolution: RES }).setOrigin(0.5).setDepth(24);
+      const emo = makeEmblemGlyph(this, '', 0, 0, 16, 0xffffff).setDepth(24); // B2b-1: amblem simgesi (vektör)
       return { id: c.id, hit, txt, emo, show: false };
     });
     this.chips = INV_CATEGORIES.map((c) =>
@@ -41478,7 +42023,7 @@ export class InventoryScene extends Phaser.Scene {
   _buildEmpty() {
     this.emptyText = text(this, 0, 0, '', 14, THEME_CSS.textSoft, true, 8).setOrigin(0.5);
     this.emptyText.setAlign('center');
-    this.emptyBtn = button(this, 'MAĞAZAYA GİT', 190, 36, () => fadeTo(this, 'StoreScene'), {
+    this.emptyBtn = button(this, 'MAĞAZAYA GİT', 190, 48, () => fadeTo(this, 'StoreScene'), {
       depth: 9, size: 13, audio: this.audio, fill: COLORS.btnGood,
     });
     this.emptyText.setVisible(false);
@@ -41500,8 +42045,8 @@ export class InventoryScene extends Phaser.Scene {
     this.sub.setPosition(104, 32);
 
     const fw = Math.max(150, Math.min(236, this.w - 220));
-    this.filterBtn.resize(fw, 30);
-    this.filterBtn.setPos(this.w - 8 - fw, 10);
+    this.filterBtn.resize(fw, 40);
+    this.filterBtn.setPos(this.w - 8 - fw, 5);
     this._refreshFilterBtn();
     this._layoutStrip();
 
@@ -41510,8 +42055,8 @@ export class InventoryScene extends Phaser.Scene {
     this.chips.forEach((b, i) => {
       const row = Math.floor(i / perRow);
       const col = i % perRow;
-      b.resize(cw - 4, INV_CHIP_H - 4);
-      b.setPos(col * cw + 2, INV_HEADER_H + row * INV_CHIP_H);
+      b.resize(cw - 4, INV_CHIP_H - 8);                                   // görsel 40 px yüksek; satırlar arası 8 px boşluk (yatayda 4 px: düğmeler zaten 60+ px geniş)
+      b.setPos(col * cw + 2, INV_HEADER_H + row * INV_CHIP_H + 4);        // dokunma alanı (48 px) satır adımına tam oturur, üst üste binmez
       b.setFill(INV_CATEGORIES[i].id === this.cat ? COLORS.btnActive : COLORS.btn);
     });
   }
@@ -41548,8 +42093,8 @@ export class InventoryScene extends Phaser.Scene {
       return;
     }
     const sw = Math.max(110, Math.min(150, this.w * 0.22));
-    this.sortBtn.resize(sw, INV_STRIP_H - 6);
-    this.sortBtn.setPos(this.w - 8 - sw, y + 3);
+    this.sortBtn.resize(sw, INV_STRIP_H - 8);
+    this.sortBtn.setPos(this.w - 8 - sw, y + 4);
     this.sortBtn.setLabel(this.sortMode === 'rarity' ? 'SIRA: NADİRLİK' : 'SIRA: KATALOG');
     this.sortBtn.setFill(this.sortMode === 'rarity' ? COLORS.btnActive : COLORS.btn);
     this.stripLabel.setPosition(8, y + INV_STRIP_H / 2 - 6);
@@ -41560,7 +42105,7 @@ export class InventoryScene extends Phaser.Scene {
     this.stripNone.setPosition(56, y + INV_STRIP_H / 2 - 7).setVisible(active.length === 0);
     const x0 = 56;
     const room = this.w - 8 - sw - 8 - x0;
-    const tw = Math.max(22, Math.min(36, Math.floor(room / Math.max(1, active.length)) - 3));
+    const tw = Math.max(24, Math.min(44, Math.floor(room / Math.max(1, active.length)) - 4));
     const th = INV_STRIP_H - 8;
     let x = x0;
     for (const { t, item } of items) {
@@ -41570,8 +42115,9 @@ export class InventoryScene extends Phaser.Scene {
       t.emo.setVisible(false);
       if (!item) { if (t.hit.input) t.hit.input.enabled = false; continue; }
       if (t.hit.input) t.hit.input.enabled = true;
-      t.hit.setPosition(x, y + 4).setSize(tw, th);
-      if (t.hit.input && t.hit.input.hitArea) { t.hit.input.hitArea.width = tw; t.hit.input.hitArea.height = th; }
+      // Dokunma alanı: şeridin TAM yüksekliği (48 px) ve karo + yan boşluk genişliği (komşu karolarla üst üste binmez)
+      t.hit.setPosition(x - 2, y).setSize(tw + 4, INV_STRIP_H);
+      if (t.hit.input && t.hit.input.hitArea) { t.hit.input.hitArea.width = tw + 4; t.hit.input.hitArea.height = INV_STRIP_H; }
       const rar = t.id === 'flag' ? RARITY[item.type] : COSMETIC_RARITY[item.rarity];
       const col = rar ? rar.color : THEME.green;
       g.fillStyle(t.id === this.cat ? COLORS.btnActive : THEME.card, 1);
@@ -41582,13 +42128,14 @@ export class InventoryScene extends Phaser.Scene {
         drawFlag(g, x + 3, y + 8, tw - 6, th - 8, item.spec);
         t.txt.setVisible(false);
       } else if (t.id === 'emblem') {
-        t.emo.setText(item.icon).setPosition(x + tw / 2, y + 4 + th / 2).setVisible(true);
+        setEmblemGlyph(t.emo, item.icon, emblemInk(item.color));
+        t.emo.setPosition(x + tw / 2, y + 4 + th / 2);
         t.txt.setVisible(false);
       } else {
         const label = INV_CATEGORIES.find((c) => c.id === t.id).label;
         t.txt.setText(label.slice(0, tw >= 30 ? 3 : 2)).setPosition(x + tw / 2, y + 4 + th / 2).setColor(THEME_CSS.text);
       }
-      x += tw + 3;
+      x += tw + 4;
     }
   }
 
@@ -41742,9 +42289,7 @@ export class InventoryScene extends Phaser.Scene {
     let plateG = null;
     const plateH = plate(this, bg, { style: 'panel', accent: PAL.steel, register: (g) => { plateG = g; } });
     const gfx = this.add.graphics();
-    const emoji = this.add
-      .text(cw / 2, 8, '', { fontFamily: EMOJI_FONT, fontSize: '36px', resolution: RES })
-      .setOrigin(0.5, 0);
+    const emoji = makeEmblemGlyph(this, '', cw / 2, 30, 36, 0xffffff); // B2b-1: amblem simgesi (alan adı eski kodla uyumlu)
     const icon = makeIcon(this, 'star', cw / 2, 30, 34, 0xffffff).setVisible(false);
     const eye = makeIcon(this, 'eye', cw - 11, 53, 14, THEME.textSoft).setVisible(false); // Revizyon 74: karta dokunmak = ÖNİZLE
     const name = this.add
@@ -41900,7 +42445,8 @@ export class InventoryScene extends Phaser.Scene {
     }
     if (e.cat === 'emblem') {
       drawEmblemBadge(g, cw / 2, 30, 22, item.color, isPrestigeItem(item));
-      card.emoji.setFontSize(26).setPosition(cw / 2, 15).setText(item.icon).setVisible(true);
+      setEmblemGlyph(card.emoji, item.icon, emblemInk(item.color));
+      setEmblemGlyphSize(card.emoji, 30).setPosition(cw / 2, 30);
     } else if (e.cat === 'border') {
       drawBorderPreview(g, 14, 10, cw - 28, 40, item.color);
     } else if (e.cat === 'trail') {
@@ -42043,7 +42589,7 @@ export class InventoryScene extends Phaser.Scene {
   _onEntryTap(e, onButton) {
     const item = e.item;
     if (e.cat === 'emote') {
-      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderirsin.`, 'info');
+      if (e.owned) this.toasts.show(`${item.name} (${item.meaning}): maçta TEPKİ düğmesinden gönderilir.`, 'info');
       else this.toasts.show(`${item.name}: Mağaza > TEPKİ sekmesinden ${formatNumber(emotePrice(item.id))} Jeton ile alınır.`, 'warn');
       return;
     }
@@ -42113,7 +42659,7 @@ export class InventoryScene extends Phaser.Scene {
         } else {
           const selfOnly = SELF_ONLY_SLOTS.includes(e.cat);
           this.toasts.show(
-            wasEquipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca sen görürsün.' : 'Herkes görecek.'}`,
+            wasEquipped ? `${item.name} çıkarıldı.` : `${item.name} kuşanıldı. ${selfOnly ? 'Yalnızca kendi ekranında görünür.' : 'Herkes görecek.'}`,
             'good'
           );
         }
@@ -43297,8 +43843,6 @@ export const COUNTRY_FLAG_SPECS = Object.freeze({
   ZW: H([0x006400, 0xffd200, 0xd40000, BLACK, 0xd40000, 0xffd200, 0x006400], [poly([[0, 0], [0.4, 0.5], [0, 1]], WHITE), poly([[0, 0.1], [0.32, 0.5], [0, 0.9]], BLACK), poly([[0, 0.16], [0.26, 0.5], [0, 0.84]], WHITE), star(0.1, 0.5, 0.09, 0xd40000)]),
 });
 
-/** Ülke kodlarının tamamı (testler: katalogdaki her ülkenin bir spec'i olmalı). */
-export const COUNTRY_FLAG_CODES = Object.freeze(Object.keys(COUNTRY_FLAG_SPECS));
 __VANTAGE_EOF__
 
 mkdir -p "server"
@@ -43312,7 +43856,8 @@ cat > "server/colors.js" << '__VANTAGE_EOF__'
 // Her palet rengi tam bir kez kullanılır (renkler oda içinde benzersiz kalır). İnsanlar önce renk seçer: en ayrışan
 // renkler onlara düşer.
 // =====================================================================
-import { deltaE, mixOver } from '../js/data/colorMath.js';
+import { rgbToLab, hexToInt } from '../js/data/colorMath.js';
+import { adaptRgb, simulateRgb } from '../js/data/colorblind.js';
 
 export const COLOR_ASSIGN = Object.freeze({
   // Bu uzaklığın (ΔE, zeminle karışmış renkler) altındaki çift "çok benzer" sayılır ve ceza alır.
@@ -43325,27 +43870,89 @@ export const COLOR_ASSIGN = Object.freeze({
   maxPasses: 12,
   // Karo üzerindeki oyuncu rengi bu zeminle %80 karışır (GameScene._paintTile ile aynı).
   baseLand: 0x889c6e,
+  // Revizyon D 6-B: gerçek harita karışımı (MapRenderer.OWN_MIX) ve renk körlüğü (protan / deutan / tritan) ölçütleri.
+  // Renk körlüğünde ΔE doğal olarak küçülür: hedef daha düşük (12), cezası normal görüşün cezasının cvdWeight katı.
+  ownMix: 0.76,
+  wantDeltaECvd: 12,
+  cvdWeight: 0.35,
 });
+
+/** Renk körlüğü kipleri (istemci Ayarlar > Renk körlüğü ile aynı adlar). */
+export const CVD_MODES = Object.freeze(['protan', 'deutan', 'tritan']);
+
+const mixInt = (c, base, k) => {
+  const ch = (sh) => Math.round(((c >> sh) & 255) * k + ((base >> sh) & 255) * (1 - k));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+const toInt = (rgb) => (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
 
 /**
  * @param {{key:any, tile:number, human:boolean, slot:number}[]} entries Oyuncular (başlangıç karosu ile)
  * @param {string[]} palette Palet (hex dizeleri)
  * @param {number} mapWidth Harita genişliği (karo)
+ * @param {{baseAt?:(tile:number)=>number, cvd?:boolean}} [opts] Revizyon D 6-B: baseAt = başlangıç karosunun GERÇEK taban rengi
+ *   (biyom tonlu, 0xRRGGBB); cvd = renk körlüğü simülasyonu da hesaba katılsın. Verilmezse eski davranış (sabit zemin, yalnız normal görüş).
  * @returns {Map<any,string>} key -> renk (her palet rengi en çok bir kez)
  */
-export function assignSpawnColors(entries, palette, mapWidth) {
+export function assignSpawnColors(entries, palette, mapWidth, opts = null) {
   const out = new Map();
   if (!Array.isArray(entries) || !entries.length || !Array.isArray(palette) || !palette.length) return out;
-  const eff = palette.map((c) => mixOver(c, COLOR_ASSIGN.baseLand));
   const n = palette.length;
-  const de = [];
-  for (let i = 0; i < n; i++) {
-    de.push(new Float64Array(n));
-    for (let j = 0; j < n; j++) de[i][j] = i === j ? 0 : deltaE(eff[i], eff[j]);
-  }
+  const useBase = !!(opts && typeof opts.baseAt === 'function');
+  const useCvd = !!(opts && opts.cvd && useBase);
+  const mixK = useBase ? COLOR_ASSIGN.ownMix : 0.8;
+  const palInt = palette.map((c) => hexToInt(c));
+  // Taban sınıfları: aynı taban rengine sahip başlangıçlar tek ceza matrisini paylaşır (tembel hesap)
+  const baseList = [];
+  const classOfBase = new Map();
+  const classFor = (base) => {
+    let k = classOfBase.get(base);
+    if (k === undefined) { k = baseList.length; baseList.push(base); classOfBase.set(base, k); }
+    return k;
+  };
+  const labCache = new Map();
+  const labsFor = (cls, mode) => {
+    const key = cls * 4 + mode;
+    let arr = labCache.get(key);
+    if (arr) return arr;
+    arr = palInt.map((c) => {
+      if (mode === 0) return rgbToLab(mixInt(c, baseList[cls], mixK));
+      const m = CVD_MODES[mode - 1];
+      const ad = toInt(adaptRgb([(c >> 16) & 255, (c >> 8) & 255, c & 255], m));
+      const mixed = mixInt(ad, baseList[cls], mixK);
+      return rgbToLab(toInt(simulateRgb([(mixed >> 16) & 255, (mixed >> 8) & 255, mixed & 255], m)));
+    });
+    labCache.set(key, arr);
+    return arr;
+  };
+  const labD = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const penCache = [];
+  /** (sınıf A, sınıf B) için n*n ceza matrisi: ci A'nın rengi, cj B'nin rengi. */
+  const penMatrix = (ca, cb) => {
+    const key = ca * 64 + cb;
+    let mat = penCache[key];
+    if (mat) return mat;
+    mat = new Float64Array(n * n);
+    const modes = useCvd ? 4 : 1;
+    for (let mode = 0; mode < modes; mode++) {
+      const la = labsFor(ca, mode);
+      const lb = labsFor(cb, mode);
+      const want = mode === 0 ? COLOR_ASSIGN.wantDeltaE : COLOR_ASSIGN.wantDeltaECvd;
+      const w = mode === 0 ? 1 : COLOR_ASSIGN.cvdWeight;
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < n; j++) {
+          const gap = want - (i === j ? 0 : labD(la[i], lb[j]));
+          if (gap > 0) mat[i * n + j] += w * gap * gap;
+        }
+      }
+    }
+    penCache[key] = mat;
+    return mat;
+  };
   // insanlar önce, sonra slot sırası
   const order = [...entries].sort((a, b) => (a.human === b.human ? a.slot - b.slot : a.human ? -1 : 1));
   const m = order.length;
+  const cls = order.map((e) => classFor(useBase ? (Number(opts.baseAt(e.tile)) | 0) : COLOR_ASSIGN.baseLand));
   const px = order.map((e) => e.tile % mapWidth);
   const py = order.map((e) => (e.tile / mapWidth) | 0);
   // Komşu çiftlerin ağırlığı (yakın = ağır); yarıçap dışı 0
@@ -43358,10 +43965,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
       weight[i][j] = d >= COLOR_ASSIGN.neighborRadius ? 0 : 0.25 + (1 - d / COLOR_ASSIGN.neighborRadius);
     }
   }
-  const pen = (ci, cj) => {
-    const gap = COLOR_ASSIGN.wantDeltaE - de[ci][cj];
-    return gap > 0 ? gap * gap : 0;
-  };
+  const pen = (i, j, ci, cj) => penMatrix(cls[i], cls[j])[ci * n + cj];
 
   // 1) Açgözlü ilk dağıtım (insanlar önce, her renk bir kez)
   const colorOf = new Int32Array(m).fill(-1);
@@ -43372,7 +43976,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
     for (let ci = 0; ci < n; ci++) {
       if (used.has(ci)) continue;
       let cost = ci * COLOR_ASSIGN.indexBias;
-      for (let j = 0; j < i; j++) if (weight[i][j] > 0) cost += weight[i][j] * pen(ci, colorOf[j]);
+      for (let j = 0; j < i; j++) if (weight[i][j] > 0) cost += weight[i][j] * pen(i, j, ci, colorOf[j]);
       if (cost < bestCost) { bestCost = cost; best = ci; }
     }
     if (best < 0) best = i % n; // palet tükendi (60'tan fazla oyuncu): renk tekrar kullanılır
@@ -43383,7 +43987,7 @@ export function assignSpawnColors(entries, palette, mapWidth) {
   // 2) Yerel iyileştirme: iki oyuncunun (ya da oyuncu ile kullanılmayan rengin) renklerini değiş tokuş et
   const playerCost = (i, ci) => {
     let c = 0;
-    for (let j = 0; j < m; j++) if (j !== i && weight[i][j] > 0) c += weight[i][j] * pen(ci, colorOf[j]);
+    for (let j = 0; j < m; j++) if (j !== i && weight[i][j] > 0) c += weight[i][j] * pen(i, j, ci, colorOf[j]);
     return c;
   };
   for (let pass = 0; pass < COLOR_ASSIGN.maxPasses; pass++) {
@@ -43466,8 +44070,6 @@ import { openAgeGate } from '../ui/AgeGateUi.js';
 export const GUEST_LABEL = 'MİSAFİR OYNA';
 export const LINK_LABEL = 'HESABI BAĞLA';
 export const RECOVERY_LABEL = 'KURTARMA KODU';
-/** Eski kısa uyarı (Revizyon 56'dan beri Giriş ekranında GÖSTERİLMEZ; uyarı eğitim sonrası / satın alma öncesi pencerede). */
-export const AUTH_WARNING = 'Uyarı: Hesabını bağlamazsan cihaz değiştirdiğinde verilerin silinir';
 
 const SCRIM = 0x0a0d09; // mat koyu zemin (okunabilirlik perdesi)
 const OLIVE_BASE = 0x1a1f15; // mat zeytin zemin (3A)
@@ -43909,7 +44511,7 @@ export class AuthScene extends Phaser.Scene {
       const res = await this.auth.recoverWithCode(input);
       if (res.ok) {
         if (this.audio) this.audio.play('coin');
-        this.toasts.show('Hesabına giriş yapıldı.', 'good');
+        this.toasts.show('Hesaba giriş yapıldı.', 'good');
         shutterTo(this, 'MenuScene');
       } else {
         this.toasts.show(authReasonText(res.reason), 'warn');
@@ -44163,7 +44765,7 @@ export class SettingsScene extends Phaser.Scene {
     this.crashInfoRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
     this.crashRow = new ButtonRow(this, {
       audio: a,
-      desc: 'HATA KAYDI: Beklenmeyen hatalar yalnızca bu cihazda saklanır (son 20 kayıt); hiçbir yere gönderilmez. Sorun bildirirken kopyalayıp paylaşabilirsin.',
+      desc: 'HATA KAYDI: Beklenmeyen hatalar yalnızca bu cihazda saklanır (son 20 kayıt); hiçbir yere gönderilmez. Sorun bildirilirken kopyalanıp paylaşılabilir.',
       buttons: [
         { key: 'copyLog', label: 'KOPYALA', fill: COLORS.btn, onTap: () => this._copyCrashLog() },
         { key: 'clearLog', label: 'TEMİZLE', fill: COLORS.btn, onTap: () => this._clearCrashLog() },
@@ -44175,10 +44777,10 @@ export class SettingsScene extends Phaser.Scene {
 
     // --- OYNANIŞ
     this.hapticRow = this._seg('haptics', 'TİTREŞİM', 'Bomba, fetih ve uyarılarda titreşim şiddeti.');
-    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlarsın (boş toprak genişlemesi için; askerin sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
+    this.attackRow = this._seg('defaultAttack', 'VARSAYILAN GENİŞLEME PAKETİ', 'Maça bu kare paketiyle başlanır (boş toprak genişlemesi için; asker sayısına bağlı değil). Rakiplere saldırı her zaman evdeki askerin %75\'idir.');
     this.confirmRow = this._toggle('confirmBigAttack', 'BÜYÜK SALDIRI ONAYI',
-      'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunursan gider (yanlışlıkla büyük saldırıyı önler).');
-    this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçersen her rakip saldırısı onay ister.');
+      'Eşik ve üzeri saldırıda ilk dokunuş uyarır; 3 sn içinde aynı yere tekrar dokunulursa gider (yanlışlıkla büyük saldırıyı önler).');
+    this.bigAtRow = this._seg('bigAttackAt', 'ONAY EŞİĞİ', 'Rakiplere saldırı %75 olduğu için %75 seçilirse her rakip saldırısı onay ister.');
     this.spendRow = this._seg('bigSpend', 'BÜYÜK HARCAMA ONAYI', 'Mağazada bu tutar ve üzeri Jeton harcamada onay penceresi çıkar.');
     // Revizyon 46: kalıcı rehber (Apple: oyuncu istediği an kuralları yeniden okuyabilsin)
     this.guideRow = new ButtonRow(this, {
@@ -44219,8 +44821,8 @@ export class SettingsScene extends Phaser.Scene {
     this.accRecRow = new InfoRow(this, { text: '', size: 11, bold: true, color: THEME_CSS.textSoft });
     this.recRow = new ButtonRow(this, {
       audio: a,
-      desc: 'KURTARMA KODU: Telefonunu değiştirirsen ya da oyunu silersen, açılış ekranında "KURTARMA KODU" ile hesabına dönersin. ' +
-        'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yaz.',
+      desc: 'KURTARMA KODU: Telefon değiştirilirse ya da oyun silinirse, açılış ekranında "KURTARMA KODU" ile hesaba dönülür. ' +
+        'Kod yalnızca üretildiği anda bir kez gösterilir; güvenli bir yere yazılmalı.',
       buttons: [{ key: 'rec', label: 'KOD ÜRET', fill: COLORS.btn, onTap: () => this._askRecovery() }],
     });
     this.recBtn = this.recRow.btns.rec;
@@ -44253,7 +44855,7 @@ export class SettingsScene extends Phaser.Scene {
     if (mode === 'performance') {
       return 'YÜKSEK PERFORMANS: kalite YÜKSEK, FPS en az 60, tüm efektler ve bina animasyonları açık. Cihaz çok ısınırsa ısı koruması yine devreye girebilir. Kendi seçimlerin saklı.';
     }
-    return 'DENGELİ: grafik kalitesi ve FPS sınırı senin seçtiğin gibi. YÜKSEK PERFORMANS ya da PİL TASARRUFU tek dokunuşla ikisini birden ayarlar.';
+    return 'DENGELİ: grafik kalitesi ve FPS sınırı seçilen değerlerde kalır. YÜKSEK PERFORMANS ya da PİL TASARRUFU tek dokunuşla ikisini birden ayarlar.';
   }
 
   _qualityDesc() {
@@ -44503,7 +45105,7 @@ export class SettingsScene extends Phaser.Scene {
     if (this.world.profile.recoverySet === true) {
       this.modal.confirm({
         title: 'YENİ KURTARMA KODU',
-        body: 'Yeni kod üretirsen ESKİ kod GEÇERSİZ olur. Yeni kod yalnızca bir kez gösterilir. Devam edilsin mi?',
+        body: 'Yeni kod üretilirse ESKİ kod GEÇERSİZ olur. Yeni kod yalnızca bir kez gösterilir. Devam edilsin mi?',
         yesLabel: 'ÜRET',
         noLabel: 'VAZGEÇ',
         onYes: () => this._makeRecovery(),
@@ -44536,11 +45138,11 @@ export class SettingsScene extends Phaser.Scene {
     this.modal.confirm({
       title: 'ÇIKIŞ YAP',
       body: linked
-        ? 'Oturumun bu cihazda kapatılır ve Giriş ekranına dönülür. Hesabın SİLİNMEZ; tekrar bağladığında ilerlemen geri gelir.'
+        ? 'Oturum bu cihazda kapatılır ve Giriş ekranına dönülür. Hesap SİLİNMEZ; yeniden bağlanınca ilerleme geri gelir.'
         : this.world.profile.recoverySet === true
-          ? 'Misafir hesabından çıkıyorsun. Hesabına geri dönmek için Kurtarma Kodun gerekecek; kodu yazdığından emin ol. Çıkılsın mı?'
-          : 'Misafir hesabından çıkarsan bu cihazdaki ilerlemene (Jeton, XP, kozmetik) bir daha ULAŞAMAZSIN. ' +
-            'Çıkmadan önce "Kurtarma Kodu üret" ya da "Hesabı Bağla" ile verini koruman önerilir. Yine de çıkılsın mı?',
+          ? 'Misafir hesabından çıkılıyor. Hesaba geri dönmek için önceden yazılmış bir Kurtarma Kodu gerekecek. Çıkılsın mı?'
+          : 'Misafir hesabından çıkılırsa bu cihazdaki ilerlemeye (Jeton, XP, kozmetik) bir daha ULAŞILAMAZ. ' +
+            'Çıkmadan önce "Kurtarma Kodu üret" ya da "Hesabı Bağla" ile verinin korunması önerilir. Yine de çıkılsın mı?',
       yesLabel: 'ÇIKIŞ YAP',
       noLabel: 'VAZGEÇ',
       danger: !linked,
@@ -44659,12 +45261,12 @@ export const LEGAL_DOCS = Object.freeze({
     pages: Object.freeze([
       'Bu politika, VANTAGE: World PvP oyununda hangi verilerin neden işlendiğini anlatır.\n\n' +
       'Toplanan veriler: oyun sunucusunda rastgele üretilmiş hesap numarası, Jeton / XP / rütbe / kozmetik / satın alma kayıtları, maç ve görev istatistikleri, oyuncu adı. ' +
-      'Google veya Apple hesabını bağlarsan sağlayıcının verdiği kimlik yalnızca geri döndürülemez bir özet olarak saklanır; adın ve e-postan saklanmaz.',
-      'Neden kullanılır: ilerlemeni saklamak, cihaz değiştirdiğinde geri getirmek, liderlik tablosunu oluşturmak, hile ve kötüye kullanımı önlemek.\n\n' +
-      'IP adresin ham olarak saklanmaz; aynı ağdan açılan hesap sayısını sınırlamak için tuzlanmış bir özet kullanılır.\n\n' +
+      'Google veya Apple hesabı bağlanırsa sağlayıcının verdiği kimlik yalnızca geri döndürülemez bir özet olarak saklanır; ad ve e-posta saklanmaz.',
+      'Neden kullanılır: ilerlemeyi saklamak, cihaz değiştirildiğinde geri getirmek, liderlik tablosunu oluşturmak, hile ve kötüye kullanımı önlemek.\n\n' +
+      'IP adresi ham olarak saklanmaz; aynı ağdan açılan hesap sayısını sınırlamak için tuzlanmış bir özet kullanılır.\n\n' +
       'Reklam gösterilirse reklam sağlayıcısı kendi politikasına göre cihaz bilgisi işleyebilir.',
-      'Paylaşım: verilerin satılmaz. Yalnızca hizmeti çalıştıran altyapı sağlayıcılarıyla (sunucu, ödeme, reklam) gerektiği kadar paylaşılır.\n\n' +
-      'Silme: Ayarlar > Hesabı Sil ile hesabın ve ilişkili tüm verilerin sunucudan kalıcı silinmesini istediğin anda sağlayabilirsin.\n\n' +
+      'Paylaşım: veriler satılmaz. Yalnızca hizmeti çalıştıran altyapı sağlayıcılarıyla (sunucu, ödeme, reklam) gerektiği kadar paylaşılır.\n\n' +
+      'Silme: Ayarlar > Hesabı Sil ile hesap ve ilişkili tüm veriler sunucudan her an kalıcı olarak silinebilir.\n\n' +
       'Bu metin taslaktır; yayın öncesi hukuki inceleme gerekir.',
     ]),
   }),
@@ -44673,12 +45275,12 @@ export const LEGAL_DOCS = Object.freeze({
     title: 'KULLANIM ŞARTLARI',
     pages: Object.freeze([
       'TEST SÜRÜMÜ UYARISI\n\n' +
-      'Oyun şu anda test aşamasındadır. Sunucu verileri bakım, yeniden başlatma ya da altyapı değişikliğinde silinebilir; hesabın, Jetonların ve ilerlemen kaybolabilir. ' +
+      'Oyun şu anda test aşamasındadır. Sunucu verileri bakım, yeniden başlatma ya da altyapı değişikliğinde silinebilir; hesap, Jetonlar ve ilerleme kaybolabilir. ' +
       'Kurtarma Kodu da aynı sunucuda tutulduğu için hesap silinirse kod da işe yaramaz. Test döneminde kaybolan öğeler için telafi garanti edilmez. ' +
       'Resmi yayın öncesinde kalıcı altyapıya geçilmesi hedeflenir.',
-      'VANTAGE: World PvP\'yi kullanarak aşağıdaki şartları kabul etmiş olursun.\n\n' +
-      'Hesap: Misafir olarak oynayabilirsin; ancak hesabını bağlamazsan cihaz değiştirdiğinde ya da uygulamayı sildiğinde ilerlemen kaybolur. ' +
-      'Hesabını başkasına devredemez, satamazsın.',
+      'VANTAGE: World PvP\'yi kullanarak aşağıdaki şartlar kabul edilmiş olur.\n\n' +
+      'Hesap: Misafir olarak oynanabilir; ancak hesap bağlanmazsa cihaz değiştirildiğinde ya da uygulama silindiğinde ilerleme kaybolur. ' +
+      'Hesap başkasına devredilemez, satılamaz.',
       'Sanal ürünler: Jeton ve kozmetikler gerçek para değeri taşımaz, nakde çevrilemez. Satın alınan Jeton iade edilmez; mağaza kuralları geçerlidir.\n\n' +
       'Adil oyun: hile, otomasyon, oyun açıklarının kullanımı, taciz ve uygunsuz isimler yasaktır; ihlalde hesap kısıtlanabilir.',
       'Hizmet: oyun "olduğu gibi" sunulur; bakım ve güncellemeler nedeniyle kesintiler olabilir. Şartlar güncellenebilir.\n\n' +
@@ -44942,7 +45544,7 @@ cat > "js/ui/Slider.js" << '__VANTAGE_EOF__'
 // VANTAGE: World PvP - js/ui/Slider.js
 // Yatay kaydırıcı (Ayarlar ekranı): etiket + yüzde + iz çubuğu + köşeli tuş kolu.
 //   - İz çubuğuna dokun / sürükle; sürükleme iz dışında da sürer ve her yerde biter
-//   - Parmak için geniş görünmez dokunma alanı (en az 34 px yükseklik)
+//   - Parmak için geniş görünmez dokunma alanı (Revizyon B1: 48 px yükseklik = TOUCH.min; iz çubuğunun ortasına hizalı)
 //   - Bırakınca onRelease (EFEKT için örnek ses)
 // Kendi giriş dinleyicilerini destroy() ile temizler.
 // =====================================================================
@@ -44952,6 +45554,7 @@ import { PAL } from './Plates.js';
 
 export const SLIDER_TRACK_H = 8;
 export const SLIDER_HEIGHT = 44; // etiket + iz çubuğu + dokunma payı
+export const SLIDER_HIT_H = 48;  // görünmez dokunma alanı yüksekliği (Revizyon B1: eskiden 34; TOUCH.min = 48)
 
 export class Slider {
   /**
@@ -44974,7 +45577,7 @@ export class Slider {
     this.fill = rect(scene, 0, 0, 1, SLIDER_TRACK_H, PAL.info, 1, depth + 1);
     this.knob = scene.add.rectangle(0, 0, 14, 22, THEME.text, 1).setDepth(depth + 2);
     this.knob.setStrokeStyle(2, THEME.shadow, 1);
-    this.hit = rect(scene, 0, 0, this.w + 20, 34, 0xffffff, 0.001, depth + 3);
+    this.hit = rect(scene, 0, 0, this.w + 20, SLIDER_HIT_H, 0xffffff, 0.001, depth + 3);
     this.hit.setInteractive({ useHandCursor: true });
     this.hit.on('pointerdown', (pointer) => {
       this._drag = true;
@@ -44996,8 +45599,8 @@ export class Slider {
     this.val.setPosition(x + this.w, y);
     this.track.setPosition(x, y + 22).setSize(this.w, SLIDER_TRACK_H);
     this.fill.setPosition(x, y + 22);
-    this.hit.setPosition(x - 10, y + 11).setSize(this.w + 20, 34);
-    if (this.hit.input && this.hit.input.hitArea && this.hit.input.hitArea.setSize) this.hit.input.hitArea.setSize(this.w + 20, 34);
+    this.hit.setPosition(x - 10, y + 22 + SLIDER_TRACK_H / 2 - SLIDER_HIT_H / 2).setSize(this.w + 20, SLIDER_HIT_H); // iz çubuğunun ortasına hizalı
+    if (this.hit.input && this.hit.input.hitArea && this.hit.input.hitArea.setSize) this.hit.input.hitArea.setSize(this.w + 20, SLIDER_HIT_H);
     this.refresh();
   }
 
@@ -45106,7 +45709,6 @@ export const COLORWAYS = Object.freeze({
   gul: Object.freeze(['Gül', 0xe88aa0, 0x8a3a50]),
 });
 
-const cw = (key) => COLORWAYS[key];
 /** Renk yolundan sevk satırı: [anahtar, ad, renk1, renk2]. */
 const ways = (keys) => keys.map((k) => ({ key: k, name: COLORWAYS[k][0], c1: COLORWAYS[k][1], c2: COLORWAYS[k][2] }));
 
@@ -45118,60 +45720,60 @@ const emblemBlock = (rarity, rows) => rows.map(([id, name, icon, color]) => [id,
 export const EMBLEMS_EXT = Object.freeze([
   // TEMEL
   ...emblemBlock('basic', [
-    ['rooster', 'Horoz', '🐓', 0xd08a52], ['hound', 'Av Köpeği', '🐕', 0xa8855a], ['cat', 'Kedi', '🐈', 0x9aa3ad],
-    ['duck', 'Yaban Ördeği', '🦆', 0x6aa070], ['fish', 'Balık', '🐟', 0x5aa9e6], ['pine', 'Çam', '🌲', 0x3f8a4a],
-    ['cactus', 'Kaktüs', '🌵', 0x7a9a4a], ['mountain', 'Dağ', '⛰️', 0x8a94a0], ['bell', 'Çan', '🔔', 0xd6b25a],
-    ['key', 'Anahtar', '🔑', 0xc8a85a], ['target', 'Hedef', '🎯', 0xc84a4a], ['brick', 'Tuğla', '🧱', 0xb45f3c],
-    ['camp', 'Kamp', '⛺', 0x9a8a5a], ['wheat', 'Başak', '🌾', 0xd6b25a], ['leaf', 'Yaprak', '🍂', 0xb4783a],
-    ['shell', 'Deniz Kabuğu', '🐚', 0xe0c8a8], ['magnet', 'Mıknatıs', '🧲', 0xc84a4a], ['wrench', 'İngiliz Anahtarı', '🔧', 0x9aa3ad],
-    ['gear', 'Dişli', '⚙️', 0x8a94a0], ['pickaxe', 'Kazma', '⛏️', 0x9a8a7a],
+    ['rooster', 'Horoz', 'eg_rooster', 0xd08a52], ['hound', 'Av Köpeği', 'eg_dog', 0xa8855a], ['cat', 'Kedi', 'eg_cat', 0x9aa3ad],
+    ['duck', 'Yaban Ördeği', 'eg_duck', 0x6aa070], ['fish', 'Balık', 'eg_fish', 0x5aa9e6], ['pine', 'Çam', 'eg_pine', 0x3f8a4a],
+    ['cactus', 'Kaktüs', 'eg_cactus', 0x7a9a4a], ['mountain', 'Dağ', 'eg_mountain', 0x8a94a0], ['bell', 'Çan', 'eg_bell', 0xd6b25a],
+    ['key', 'Anahtar', 'eg_key', 0xc8a85a], ['target', 'Hedef', 'eg_target', 0xc84a4a], ['brick', 'Tuğla', 'eg_brick', 0xb45f3c],
+    ['camp', 'Kamp', 'eg_tent', 0x9a8a5a], ['wheat', 'Başak', 'eg_wheat', 0xd6b25a], ['leaf', 'Yaprak', 'eg_leaf', 0xb4783a],
+    ['shell', 'Deniz Kabuğu', 'eg_shell', 0xe0c8a8], ['magnet', 'Mıknatıs', 'eg_magnet', 0xc84a4a], ['wrench', 'İngiliz Anahtarı', 'eg_wrench', 0x9aa3ad],
+    ['gear', 'Dişli', 'eg_gear', 0x8a94a0], ['pickaxe', 'Kazma', 'eg_pickaxe', 0x9a8a7a],
   ]),
   // YAYGIN
   ...emblemBlock('common', [
-    ['swan', 'Kuğu', '🦢', 0xe6edf3], ['squirrel', 'Sincap', '🐿️', 0xc08a4a], ['hedgehog', 'Kirpi', '🦔', 0xa8855a],
-    ['kangaroo', 'Kanguru', '🦘', 0xc4955a], ['giraffe', 'Zürafa', '🦒', 0xe0b36a], ['bull', 'Boğa', '🐂', 0xa8651f],
-    ['gorilla', 'Goril', '🦍', 0x6b7280], ['monkey', 'Maymun', '🐒', 0xa8855a], ['zebra', 'Zebra', '🦓', 0xe6edf3],
-    ['parrot', 'Papağan', '🦜', 0x3ddc97], ['flamingo', 'Flamingo', '🦩', 0xf08ab8], ['penguin', 'Penguen', '🐧', 0x7dd3fc],
-    ['turtle', 'Kaplumbağa', '🐢', 0x4caf6a], ['crab', 'Yengeç', '🦀', 0xe0453a], ['lobster', 'Istakoz', '🦞', 0xd04a3a],
-    ['dolphin', 'Yunus', '🐬', 0x38bdf8], ['whale', 'Balina', '🐋', 0x5aa9e6], ['lizard', 'Kertenkele', '🦎', 0x84cc16],
-    ['bee', 'Arı', '🐝', 0xf5b83d], ['butterfly', 'Kelebek', '🦋', 0x7dd3fc], ['ant', 'Karınca', '🐜', 0xb45f3c],
-    ['palm', 'Palmiye', '🌴', 0x3f8a4a], ['maple', 'Akçaağaç', '🍁', 0xd0603a], ['sunflower', 'Ayçiçeği', '🌻', 0xf5b83d],
-    ['bolt2', 'Cıvata', '🔩', 0x9aa3ad], ['pin', 'İğne', '📍', 0xe0453a], ['nazar', 'Nazar', '🧿', 0x3b82f6],
-    ['hammer', 'Çekiç', '🔨', 0x9a8a7a], ['axe', 'Balta', '🪓', 0xb4783a], ['lantern', 'Fener', '🏮', 0xe0453a],
+    ['swan', 'Kuğu', 'eg_swan', 0xe6edf3], ['squirrel', 'Sincap', 'eg_squirrel', 0xc08a4a], ['hedgehog', 'Kirpi', 'eg_hedgehog', 0xa8855a],
+    ['kangaroo', 'Kanguru', 'eg_kangaroo', 0xc4955a], ['giraffe', 'Zürafa', 'eg_giraffe', 0xe0b36a], ['bull', 'Boğa', 'eg_bull', 0xa8651f],
+    ['gorilla', 'Goril', 'eg_gorilla', 0x6b7280], ['monkey', 'Maymun', 'eg_monkey', 0xa8855a], ['zebra', 'Zebra', 'eg_zebra', 0xe6edf3],
+    ['parrot', 'Papağan', 'eg_parrot', 0x3ddc97], ['flamingo', 'Flamingo', 'eg_flamingo', 0xf08ab8], ['penguin', 'Penguen', 'eg_penguin', 0x7dd3fc],
+    ['turtle', 'Kaplumbağa', 'eg_turtle', 0x4caf6a], ['crab', 'Yengeç', 'eg_crab', 0xe0453a], ['lobster', 'Istakoz', 'eg_lobster', 0xd04a3a],
+    ['dolphin', 'Yunus', 'eg_dolphin', 0x38bdf8], ['whale', 'Balina', 'eg_whale', 0x5aa9e6], ['lizard', 'Kertenkele', 'eg_lizard', 0x84cc16],
+    ['bee', 'Arı', 'eg_bee', 0xf5b83d], ['butterfly', 'Kelebek', 'eg_butterfly', 0x7dd3fc], ['ant', 'Karınca', 'eg_ant', 0xb45f3c],
+    ['palm', 'Palmiye', 'eg_palm', 0x3f8a4a], ['maple', 'Akçaağaç', 'eg_maple', 0xd0603a], ['sunflower', 'Ayçiçeği', 'eg_sunflower', 0xf5b83d],
+    ['bolt2', 'Cıvata', 'eg_nutbolt', 0x9aa3ad], ['pin', 'İğne', 'eg_pin', 0xe0453a], ['nazar', 'Nazar', 'eg_evileye', 0x3b82f6],
+    ['hammer', 'Çekiç', 'eg_hammer', 0x9a8a7a], ['axe', 'Balta', 'eg_axe', 0xb4783a], ['lantern', 'Fener', 'eg_lantern', 0xe0453a],
   ]),
   // NADİR
   ...emblemBlock('rare', [
-    ['peacock', 'Tavus', '🦚', 0x2ec4c4], ['trex', 'Dev Sürüngen', '🦖', 0x6aa070], ['sauropod', 'Uzun Boyun', '🦕', 0x4caf6a],
-    ['unicorn', 'Tek Boynuz', '🦄', 0xe0c0f0], ['pufferfish', 'Kirpi Balığı', '🐡', 0xd6b25a], ['squid', 'Mürekkep Balığı', '🦑', 0xb06bff],
-    ['dove', 'Güvercin', '🕊️', 0xe6edf3], ['hammerpick', 'Çekiç ve Kazma', '⚒️', 0x9aa3ad], ['tools', 'Alet Takımı', '🛠️', 0x8aa0b8],
-    ['firecracker', 'Fişek', '🧨', 0xe0453a], ['fist', 'Yumruk', '🥊', 0xc84a4a], ['canoe', 'Kano', '🛶', 0xb4783a],
-    ['sailboat', 'Yelkenli', '⛵', 0x7dd3fc], ['ship', 'Muharebe Gemisi', '🚢', 0x8aa0b8], ['plane', 'Uçak', '✈️', 0xcbd5e1],
-    ['heli', 'Helikopter', '🚁', 0x6aa070], ['train', 'Lokomotif', '🚂', 0x6b7280], ['motorbike', 'Motosiklet', '🏍️', 0xe0453a],
-    ['tractor', 'Traktör', '🚜', 0xc8a85a], ['blast', 'Patlama', '💥', 0xf08a2a], ['scale', 'Terazi', '⚖️', 0xd6b25a],
-    ['orb', 'Küre', '🔮', 0xb06bff], ['telescope', 'Dürbün', '🔬', 0x9aa3ad], ['hourglass', 'Kum Saati', '⏳', 0xd6b25a],
-    ['amphora', 'Amfora', '🏺', 0x9a8a7a], ['tent', 'Karargâh Çadırı', '🎪', 0xe0453a], ['ring', 'Mühür Yüzüğü', '💍', 0xf5b83d],
-    ['anchor2', 'Gemi Çapası', '🛟', 0xe0453a], ['badge', 'Rozet', '🏵️', 0xd6b25a], ['rosette', 'Madalya Gülü', '🎗️', 0xe0453a],
-    ['fireext', 'Yangın Tüpü', '🧯', 0xe0453a], ['radio', 'Telsiz', '📻', 0x8a94a0], ['binoc', 'Çift Dürbün', '🔎', 0x9aa3ad],
+    ['peacock', 'Tavus', 'eg_peacock', 0x2ec4c4], ['trex', 'Dev Sürüngen', 'eg_trex', 0x6aa070], ['sauropod', 'Uzun Boyun', 'eg_sauropod', 0x4caf6a],
+    ['unicorn', 'Tek Boynuz', 'eg_unicorn', 0xe0c0f0], ['pufferfish', 'Kirpi Balığı', 'eg_puffer', 0xd6b25a], ['squid', 'Mürekkep Balığı', 'eg_squid', 0xb06bff],
+    ['dove', 'Güvercin', 'eg_dove', 0xe6edf3], ['hammerpick', 'Çekiç ve Kazma', 'eg_pickhammer', 0x9aa3ad], ['tools', 'Alet Takımı', 'eg_tools', 0x8aa0b8],
+    ['firecracker', 'Fişek', 'eg_dynamite', 0xe0453a], ['fist', 'Yumruk', 'eg_glove', 0xc84a4a], ['canoe', 'Kano', 'eg_canoe', 0xb4783a],
+    ['sailboat', 'Yelkenli', 'eg_sailboat', 0x7dd3fc], ['ship', 'Muharebe Gemisi', 'eg_ship', 0x8aa0b8], ['plane', 'Uçak', 'eg_airplane', 0xcbd5e1],
+    ['heli', 'Helikopter', 'eg_heli', 0x6aa070], ['train', 'Lokomotif', 'eg_train', 0x6b7280], ['motorbike', 'Motosiklet', 'eg_motorbike', 0xe0453a],
+    ['tractor', 'Traktör', 'eg_tractor', 0xc8a85a], ['blast', 'Patlama', 'eg_blast', 0xf08a2a], ['scale', 'Terazi', 'eg_scales', 0xd6b25a],
+    ['orb', 'Küre', 'eg_crystal', 0xb06bff], ['telescope', 'Dürbün', 'eg_microscope', 0x9aa3ad], ['hourglass', 'Kum Saati', 'eg_hourglass', 0xd6b25a],
+    ['amphora', 'Amfora', 'eg_amphora', 0x9a8a7a], ['tent', 'Karargâh Çadırı', 'eg_circus', 0xe0453a], ['ring', 'Mühür Yüzüğü', 'eg_ring', 0xf5b83d],
+    ['anchor2', 'Gemi Çapası', 'eg_lifebuoy', 0xe0453a], ['badge', 'Rozet', 'eg_rosette', 0xd6b25a], ['rosette', 'Madalya Gülü', 'eg_awareness', 0xe0453a],
+    ['fireext', 'Yangın Tüpü', 'eg_extinguisher', 0xe0453a], ['radio', 'Telsiz', 'eg_radio', 0x8a94a0], ['binoc', 'Çift Dürbün', 'eg_magnifier', 0x9aa3ad],
   ]),
   // DESTANSI
   ...emblemBlock('epic', [
-    ['sparkles', 'Kıvılcım Yağmuru', '✨', 0xffd37a], ['swirl', 'Girdap', '🌀', 0x38bdf8], ['thunder', 'Gök Gürültüsü', '🌩️', 0xfde047],
-    ['newmoon', 'Kararan Ay', '🌘', 0x7c3aed], ['fullmoon', 'Dolunay', '🌕', 0xffe29a], ['ufo', 'Uçan Daire', '🛸', 0x4df0ff],
-    ['dna', 'Zincir', '🧬', 0x3ddc97], ['atom', 'Atom Çekirdeği', '⚛️', 0x4df0ff], ['fireworks', 'Havai Fişek', '🎆', 0xff4dd2],
-    ['sparkler', 'Meşale Yağmuru', '🎇', 0xf5b83d], ['crossbones', 'Çarpraz Kemik', '☠️', 0xe5e7eb], ['eye', 'Göz', '👁️', 0xa78bfa],
-    ['candle', 'Mum', '🕯️', 0xffb066], ['rainbow', 'Gökkuşağı', '🌈', 0xff9a5a], ['sunrise', 'Şafak', '🌅', 0xff9a5a],
-    ['mask', 'Maske', '🎭', 0xe0245e], ['vase', 'Kadim Vazo', '⚱️', 0xd08a52], ['snowman', 'Kardan Adam', '⛄', 0xbfeaff],
-    ['meridian', 'Meridyen', '🌐', 0x5aa9e6], ['fogwall', 'Sis Duvarı', '🌫️', 0x2ec4c4], ['lightbulb', 'Parlak Fikir', '💡', 0xfde047],
-    ['hourglass2', 'Kader Saati', '⌛', 0xb06bff], ['stars3', 'Üç Yıldız', '💫', 0xffd37a], ['bell2', 'Savaş Çanı', '🛎️', 0xf5b83d],
-    ['flagcheck', 'Bitiş Bayrağı', '🏁', 0xe6edf3], ['barricade', 'Barikat', '🚧', 0xe0245e], ['gemstone', 'Mavi Elmas', '🔷', 0xb06bff],
-    ['blackhole', 'Kara Delik', '⚫', 0x9aa3ad],
+    ['sparkles', 'Kıvılcım Yağmuru', 'eg_sparkles', 0xffd37a], ['swirl', 'Girdap', 'eg_cyclone', 0x38bdf8], ['thunder', 'Gök Gürültüsü', 'eg_storm', 0xfde047],
+    ['newmoon', 'Kararan Ay', 'eg_moonwane', 0x7c3aed], ['fullmoon', 'Dolunay', 'eg_moonfull', 0xffe29a], ['ufo', 'Uçan Daire', 'eg_ufo', 0x4df0ff],
+    ['dna', 'Zincir', 'eg_dna', 0x3ddc97], ['atom', 'Atom Çekirdeği', 'eg_atom', 0x4df0ff], ['fireworks', 'Havai Fişek', 'eg_fireworks', 0xff4dd2],
+    ['sparkler', 'Meşale Yağmuru', 'eg_sparkler', 0xf5b83d], ['crossbones', 'Çarpraz Kemik', 'eg_skullbones', 0xe5e7eb], ['eye', 'Göz', 'eg_eye', 0xa78bfa],
+    ['candle', 'Mum', 'eg_candle', 0xffb066], ['rainbow', 'Gökkuşağı', 'eg_rainbow', 0xff9a5a], ['sunrise', 'Şafak', 'eg_sunrise', 0xff9a5a],
+    ['mask', 'Maske', 'eg_mask', 0xe0245e], ['vase', 'Kadim Vazo', 'eg_urn', 0xd08a52], ['snowman', 'Kardan Adam', 'eg_snowman', 0xbfeaff],
+    ['meridian', 'Meridyen', 'eg_meridian', 0x5aa9e6], ['fogwall', 'Sis Duvarı', 'eg_fog', 0x2ec4c4], ['lightbulb', 'Parlak Fikir', 'eg_bulb', 0xfde047],
+    ['hourglass2', 'Kader Saati', 'eg_hourglass2', 0xb06bff], ['stars3', 'Üç Yıldız', 'eg_dizzy', 0xffd37a], ['bell2', 'Savaş Çanı', 'eg_servicebell', 0xf5b83d],
+    ['flagcheck', 'Bitiş Bayrağı', 'eg_chequered', 0xe6edf3], ['barricade', 'Barikat', 'eg_barrier', 0xe0245e], ['gemstone', 'Mavi Elmas', 'eg_bluediamond', 0xb06bff],
+    ['blackhole', 'Kara Delik', 'eg_blackcircle', 0x9aa3ad],
   ]),
   // EFSANEVİ
   ...emblemBlock('legendary', [
-    ['dawnpeak', 'Yüce Zirve', '🏔️', 0xbfeaff], ['mountainrise', 'Doruk Şafağı', '🌄', 0xffb066], ['moonview', 'Ay Seyri', '🎑', 0xffb066],
-    ['hourglass3', 'Zamanın Efendisi', '⏰', 0xf5b83d], ['sunburst', 'Güneş Patlaması', '🌞', 0xffd37a], ['fullstar', 'Parlak Yıldız', '🔆', 0xfff3b0],
-    ['phoenix', 'Anka', '🐦', 0xff7a1a], ['juggernaut', 'Dev Heykel', '🗽', 0xf5b83d], ['pegasus', 'Kanatlı At', '🐴', 0xe6edf3],
-    ['titan', 'Titan', '💪', 0xf5b83d],
+    ['dawnpeak', 'Yüce Zirve', 'eg_snowpeak', 0xbfeaff], ['mountainrise', 'Doruk Şafağı', 'eg_dawnhills', 0xffb066], ['moonview', 'Ay Seyri', 'eg_moonview', 0xffb066],
+    ['hourglass3', 'Zamanın Efendisi', 'eg_alarm', 0xf5b83d], ['sunburst', 'Güneş Patlaması', 'eg_sunface', 0xffd37a], ['fullstar', 'Parlak Yıldız', 'eg_brightbtn', 0xfff3b0],
+    ['phoenix', 'Anka', 'eg_bird', 0xff7a1a], ['juggernaut', 'Dev Heykel', 'eg_liberty', 0xf5b83d], ['pegasus', 'Kanatlı At', 'eg_horse', 0xe6edf3],
+    ['titan', 'Titan', 'eg_biceps', 0xf5b83d],
   ]),
 ]);
 
@@ -45267,9 +45869,6 @@ export const PATTERNS_EXT = Object.freeze([
   ['rings', 'Halkalar', 'epic'],
   ['stars', 'Yıldızlı Gece', 'legendary'],
 ]);
-
-/** Ultra setlerin MİTİK desenleri için ek çizim türleri (ürünleri ULTRA_THEMES'tan üretilir; burada yalnızca tür listesi). */
-export const ULTRA_PATTERN_KINDS = Object.freeze(['embers', 'frost', 'void']);
 
 // ---------------------------------------------------------------------
 // BOMBA EFEKTLERİ: parçacık şekli x renk yolu
@@ -45521,25 +46120,25 @@ export const SHIPS_EXT = Object.freeze([
  */
 export const ULTRA_THEMES = Object.freeze([
   Object.freeze({
-    id: 'ultra_kizil', name: 'Kızıl Hükümdar', icon: '🐉', color: 0xe0245e, way: 'yakut', way2: 'lav',
-    emblem: ['Kızıl Ejder', '🐲'], frameKind: 'plasma', borderName: 'Kızıl Hükümdar Hattı', trailName: 'Kızıl Hükümdar İzi',
+    id: 'ultra_kizil', name: 'Kızıl Hükümdar', icon: 'eg_dragon', color: 0xe0245e, way: 'yakut', way2: 'lav',
+    emblem: ['Kızıl Ejder', 'eg_dragon2'], frameKind: 'plasma', borderName: 'Kızıl Hükümdar Hattı', trailName: 'Kızıl Hükümdar İzi',
     pattern: 'embers', blastShape: 'ring', victoryShape: 'flame', elimShape: 'ash', cardKind: 'flame', shipKind: 'glow', title: 'Kızıl Hükümdar',
   }),
   Object.freeze({
-    id: 'ultra_buzul', name: 'Kutup Egemeni', icon: '🧊', color: 0xbfeaff, way: 'buz', way2: 'safir',
-    emblem: ['Kutup Zirvesi', '🧊'], frameKind: 'plasma', borderName: 'Kutup Egemeni Hattı', trailName: 'Kutup Egemeni İzi',
+    id: 'ultra_buzul', name: 'Kutup Egemeni', icon: 'eg_ice', color: 0xbfeaff, way: 'buz', way2: 'safir',
+    emblem: ['Kutup Zirvesi', 'eg_ice'], frameKind: 'plasma', borderName: 'Kutup Egemeni Hattı', trailName: 'Kutup Egemeni İzi',
     pattern: 'frost', blastShape: 'snow', victoryShape: 'firework', elimShape: 'shatter', cardKind: 'aurora', shipKind: 'ornate', title: 'Kutup Egemeni',
   }),
   Object.freeze({
-    id: 'ultra_gece', name: 'Gece Hâkimi', icon: '🌑', color: 0xb06bff, way: 'ametist', way2: 'obsidyen',
-    emblem: ['Karanlık Hâkimiyet', '🌑'], frameKind: 'royal', borderName: 'Gece Hâkimi Hattı', trailName: 'Gece Hâkimi İzi',
+    id: 'ultra_gece', name: 'Gece Hâkimi', icon: 'eg_newmoon', color: 0xb06bff, way: 'ametist', way2: 'obsidyen',
+    emblem: ['Karanlık Hâkimiyet', 'eg_newmoon'], frameKind: 'royal', borderName: 'Gece Hâkimi Hattı', trailName: 'Gece Hâkimi İzi',
     pattern: 'void', blastShape: 'star', victoryShape: 'storm', elimShape: 'glitch', cardKind: 'galaxy', shipKind: 'glow', title: 'Gece Hâkimi',
   }),
 ]);
 
 /** Tekil MİTİK ürünler (ultra set dışı): slot başına 2 tane. */
 export const MYTHIC_SINGLES = Object.freeze({
-  emblem: Object.freeze([['mythic_sun', 'Gümüş Ay', 'mythic', '🌝', 0xffd37a], ['mythic_wing', 'Kutsal Işık', 'mythic', '🌤️', 0xfff3b0]]),
+  emblem: Object.freeze([['mythic_sun', 'Gümüş Ay', 'mythic', 'eg_moonface', 0xffd37a], ['mythic_wing', 'Kutsal Işık', 'mythic', 'eg_suncloud', 0xfff3b0]]),
   frame: Object.freeze([['mythic_aurum', 'Mitik Yaldız', 'mythic', 'gold', 0xffd37a, 0xff7a1a], ['mythic_prism', 'Mitik Prizma', 'mythic', 'plasma', 0x4df0ff, 0xff4dd2]]),
   border: Object.freeze([['mythic_aurum', 'Mitik Altın Hat', 'mythic', 0xffd37a], ['mythic_prism', 'Mitik Prizma Hattı', 'mythic', 0x4df0ff]]),
   trail: Object.freeze([['mythic_comet', 'Mitik Kuyruklu Yıldız', 'mythic', 0xfff3b0, 0x4df0ff], ['mythic_dawn', 'Mitik Şafak İzi', 'mythic', 0xff9a5a, 0xfff3b0]]),
@@ -45569,6 +46168,8 @@ cat > "js/data/colorblind.js" << '__VANTAGE_EOF__'
 //   simulateRgb(rgb, mode)   : o göz tipinin GÖRDÜĞÜ renk (test ve doğrulama için)
 //   separation(a, b)         : iki rengin algısal olarak ayrışması (basit Öklid uzaklığı, 0-441)
 // =====================================================================
+import { deltaE } from './colorMath.js';
+
 const RGB2LMS = [
   [17.8824, 43.5161, 4.1194],
   [3.4557, 27.1554, 3.8671],
@@ -45603,8 +46204,6 @@ const mul = (m, v) => [
 ];
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
-export const COLORBLIND_MODES = Object.freeze(['off', 'protan', 'deutan', 'tritan']);
-
 export function simulateRgb(rgb, mode) {
   if (!SIM[mode]) return [rgb[0], rgb[1], rgb[2]];
   const lms = mul(RGB2LMS, rgb);
@@ -45638,6 +46237,72 @@ export function adaptInt(n, mode) {
 
 export function separation(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+// ---------------------------------------------------------------------
+// Revizyon D 6-B: ERİŞİLEBİLİRLİK DESENİ. Renk körlüğü modundayken, haritada YAN YANA olan ve (o göz tipinin gördüğü renkte)
+// ayrışmayan iki oyuncudan birine ücretsiz bir toprak deseni verilir. Yalnızca görüntüleyenin ekranında çizilir; sunucu desen atamaz,
+// kuşanılmış kozmetik desene dokunulmaz. Atama KALICIDIR (maç boyunca değişmez: titreme yok).
+// ---------------------------------------------------------------------
+export const A11Y_PATTERNS = Object.freeze(['stripes', 'dots', 'grid', 'hex', 'chevron', 'plaid', 'zigzag', 'crosses']);
+/** Bu ΔE'nin (CIE76) altındaki, yan yana iki bölge "ayrışmıyor" sayılır. */
+export const A11Y_MIN_DELTA_E = 14;
+const A11Y_BASE = [136, 156, 110];     // ova zemini (MapRenderer.DEFAULT_TERRAIN_TABLE)
+const A11Y_MIX = 0.76;                 // MapRenderer.OWN_MIX
+
+const perceivedInt = (rgb, mode) => {
+  const mixed = [0, 1, 2].map((i) => Math.round(A11Y_BASE[i] + (rgb[i] - A11Y_BASE[i]) * A11Y_MIX));
+  const p = simulateRgb(mixed, mode);
+  return (p[0] << 16) | (p[1] << 8) | p[2];
+};
+
+/** Sahip dizisinde yan yana (sağ / alt komşu) farklı OYUNCU sahipleri: Map<owner, Set<owner>>. Kara olmayan / sahipsiz karolar atlanır. */
+export function ownerAdjacency(owner, width, height, isPlayer) {
+  const adj = new Map();
+  const add = (a, b) => {
+    if (a === b || !isPlayer(a) || !isPlayer(b)) return;
+    if (!adj.has(a)) adj.set(a, new Set());
+    if (!adj.has(b)) adj.set(b, new Set());
+    adj.get(a).add(b); adj.get(b).add(a);
+  };
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const o = owner[row + x];
+      if (!o) continue;
+      if (x + 1 < width) { const r = owner[row + x + 1]; if (r && r !== o) add(o, r); }
+      if (y + 1 < height) { const d = owner[row + width + x]; if (d && d !== o) add(o, d); }
+    }
+  }
+  return adj;
+}
+
+/**
+ * @param {Map<number,Set<number>>} adj      ownerAdjacency sonucu
+ * @param {(o:number)=>number[]} rgbOf        sahibin (uyarlanmış) RGB'si
+ * @param {string} mode                       'protan' | 'deutan' | 'tritan' ('off' ise boş plan)
+ * @param {(o:number)=>boolean} hasPattern    sahip kozmetik desen kuşanmış mı
+ * @param {Map<number,string>} current        önceki atamalar (korunur)
+ * @returns {Map<number,string>} sahip -> desen türü (önceki atamalar + yeniler)
+ */
+export function a11yPatternPlan(adj, rgbOf, mode, hasPattern, current) {
+  const plan = new Map(current || []);
+  if (!SIM[mode] || !adj) return plan;
+  const owners = [...adj.keys()].sort((a, b) => a - b);
+  const kindOf = (o) => plan.get(o) || null;
+  for (const a of owners) {
+    for (const b of [...adj.get(a)].sort((x, y) => x - y)) {
+      if (b < a) continue;
+      if (hasPattern(a) || hasPattern(b) || plan.has(a) || plan.has(b)) continue; // zaten ayrışıyor: biri desenli
+      if (deltaE(perceivedInt(rgbOf(a), mode), perceivedInt(rgbOf(b), mode)) >= A11Y_MIN_DELTA_E) continue;
+      const target = b; // sabit kural: büyük kimlik desen alır
+      const used = new Set();
+      for (const n of adj.get(target)) { const k = kindOf(n); if (k) used.add(k); }
+      const kind = A11Y_PATTERNS.find((k) => !used.has(k)) || A11Y_PATTERNS[target % A11Y_PATTERNS.length];
+      plan.set(target, kind);
+    }
+  }
+  return plan;
 }
 __VANTAGE_EOF__
 
@@ -45688,38 +46353,150 @@ const FOLD = Object.freeze({
   '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i',
 });
 
+// Revizyon B2b: Latin harf ailesi (ß, ø, æ ...) ve yaygın aksan kıvrımı; her aksanlı harf NFD ile ana harfe iner
+const LATIN_EXTRA = Object.freeze({ 'ß': 'ss', 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'Ø': 'o', 'Æ': 'ae', 'Œ': 'oe', 'Ł': 'l', 'Đ': 'd' });
+
+// Kiril / Yunan "benzer görünen" harfler -> Latin (karışık yazı: "fuсk" içindeki Kiril с gibi)
+const HOMOGLYPH = Object.freeze({
+  'а': 'a', 'в': 'b', 'е': 'e', 'ё': 'e', 'з': '3', 'і': 'i', 'ї': 'i', 'ј': 'j', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c',
+  'т': 't', 'у': 'y', 'х': 'x', 'ѕ': 's', 'ь': 'b', 'ү': 'y', 'һ': 'h',
+  'α': 'a', 'β': 'b', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x', 'ν': 'v', 'η': 'n', 'μ': 'u',
+});
+
 /** Kara liste taraması için ad: küçük harf, kıvrım, harf dışı her şey atılır. */
 export function foldForFilter(raw) {
   let out = '';
-  for (const ch of String(raw || '')) {
-    const f = FOLD[ch] !== undefined ? FOLD[ch] : ch.toLowerCase();
-    if (/[a-z]/.test(f)) out += f;
+  for (const ch of String(raw || '').normalize('NFC')) {
+    let f = FOLD[ch];
+    if (f === undefined) f = LATIN_EXTRA[ch];
+    if (f === undefined) f = ch.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    if (FOLD[f] !== undefined) f = FOLD[f];
+    for (const c of f) if (c >= 'a' && c <= 'z') out += c;
   }
   return out;
 }
 
+/** Karışık yazı hilesi için: Kiril / Yunan benzerleri Latin'e çevrilip aynı süzgeçten geçirilir. */
+function foldHomoglyph(raw) {
+  let mapped = '';
+  for (const ch of String(raw || '').normalize('NFC')) {
+    const l = ch.toLowerCase();
+    mapped += HOMOGLYPH[l] !== undefined ? HOMOGLYPH[l] : ch;
+  }
+  return foldForFilter(mapped);
+}
+
+// Latin dışı yazılar için ana harf kıvrımı: Latin / Kiril / Yunan / Arapça aksan ve işaretleri atılır; Hint-Çin-Kore-Tay
+// gibi yazılarda işaretler (matra, ton) anlam taşıdığı için KORUNUR.
+const STRIP_SCRIPTS = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}]/u;
+const NATIVE_MAP = Object.freeze({
+  'ß': 'ss', 'ı': 'i', 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ł': 'l', 'đ': 'd', 'ς': 'σ',
+  'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ة': 'ه', 'ى': 'ي', 'ـ': '',
+});
+export function foldNative(raw) {
+  let out = '';
+  let prevStrip = false;
+  for (const ch of String(raw || '').normalize('NFC')) {
+    if (/\p{M}/u.test(ch)) { if (!prevStrip) out += ch; continue; }
+    const base = ch.normalize('NFD')[0];
+    prevStrip = STRIP_SCRIPTS.test(base);
+    let c = (prevStrip ? base : ch).toLowerCase();
+    if (NATIVE_MAP[c] !== undefined) c = NATIVE_MAP[c];
+    for (const x of c) if (/[\p{L}\p{M}]/u.test(x)) out += x;
+  }
+  return out;
+}
+
+// "Uzatılmış" yazım: her harf bir ya da daha fazla kez gelebilir ("siktir" -> /s+i+k+t+i+r+/). Böylece "siiiktir" de yakalanır.
+// Kökte zaten çift yazılan harf ("yarrak", "pussy") en az iki kez aranır; böylece "yarak" (kay-arak, oyna-yarak) yanlışlıkla yakalanmaz.
+const stretch = (w, exact) => {
+  const body = [];
+  for (let i = 0; i < w.length;) {
+    let j = i;
+    while (j < w.length && w[j] === w[i]) j++;
+    const c = w[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    body.push(j - i > 1 ? `${c}{${j - i},}` : `${c}+`);
+    i = j;
+  }
+  return new RegExp(exact ? `^${body.join('')}$` : body.join(''), 'u');
+};
+
 // En bariz küfür / hakaret / nefret kökleri (kıvrılmış, ascii). Uzun ve tek anlamlı kökler "içerir" ile aranır;
 // kısa / yanlış pozitif riski olanlar (ör. "amina" bir kadın adıdır, "nazim" bir erkek adıdır) yalnızca ad
-// TAMAMEN buysa reddedilir.
+// TAMAMEN buysa (ya da sohbette sözcük tek başına buysa) reddedilir.
 const BLOCKED_SUBSTR = Object.freeze([
-  'orospu', 'kahpe', 'pezevenk', 'yarrak', 'gotveren', 'ibne', 'sikeyim', 'sikerim', 'siktir', 'sikik', 'amcik',
-  'aminakoy', 'aminakod', 'gavat', 'serefsiz', 'gerizekali',
-  'fuck', 'shit', 'bitch', 'cunt', 'asshole', 'pussy', 'whore', 'slut', 'faggot', 'retard', 'rapist', 'hitler',
-  'nigga', 'nigge',
+  // Türkçe
+  'orospu', 'orusp', 'orosb', 'orusb', 'kahpe', 'pezevenk', 'yarrak', 'dalyarak', 'gotveren', 'ibne', 'sikeyim', 'sikerim', 'siktir',
+  'sikik', 'sikis', 'sikti', 'sikecek', 'amcik', 'aminakoy', 'aminakod', 'gavat', 'serefsiz', 'gerizekali', 'kaltak', 'yavsak', 'surtuk',
+  // İngilizce
+  'fuck', 'shit', 'bitch', 'cunt', 'asshole', 'pussy', 'whore', 'slut', 'faggot', 'retard', 'rapist', 'hitler', 'nigga', 'nigge', 'dildo',
+  // İspanyolca / Portekizce / İtalyanca / Fransızca / Almanca / Lehçe / Endonezce / Hintçe-Arapça-Çince-Korece-Japonca (Latin yazım)
+  'mierda', 'pendejo', 'cabron', 'hijueputa', 'hijodeputa', 'maricon', 'chingad', 'caralho', 'buceta', 'fodase', 'filhodaputa',
+  'cazzo', 'vaffanculo', 'stronzo', 'puttana', 'putain', 'salope', 'connard', 'encule', 'merde', 'scheiss', 'arschloch', 'hurensohn',
+  'wichser', 'fotze', 'schlampe', 'schwuchtel', 'kurwa', 'pierdol', 'chuj', 'anjing', 'bangsat', 'kontol', 'memek',
+  'madarchod', 'behenchod', 'bhosdi', 'chutiya', 'sharmoot', 'sharmut', 'caonima', 'tamade', 'ssibal', 'gaesaekki', 'chinko',
 ]);
 const BLOCKED_EXACT = Object.freeze([
   'amk', 'aq', 'sik', 'sig', 'got', 'oc', 'mk', 'sg', 'mal', 'pic', 'aptal', 'salak', 'ahmak',
-  'ass', 'tit', 'tits', 'cum', 'sex', 'dick', 'nazi', 'isis',
+  'yarak', 'pust', 'sikis',
+  'ass', 'tit', 'tits', 'cum', 'sex', 'dick', 'nazi', 'isis', 'cock', 'cocks', 'kike', 'chink', 'spic', 'tranny',
+  'puta', 'puto', 'verga', 'culero', 'zorra', 'pute', 'nique', 'viado', 'fdp', 'figa', 'suka', 'cipa', 'randi', 'kuso', 'shabi',
 ]);
+// Sözcük olarak tek başına yazıldığında (ad içinde boşlukla ayrılmış ya da sohbette ayrı sözcük) yakalanan kısa köklerden
+// "alt dize" olarak yanlış pozitif verenler (kay-ARAK, kom-PUTA-dor) yalnızca bu listede yer alır; bütün ad yine BLOCKED_EXACT ile bakılır.
+const TOKEN_ONLY = Object.freeze(['yarak', 'sik', 'sikis', 'amk', 'aq', 'puta', 'suka', 'pust']);
+
+// Latin dışı yazılar (ana harf kıvrımıyla). Tam eşleşme gerekenler EXACT, uzun ve tek anlamlılar SUBSTR.
+const NATIVE_SUBSTR = Object.freeze([
+  // Rusça / Ukraynaca (Kiril)
+  'хуй', 'хуя', 'хуе', 'пизд', 'ебан', 'ебат', 'ебал', 'ебуч', 'еблан', 'блят', 'бляд', 'мудак', 'мудил', 'пидор', 'пидар', 'підор', 'підар',
+  'гондон', 'гандон', 'залуп', 'говно', 'дерьмо', 'курва', 'шлюх',
+  // Yunanca
+  'μαλακα', 'πουτανα', 'γαμω', 'αρχιδ',
+  // Arapça
+  'شرموط', 'منيوك', 'كسمك', 'قحبه', 'ديوث',
+  // Çince / Japonca / Korece / Tayca / Hintçe (Devanagari)
+  '他妈的', '妈的', '傻逼', '操你', '肏', '草泥马', '狗娘养', 'ちんこ', 'まんこ', 'ちんぽ', '死ね', '씨발', '시발', '개새끼', '병신', '좆', '지랄',
+  'ควย', 'เหี้ย', 'चूतिया', 'मादरचोद', 'बहनचोद', 'भोसड', 'रंडी',
+]);
+const NATIVE_EXACT = Object.freeze(['сука', 'суки', 'сучка', 'манда', 'хер', 'чмо', 'عرص', 'خول', 'クソ', 'くそ']);
+
+const RX_SUBSTR = BLOCKED_SUBSTR.map((w) => stretch(w, false));
+// Kısa ve belirsiz kökler ("mal" / "mall") uzatılmadan, düz eşitlikle aranır.
+const PLAIN_EXACT = new Set(['mal', 'got', 'oc', 'mk', 'sg', 'sig', 'pic']);
+const RX_EXACT = BLOCKED_EXACT.map((w) => (PLAIN_EXACT.has(w) ? new RegExp(`^${w}$`) : stretch(w, true)));
+const RX_TOKEN = TOKEN_ONLY.map((w) => stretch(w, true));
+const RX_NATIVE_SUBSTR = NATIVE_SUBSTR.map((w) => stretch(foldNative(w), false));
+const RX_NATIVE_EXACT = NATIVE_EXACT.map((w) => stretch(foldNative(w), true));
+
+// Bilinen masum sözcükler (Scunthorpe sorunu): süzgeçten önce çıkarılır.
+const ALLOW_WORDS = /shi+take|scunthorpe/g;
+
+function hitLatin(f0) {
+  const f = f0.replace(ALLOW_WORDS, '');
+  if (!f) return false;
+  return RX_EXACT.some((r) => r.test(f)) || RX_SUBSTR.some((r) => r.test(f));
+}
+
+function hitNative(raw) {
+  const n = foldNative(raw);
+  if (!n) return false;
+  return RX_NATIVE_EXACT.some((r) => r.test(n)) || RX_NATIVE_SUBSTR.some((r) => r.test(n));
+}
 
 /** Ad kara listeye takılıyor mu? */
 export function isBlockedName(raw) {
   // Saf rakam / simge dizileri ("455", "717") rakam-harf kıvrımıyla küfür sanılmasın (Bölüm 11, madde 14-B).
   if (!/\p{L}/u.test(String(raw || ''))) return false;
-  const f = foldForFilter(raw);
-  if (!f) return false;
-  if (BLOCKED_EXACT.includes(f)) return true;
-  for (const w of BLOCKED_SUBSTR) if (f.includes(w)) return true;
+  const s = String(raw);
+  if (hitLatin(foldForFilter(s)) || hitLatin(foldHomoglyph(s)) || hitNative(s)) return true;
+  // Sözcük bazında: "Yarak Kral", "sik kafa" gibi adlarda kısa kökler tek başına yazıldıysa
+  for (const tok of s.split(/[^\p{L}\p{N}@$!]+/u)) {
+    if (!tok) continue;
+    const ft = foldForFilter(tok);
+    const fh = foldHomoglyph(tok);
+    if (RX_TOKEN.some((r) => r.test(ft) || r.test(fh))) return true;
+  }
   return false;
 }
 
@@ -46099,7 +46876,6 @@ cat > "js/data/settings.js" << '__VANTAGE_EOF__'
 // =====================================================================
 
 export const QUALITY_LEVELS = Object.freeze(['low', 'medium', 'high']);
-export const QUALITY_CHOICES = Object.freeze(['auto', 'low', 'medium', 'high']);
 /** Revizyon 52: GÜÇ MODU (eski "Pil tasarrufu" aç/kapa yerine). Kullanıcının kalite / FPS seçimi SAKLI kalır, mod yalnızca üstüne biner. */
 export const POWER_MODES = Object.freeze(['performance', 'balanced', 'saver']);
 
@@ -46504,7 +47280,7 @@ import Phaser from 'phaser';
 import { RANKED } from '../config.js';
 import { allLeagueGuides, leagueState, rankedSummary, demotionRisk } from '../data/rankedGuide.js';
 import { fmtInt } from '../data/social.js';
-import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager } from '../ui/Widgets.js';
+import { COLORS, text, title as title_, rect, button, bar, fitText, ToastManager, dimOff } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL, PAL_CSS } from '../ui/Plates.js';
@@ -46517,7 +47293,6 @@ const PAD = 12;
 const MAX_W = 760;
 const GAP = 8;
 const NARROW_W = 560;
-const STATE_LABEL = Object.freeze({ current: 'MEVCUT', done: 'GEÇİLDİ', reached: 'ULAŞILDI', locked: 'KİLİTLİ' });
 
 /** LP'yi işaretli yazar: +15 / -16 / 0. */
 export const lpStr = (n) => (n > 0 ? `+${n}` : n < 0 ? `${n}` : '0');
@@ -46548,6 +47323,7 @@ export class RankedScene extends Phaser.Scene {
     this._rebuild();
 
     this._unsubs.push(this.world.on('profile', () => this._rebuild()));
+    this._unsubs.push(this.world.on('live', () => this._rebuild())); // Revizyon B2a
     this.input.on('pointerdown', this._onDown, this);
     this.input.on('pointermove', this._onMove, this);
     this.input.on('pointerup', this._onUp, this);
@@ -46683,9 +47459,16 @@ export class RankedScene extends Phaser.Scene {
     this.sumLp.setText(lg.isTop ? `${fmtInt(lg.lp)} LP` : `${fmtInt(lg.lpIntoTier)} / ${fmtInt(lg.lpForTier)} LP  •  ${fmtInt(lg.lpForTier - lg.lpIntoTier)} LP kaldı`);
     this.sumNext.setText(sum.toNextLeague !== null ? `SONRAKİ: ${sum.nextLeagueName}  •  ${fmtInt(sum.toNextLeague)} LP` : 'EN ÜST LİG');
     fitText(this.sumNext, this._textW || 200, 0.7);
-    this.playBtn.setLabel('MAÇ BUL');
-    this.playBtn.setFill(THEME.violetDeep);
-    this.playBtn.txt.setAlpha(1);
+    if (w.isFeatureOff('ranked')) {
+      // Revizyon B2a / B2c: sunucu dereceliyi kapattı, bakımda ya da bilgi yok (hello gelmedi): düğme önceden gri (reddetme metni beklenmez)
+      this.playBtn.setLabel(w.featureOffLabel('ranked'));
+      dimOff(this.playBtn);
+    } else {
+      this.playBtn.setLabel('MAÇ BUL');
+      this.playBtn.setFill(THEME.violetDeep);
+      this.playBtn.bg.setAlpha(1);
+      this.playBtn.txt.setAlpha(1);
+    }
     this.sub.setText('');
   }
 
@@ -46697,6 +47480,7 @@ export class RankedScene extends Phaser.Scene {
       this.toasts.show(`Dereceli Seviye ${RANKED.unlockLevel}'da açılır (şu an Seviye ${w.getLevel()}). ${left} seviye kaldı.`, 'warn');
       return;
     }
+    if (this.world.isFeatureOff('ranked')) { this.toasts.show(this.world.featureOffText('ranked'), 'warn'); return; }
     fadeTo(this, 'GameScene', { mode: 'ranked' });
   }
 
@@ -46730,8 +47514,8 @@ export class RankedScene extends Phaser.Scene {
       const rk = this._risk;
       this._add(rect(this, c.left, top, c.total, 28, THEME.card, 1, 5, THEME.orange));
       const msg = rk.leagueDrop
-        ? `DİKKAT: bir yenilgi seni ${rk.toLabel} ligine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`
-        : `DİKKAT: bir yenilgi seni ${rk.toLabel} kademesine düşürebilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`;
+        ? `DİKKAT: bir yenilgi ${rk.toLabel} ligine düşüşe yol açabilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`
+        : `DİKKAT: bir yenilgi ${rk.toLabel} kademesine düşüşe yol açabilir  •  alt sınıra ${fmtInt(rk.toFloor)} LP var (en ağır kayıp -${fmtInt(rk.maxLoss)})`;
       const wt = text(this, c.left + 10, top + 14, msg, 11, PAL_CSS.warn, true, 6).setOrigin(0, 0.5);
       fitText(wt, c.total - 20, 0.6);
       this._add(wt);
@@ -46784,7 +47568,7 @@ export class RankedScene extends Phaser.Scene {
     this._add(nm);
     const need = g.needLp === 0 ? 'BAŞLANGIÇ' : `${fmtInt(g.needLp)} LP`;
     this._add(text(this, x + w - 112, y + h / 2, need, 11, THEME_CSS.textDim, false, 6).setOrigin(1, 0.5));
-    const tag = current ? 'SEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? 'ULAŞILDI' : '';
+    const tag = current ? 'BEN' : st === 'done' ? 'GEÇİLDİ' : st === 'reached' ? 'ULAŞILDI' : '';
     if (tag) {
       const t = text(this, x + w - 10, y + h / 2, tag, 10, current ? PAL_CSS.gold : PAL_CSS.ok, true, 6).setOrigin(1, 0.5);
       fitText(t, 92, 0.6);
@@ -47274,11 +48058,9 @@ const REASON = Object.freeze({
   dead: 'attacker_dead',
   noPort: 'no_port',
   exists: 'warship_exists',
-  tooMany: 'too_many_warships',
   gold: 'not_enough_gold',
   noSea: 'no_sea',
 });
-export const TRADE_REASONS = REASON;
 
 /** p noktasının (px,py) AB doğru parçasına en kısa uzaklığı (karo). */
 export function pointSegmentDistance(px, py, ax, ay, bx, by) {
@@ -47310,7 +48092,7 @@ export function warshipStationCheck(map, tile, ports, taken = new Set()) {
   for (const r of free) {
     const d = Math.hypot(map.buildingCenterX(r) - tx, map.buildingCenterY(r) - ty);
     if (d > R || d >= bestD) continue;
-    if (!map.getAdjacentWaterBodies(r, new Set()).has(map.waterBody[tile])) continue;
+    if (!map.getBuildingWaterBodies(r, new Set()).has(map.waterBody[tile])) continue; // Revizyon 100: 2x2 liman alanının TAMAMI (yalnızca kök karo değil)
     bestD = d;
     best = r;
   }
@@ -47824,7 +48606,6 @@ import { fadeTo } from '../utils/Transitions.js';
 export const HEADER_BAND_H = 4;   // renk bandı yüksekliği
 export const HEADER_BACK = Object.freeze({ x: 8, y: 7, w: 84, h: 36 });
 export const HEADER_TITLE = Object.freeze({ x: 104, y: 8 });
-export const HEADER_SUB_Y = 32;
 
 /**
  * Bölüm renkleri. accent: bant / çizgi, soft: başlık metni (panelde >= 4.5:1), deep: ana menü düğmesi dolgusu.
@@ -48593,9 +49374,9 @@ export const GUIDE_PAGES = Object.freeze([
   Object.freeze({
     id: 'goal', title: 'AMAÇ VE ZAFER',
     items: Object.freeze([
-      'Küçük bir bölgeyle başlarsın. Asker ve altın zamanla kendiliğinden artar.',
+      'Küçük bir bölgeyle başlanır. Asker ve altın zamanla kendiliğinden artar.',
       'ZAFER: haritanın %60\'ını ele geçir. Süre dolarsa en çok toprağı olan kazanır (Normal 15 dk, Dereceli 22 dk).',
-      'İlk 45 sn doğuş korumasındasın: bu sürede kimse sana saldıramaz.',
+      'İlk 45 sn doğuş koruması vardır: bu sürede kimse saldıramaz.',
     ]),
   }),
   Object.freeze({
@@ -48603,8 +49384,8 @@ export const GUIDE_PAGES = Object.freeze([
     items: Object.freeze([
       'Boş araziye ÇİFT dokun: alttaki %, askerinin ne kadarını götüreceğini seçer (büyük % = büyük parça).',
       'Rakibe BİR kez dokun, kartta SALDIR\'a bas: evdeki askerin %75\'i gider, %25\'i evde kalır.',
-      'Saldırı bitene kadar sürer; GERİ ÇEK askeri döndürür. Fethettiğin bina sana geçer.',
-      'Erken genişleme çok altın verir (ilk 100 karo: karo başı 150). Çok yayılırsan asker seyrelir, açık kalırsın.',
+      'Saldırı bitene kadar sürer; GERİ ÇEK askeri döndürür. Fethedilen bina saldırana geçer.',
+      'Erken genişleme çok altın verir (ilk 100 karo: karo başı 150). Çok yayılınca asker seyrelir, savunma açık kalır.',
     ]),
   }),
   Object.freeze({
@@ -48620,7 +49401,7 @@ export const GUIDE_PAGES = Object.freeze([
     id: 'sea', title: 'LİMAN VE DENİZ',
     items: Object.freeze([
       'LİMAN kıyıya kurulur: dakikada +15K altın. Başka oyuncuların limanlarına TİCARET gemileri gider, ikinizin de kasasına altın taşır.',
-      'Limandan denizin ötesine ÇIKARMA yapabilirsin. Gemiler yalnızca denizde yol alır.',
+      'Limandan denizin ötesine ÇIKARMA yapılabilir. Gemiler yalnızca denizde yol alır.',
       'SAVAŞ GEMİSİ (60K, limana 1): yabancı ticaret gemilerini limanına çevirir, geçen düşman çıkarmasının %70\'ini yok eder.',
     ]),
   }),
@@ -48638,14 +49419,14 @@ export const GUIDE_PAGES = Object.freeze([
       'BOMBA AT için FÜZE SİLOSU (100K) gerekir: türü seç, hedefe dokun.',
       'Beş tür: Napalm, Kimyasal, Nükleer, Hidrojen, Yörünge. Ağır bomba daha geniş ve daha güçlü ama yavaştır.',
       'Çarptığı her yığını komple yıkar. Atışlardan sonra ortak bekleme süresi vardır.',
-      'Hedefteki oyuncuya siren çalar: FÜZE GELİYOR!',
+      'Hedefteki oyuncuya siren çalar: FÜZE GELİYOR.',
     ]),
   }),
   Object.freeze({
     id: 'diplomacy', title: 'İTTİFAK VE TEPKİ',
     items: Object.freeze([
       'İTTİFAK: rakip kartından teklif et; geçici ateşkes sağlar (Normal 90 sn, Dereceli 120 sn).',
-      'Bozarsan 60 sn [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
+      'Bozan taraf 60 sn [HAİN] damgası alır: ona karşı fetih 2 kat kolaydır.',
       'İki oyuncu aynı anda birbirine saldırırsa cephede çarpışırlar, fazlası devam eder.',
       'TEPKİ: alt çubuktaki balon düğmesiyle herkese kısa bir tepki gönder (8 sn\'de bir).',
     ]),
@@ -48673,7 +49454,7 @@ export const HOWTO_DOC = Object.freeze({
 export const HINTS = Object.freeze({
   port: Object.freeze({
     title: 'LİMAN HAZIR',
-    body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alırsan gümrük kurar, çıkarmaları durdurursun.',
+    body: 'Ticaret gemileri başka oyuncuların limanlarına gidip altın taşır. İNŞA menüsünden SAVAŞ GEMİSİ alınırsa gümrük kurulur, çıkarmalar durdurulur.',
     short: 'Ticaret gemileri altın taşır. Savaş gemisi gümrük kurar.',
     at: (e) => e.root,
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'PORT',
@@ -48700,7 +49481,7 @@ export const HINTS = Object.freeze({
     when: (e, me) => e.type === 'build:done' && e.owner === me && e.building === 'DEFENSE_POST',
   }),
   attacked: Object.freeze({
-    title: 'SANA SALDIRI VAR',
+    title: 'SALDIRI ALTINDA',
     body: 'Savunma Karakolu düşmanın kaybını 3 katına çıkarır. Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
     short: 'Karşı saldırı için rakibe dokunup SALDIR\'a bas.',
     when: (e, me) => e.type === 'attack:start' && e.target === me && e.attacker !== me && e.attacker !== 0,
@@ -48714,8 +49495,8 @@ export const HINTS = Object.freeze({
   }),
   capture: Object.freeze({
     title: 'BİNA ELE GEÇİRİLDİ',
-    body: 'Fethettiğin bina yıkılmaz, sana geçer ve gelirine eklenir. İnşaat halindeki iskeleler kaybolur.',
-    short: 'Fethettiğin bina sana geçer, gelirine eklenir.',
+    body: 'Fethedilen bina yıkılmaz, fetheden tarafa geçer ve gelirine eklenir. İnşaat halindeki iskeleler kaybolur.',
+    short: 'Fethedilen bina fetheden tarafa geçer, gelirine eklenir.',
     at: (e) => e.root,
     when: (e, me) => e.type === 'building:captured' && e.attacker === me,
   }),
@@ -48728,8 +49509,8 @@ export const HINTS = Object.freeze({
   }),
   protection: Object.freeze({
     title: 'DOĞUŞ KORUMASI BİTTİ',
-    body: 'Artık rakipler sana saldırabilir. Sınırını Savunma Karakoluyla güçlendir, ittifak teklif et ya da önce sen saldır.',
-    short: 'Artık saldırı alabilirsin. Sınırını güçlendir.',
+    body: 'Artık rakipler saldırabilir. Sınır Savunma Karakoluyla güçlendirilebilir, ittifak teklif edilebilir ya da önce saldırılabilir.',
+    short: 'Artık saldırı alınabilir. Sınır güçlendirilmeli.',
     when: (e, me) => e.type === 'protection:end' && (e.owner === me || e.player === me),
   }),
 });
@@ -49005,7 +49786,7 @@ export function seaRoute(map, fromTile, toTile) {
   }
   let cache = caches.get(map.waterBody);
   if (!cache) { cache = new Map(); caches.set(map.waterBody, cache); }
-  const key = a * 100000 + b;
+  const key = a * map.size + b;
   let r = cache.get(key);
   if (!r) {
     const raw = aStar(map, a, b);
@@ -49017,14 +49798,6 @@ export function seaRoute(map, fromTile, toTile) {
     cache.set(key, r);
   }
   return r;
-}
-
-/** İki rotayı uç noktada birleştirir (ortak nokta bir kez). */
-export function joinRoutes(first, second) {
-  if (!first.length) return second.slice();
-  if (!second.length) return first.slice();
-  const tail = first[first.length - 1] === second[0] ? second.slice(1) : second;
-  return first.concat(tail);
 }
 
 /** Rotanın f (0..1) oranındaki konumu: { x, y } karo koordinatı (karo merkezi) ve gidiş yönü (dx, dy). */
@@ -49105,102 +49878,16 @@ export function routeFirstWithin(tiles, x, y, radius) {
 __VANTAGE_EOF__
 
 mkdir -p "js/ui"
-cat > "js/ui/AuthArt.js" << '__VANTAGE_EOF__'
-// =====================================================================
-// VANTAGE: World PvP - js/ui/AuthArt.js
-// Giriş ekranının çizimleri (Revizyon 36): KAMUFLAJ zemin, logo levhası, görev kartı çerçevesi.
-// Hepsi mat, açılı, parlamasız ASKERİ tema: neon / gölge / emoji YOK. Saf geometri + Phaser Graphics çağrıları.
-//
-//   camoBlobs(W, H, seed)        : kamuflaj lekeleri (deterministik; aynı boyut = aynı desen)
-//   drawCamo(g, W, H, seed)      : zemin + lekeler + üst / alt koyu şeritler
-//   drawPlate(g, x, y, w, h)     : logo levhası (koyu mat levha, perçin, sol altın şerit)
-//   drawCard(g, x, y, w, h, tone): görev kartı (koyu levha + üstte ton şeridi)
-// =====================================================================
-import { THEME } from './Theme.js';
-
-export const CAMO_TONES = Object.freeze([0x2d3324, 0x394030, 0x474a36, 0x1d2119]);
-const CAMO_BASE = 0x252b1f;
-
-function lcg(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-/** Kamuflaj lekeleri: her leke 3 üst üste elipstir (düzensiz kenar). Boyuta göre sayı ölçeklenir. */
-export function camoBlobs(W, H, seed = 7) {
-  const rnd = lcg(seed + (W | 0) * 31 + (H | 0) * 17);
-  const n = Math.max(20, Math.min(80, Math.round((W * H) / 8500)));
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const cx = rnd() * W;
-    const cy = rnd() * H;
-    const base = 26 + rnd() * 70;
-    const tone = Math.floor(rnd() * CAMO_TONES.length);
-    for (let k = 0; k < 3; k++) {
-      out.push({
-        x: cx + (rnd() - 0.5) * base * 0.8,
-        y: cy + (rnd() - 0.5) * base * 0.5,
-        w: base * (0.7 + rnd() * 0.9),
-        h: base * (0.35 + rnd() * 0.5),
-        tone,
-      });
-    }
-  }
-  return out;
-}
-
-export function drawCamo(g, W, H, seed = 7) {
-  g.clear();
-  g.fillStyle(CAMO_BASE, 1);
-  g.fillRect(0, 0, W, H);
-  for (const b of camoBlobs(W, H, seed)) {
-    g.fillStyle(CAMO_TONES[b.tone], 1);
-    g.fillEllipse(b.x, b.y, b.w, b.h);
-  }
-  // Üst ve alt koyu şerit: durum yazısı / yasal bağlantılar okunur kalsın
-  g.fillStyle(0x0d100b, 0.5);
-  g.fillRect(0, 0, W, 26);
-  g.fillRect(0, H - 46, W, 46);
-}
-
-/** Koyu mat levha: ince çerçeve + 4 köşe perçini + sol kenarda altın şerit. */
-export function drawPlate(g, x, y, w, h) {
-  g.clear();
-  g.fillStyle(0x0f120c, 0.9);
-  g.fillRect(x, y, w, h);
-  g.lineStyle(2, THEME.rivet, 1);
-  g.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  g.fillStyle(THEME.gold, 1);
-  g.fillRect(x, y, 4, h);
-  g.fillStyle(THEME.rivet, 1);
-  for (const [rx, ry] of [[x + 10, y + 8], [x + w - 10, y + 8], [x + 10, y + h - 8], [x + w - 10, y + h - 8]]) g.fillRect(rx - 2, ry - 2, 4, 4);
-}
-
-/** Görev kartı: koyu levha, ince çerçeve, üstte ton şeridi. */
-export function drawCard(g, x, y, w, h, tone) {
-  g.fillStyle(0x12150e, 0.92);
-  g.fillRect(x, y, w, h);
-  g.lineStyle(1, THEME.rivet, 1);
-  g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-  g.fillStyle(tone, 1);
-  g.fillRect(x, y, w, 3);
-}
-__VANTAGE_EOF__
-
-mkdir -p "js/ui"
 cat > "js/ui/MapRenderer.js" << '__VANTAGE_EOF__'
 // =====================================================================
 // VANTAGE: World PvP - js/ui/MapRenderer.js   (Revizyon 36-9: "organik harita")
 //
-// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (380x150 ızgara,
+// Haritanın GÖRSEL çizim katmanı. Sunucudaki / istemcideki karo mantığı (600x240 ızgara,
 // sahiplik, savaş) AYNEN kalır; bu dosya yalnızca o veriyi "boyanmış" bir haritaya çevirir.
 // Eski sistem: karo başına 1 piksel + 8x NEAREST büyütme + 4 px'lik blok katmanlar (kare kare görünüm).
 //
 // YENİ SİSTEM
-//   * Karo başına R = 6 piksel (1440 x 570) dört katman dokusu; hepsi LINEAR süzülür, hiçbir yerde fillRect yok.
+//   * Karo başına R = 5 piksel (3000 x 1200) dört katman dokusu; hepsi LINEAR süzülür, hiçbir yerde fillRect yok.
 //   * Her piksel, KARO MERKEZLERİNDEN bilinear örneklenir. Koordinat önce düşük frekanslı bir gürültüyle
 //     (warp) hafifçe kaydırılır -> kıyılar ve bölge sınırları "boya / metaball" gibi akıcı ve organik olur,
 //     merdiven basamağı görünmez. Piksel başına sınıf ağırlıkları (su / sahipsiz kara / her sahip) toplanır;
@@ -49222,14 +49909,14 @@ cat > "js/ui/MapRenderer.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import { MAP_WIDTH, MAP_HEIGHT, TERRAIN } from '../systems/Map.js';
 import { runtime } from './UiRuntime.js';
-import { BIOME, biomeAt, tileBaseRgb, computeWaterDistance, hash2, valueNoise } from './MapStyle.js';
+import { BIOME, biomeAt, tileBaseRgb, computeWaterDistance, hash2, valueNoise, DEFAULT_TERRAIN_TABLE } from './MapStyle.js';
 import { patternFactor, PATTERN_KINDS } from './CosmeticArt.js';
 
 export const TILE = 8;                 // dünya pikseli / karo
-export const R = 6;                    // doku pikseli / karo
+export const R = 5;                    // doku pikseli / karo (Revizyon E: 600x240 harita için 6 -> 5; doku 3000x1200, 4096 sınırı içinde)
 export const CH = 16;                  // parça (chunk) kenarı, karo
-export const PW = MAP_WIDTH * R;       // 1440
-export const PH = MAP_HEIGHT * R;      // 570
+export const PW = MAP_WIDTH * R;       // 3000 (600x240 harita)
+export const PH = MAP_HEIGHT * R;      // 1200
 export const CHUNKS_X = Math.ceil(MAP_WIDTH / CH);
 export const CHUNKS_Y = Math.ceil(MAP_HEIGHT / CH);
 export const CHUNK_COUNT = CHUNKS_X * CHUNKS_Y;
@@ -49249,7 +49936,9 @@ const WARP_AMP = 0.42;        // koordinat kaydırma (karo): kıyı / sınır da
 const WARP_K = WARP_AMP / 127;
 const SOFT = 0.17;            // kara/su kenarı yumuşaklığı (kapsama eşiği etrafında)
 const OWN_MIX = 0.76;         // sahip rengi, arazi rengine karışma oranı
+export const OWN_TEX_BOOST = 1.5; // Revizyon D 4-B: sahipli karoda biyom doku çarpanları (kumul / dağ / orman / kar) bu kat güçlenir
 const PATTERN_MIX = 0.14;
+const PATTERN_MIX_A11Y = 0.26; // Revizyon D 6-B: erişilebilirlik deseni (renk körlüğü modu) daha belirgin
 
 const OWN_RIM_R = 255;
 const OWN_RIM_G = 240;
@@ -49383,11 +50072,11 @@ export class MapPainter {
       }
       this.wdSmooth = src;
     }
-    this.bio = new Uint8Array(SIZE);                    // 0 çimen, 1 orman, 2 çöl, 3 dağ
+    this.bio = new Uint8Array(SIZE);                    // 0 çimen, 1 orman, 2 çöl, 3 dağ, 4 kutup (kar)
     for (let i = 0; i < SIZE; i++) {
       if (!this.land[i]) continue;
       const bi = biomeAt(i % MAP_WIDTH, (i / MAP_WIDTH) | 0, map.terrain[i]);
-      this.bio[i] = bi === BIOME.FOREST ? 1 : bi === BIOME.DESERT ? 2 : bi === BIOME.MOUNTAIN ? 3 : 0;
+      this.bio[i] = bi === BIOME.FOREST ? 1 : bi === BIOME.DESERT ? 2 : bi === BIOME.MOUNTAIN ? 3 : bi === BIOME.POLAR ? 4 : 0;
     }
     this.baseRGB = new Uint8Array(SIZE * 3);
     this.waterLut = { r: new Float32Array(256), g: new Float32Array(256), b: new Float32Array(256), k: 1 };
@@ -49397,6 +50086,7 @@ export class MapPainter {
     this.patF = new Float32Array(SIZE);
     this.ownerRGB = new Uint8Array(256 * 3);
     this.patOwner = new Uint8Array(256);                // sahip -> desen indeksi + 1
+    this.patStrong = new Uint8Array(256);               // sahip -> erişilebilirlik deseni mi (güçlü çizim)
     this.override = new Map();                          // sahip -> 0xRRGGBB sınır rengi
     this.bcR = new Uint8Array(256);
     this.bcG = new Uint8Array(256);
@@ -49421,12 +50111,7 @@ export class MapPainter {
   /** Arazi / harita teması renk tablosu. Statik katmanlar + kara yeniden boyanır. */
   setTerrainTable(table) {
     const map = this.map;
-    const tb = table || {
-      [TERRAIN.WATER]: [21, 63, 94],
-      [TERRAIN.PLAIN]: [136, 156, 110],
-      [TERRAIN.HIGHLAND]: [147, 135, 102],
-      [TERRAIN.STRAIT]: [213, 202, 159],
-    };
+    const tb = table || DEFAULT_TERRAIN_TABLE;
     this.table = tb;
     for (let i = 0; i < SIZE; i++) {
       if (!this.land[i]) continue;
@@ -49513,11 +50198,13 @@ export class MapPainter {
   }
 
   /** Sahip -> desen indeksi (+1). Değiştiyse true. */
-  setPatterns(arr) {
+  setPatterns(arr, strong = null) {
     let changed = false;
     for (let o = 1; o < 256; o++) {
       const v = arr && arr[o] ? arr[o] : 0;
       if (this.patOwner[o] !== v) { this.patOwner[o] = v; changed = true; }
+      const st = strong && strong[o] && v ? 1 : 0;
+      if (this.patStrong[o] !== st) { this.patStrong[o] = st; changed = true; }
     }
     if (changed) this.markAll();
     return changed;
@@ -49755,6 +50442,7 @@ export class MapPainter {
     const scarA = this.scar;
     const ownerRGB = this.ownerRGB;
     const patOwner = this.patOwner;
+    const patStrong = this.patStrong;
     const bcR = this.bcR;
     const bcG = this.bcG;
     const bcB = this.bcB;
@@ -49891,7 +50579,8 @@ export class MapPainter {
           gA += (ownerRGB[cA * 3 + 1] - gA) * OWN_MIX;
           bA += (ownerRGB[cA * 3 + 2] - bA) * OWN_MIX;
           if (patOwner[cA]) {
-            if (pf > 0) { rA += (255 - rA) * PATTERN_MIX * pf; gA += (255 - gA) * PATTERN_MIX * pf; bA += (255 - bA) * PATTERN_MIX * pf; } else if (pf < 0) { const q = 1 + PATTERN_MIX * pf; rA *= q; gA *= q; bA *= q; }
+            const pmA = patStrong[cA] ? PATTERN_MIX_A11Y : PATTERN_MIX;
+            if (pf > 0) { rA += (255 - rA) * pmA * pf; gA += (255 - gA) * pmA * pf; bA += (255 - bA) * pmA * pf; } else if (pf < 0) { const q = 1 + pmA * pf; rA *= q; gA *= q; bA *= q; }
           }
         }
         let r = rA; let g = gA; let b = bA;
@@ -49903,7 +50592,8 @@ export class MapPainter {
             gB += (ownerRGB[cB * 3 + 1] - gB) * OWN_MIX;
             bB += (ownerRGB[cB * 3 + 2] - bB) * OWN_MIX;
             if (patOwner[cB]) {
-              if (pf > 0) { rB += (255 - rB) * PATTERN_MIX * pf; gB += (255 - gB) * PATTERN_MIX * pf; bB += (255 - bB) * PATTERN_MIX * pf; } else if (pf < 0) { const q = 1 + PATTERN_MIX * pf; rB *= q; gB *= q; bB *= q; }
+              const pmB = patStrong[cB] ? PATTERN_MIX_A11Y : PATTERN_MIX;
+              if (pf > 0) { rB += (255 - rB) * pmB * pf; gB += (255 - gB) * pmB * pf; bB += (255 - bB) * pmB * pf; } else if (pf < 0) { const q = 1 + pmB * pf; rB *= q; gB *= q; bB *= q; }
             }
           }
           const t = wA / (wA + wB);
@@ -49921,16 +50611,19 @@ export class MapPainter {
         const gr = grain[((py & 127) << 7) | (px & 127)] * (1 / 127);
         const nz = detail[idx] * (1 / 255) - 0.5;
         let mult = 1 - 0.22 * own * dk + 0.14 * own * lt + gr * 0.04 + nz * 0.06;
-        let dW = 0; let mW = 0; let fW = 0;
+        let dW = 0; let mW = 0; let fW = 0; let pW = 0;
         const b00 = bio[i00]; const b10 = bio[i10]; const b01 = bio[i01]; const b11 = bio[i11];
-        if (b00 === 2) dW += lw00; else if (b00 === 3) mW += lw00; else if (b00 === 1) fW += lw00;
-        if (b10 === 2) dW += lw10; else if (b10 === 3) mW += lw10; else if (b10 === 1) fW += lw10;
-        if (b01 === 2) dW += lw01; else if (b01 === 3) mW += lw01; else if (b01 === 1) fW += lw01;
-        if (b11 === 2) dW += lw11; else if (b11 === 3) mW += lw11; else if (b11 === 1) fW += lw11;
-        dW *= invc; mW *= invc; fW *= invc;
-        if (dW > 0.02) mult += dW * 0.05 * Math.sin((v * 2.6 + nz * 6) * Math.PI);   // kumul dalgaları
-        if (mW > 0.02) mult += mW * nz * 0.3;                                        // dağ yüzeyi
-        if (fW > 0.02) mult += fW * (nz * 0.14 - 0.015);                             // orman benekleri (düşük kontrast)
+        if (b00 === 2) dW += lw00; else if (b00 === 3) mW += lw00; else if (b00 === 1) fW += lw00; else if (b00 === 4) pW += lw00;
+        if (b10 === 2) dW += lw10; else if (b10 === 3) mW += lw10; else if (b10 === 1) fW += lw10; else if (b10 === 4) pW += lw10;
+        if (b01 === 2) dW += lw01; else if (b01 === 3) mW += lw01; else if (b01 === 1) fW += lw01; else if (b01 === 4) pW += lw01;
+        if (b11 === 2) dW += lw11; else if (b11 === 3) mW += lw11; else if (b11 === 1) fW += lw11; else if (b11 === 4) pW += lw11;
+        dW *= invc; mW *= invc; fW *= invc; pW *= invc;
+        // Revizyon D 4-B: sahipli karoda biyom dokusu (yalnız parlaklık çarpanı; renk OWN_MIX ile aynı) OWN_TEX_BOOST kat güçlenir
+        const bt = cA > 0 ? OWN_TEX_BOOST : 1;
+        if (dW > 0.02) mult += bt * dW * 0.05 * Math.sin((v * 2.6 + nz * 6) * Math.PI);   // kumul dalgaları
+        if (mW > 0.02) mult += bt * mW * nz * 0.3;                                        // dağ yüzeyi
+        if (fW > 0.02) mult += bt * fW * (nz * 0.14 - 0.015);                             // orman benekleri (düşük kontrast)
+        if (pW > 0.02) mult += bt * pW * (nz * 0.12 + 0.01 * Math.sin((u * 1.7 + nz * 4) * Math.PI)); // kar: hafif rüzgâr izi
 
         // ---- İç gölge: kıyıda ve bölge kenarında; kıyıda ıslak kum parıltısı ----
         const ev = ((edge[i00] * lw00 + edge[i10] * lw10 + edge[i01] * lw01 + edge[i11] * lw11) * invc) * (1 / 64);
@@ -50236,263 +50929,6 @@ export function sortStoreItems(items, mode, priceFn) {
 }
 __VANTAGE_EOF__
 
-mkdir -p "js/ui"
-cat > "js/ui/TitleWorld.js" << '__VANTAGE_EOF__'
-// =====================================================================
-// VANTAGE: World PvP - js/ui/TitleWorld.js
-// GİRİŞ EKRANININ CANLI ARKA PLANI (Revizyon 37): oyunun KENDİ dünya haritası, yavaşça kayan bir kamerayla;
-// birkaç renkli bölge sahipsiz topraklara doğru yavaşça büyür. Araştırmanın sonucu: bu türün (fetih / strateji) en iyi
-// giriş ekranları oyunun kendisini vitrine koyar; oyuncu "bu ne oyunu" sorusunun cevabını yazı okumadan görür.
-//
-// Tamamen GÖRSELDİR: kendi özel GameMap'ini kullanır (ClientWorld.map'e dokunmaz), sunucu ile hiçbir bağı yoktur.
-//
-//   pickSeeds(map, count, rnd, minDist)      : bölge başlangıç karoları (kara, çevresi kara, birbirinden uzak)
-//   TerritoryGrowth                          : rastgele sınır genişlemesi (organik lekeler), step(n) -> değişen karolar
-//   driftAt(t, W, H)                         : kamera kayması { zoom, x, y } (harita ekranı HER ZAMAN kaplar)
-//   TitleWorld                               : Phaser yapıştırıcısı (MapRenderer + büyüme + kayma + yok etme)
-// =====================================================================
-import { MAP_WIDTH, MAP_HEIGHT, TERRAIN, GameMap } from '../systems/Map.js';
-import { MapRenderer, TILE } from './MapRenderer.js';
-import { THEME, TERRAIN_COLORS } from './Theme.js';
-import { PLAYER_COLORS } from '../config.js';
-import { runtime } from './UiRuntime.js';
-
-export const WORLD_W = MAP_WIDTH * TILE;
-export const WORLD_H = MAP_HEIGHT * TILE;
-
-/** Başlık haritasının bölge sayısı ve her bölgenin en çok alacağı karo. */
-export const TITLE_FACTIONS = 7;
-export const TITLE_CAP = 1500;
-/** Bölge başına saniyede yaklaşık kaç karo büyür (düşük hızlı, sakin). */
-export const TITLE_RATE = 26;
-/** Büyüme paketlerinin aralığı (ms): harita bu aralıkla boyanır (her pakette birkaç parça kirlenir). */
-export const TITLE_TICK_MS = 260;
-
-// Renkler oyunun oyuncu paletinden (mat, askeri): oyun içindekiyle AYNI görünür
-const FACTION_SLOTS = Object.freeze([0, 4, 2, 9, 10, 11, 3]);
-const hexRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-
-function lcg(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-const isLandTile = (map, i) => map.terrain[i] === TERRAIN.PLAIN || map.terrain[i] === TERRAIN.HIGHLAND;
-
-/** Bir karonun 4 komşusunun hepsi kara mı (kıyıdan biraz içeride başla). */
-function inlandTile(map, x, y) {
-  if (x < 2 || y < 2 || x >= MAP_WIDTH - 2 || y >= MAP_HEIGHT - 2) return false;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (!isLandTile(map, (y + dy) * MAP_WIDTH + (x + dx))) return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Bölge başlangıç karoları: iç kara, birbirinden en az minDist karo uzak. Belirleyicidir (aynı rnd = aynı sonuç).
- * Yeterli yer yoksa bulabildiği kadarını döndürür.
- */
-export function pickSeeds(map, count = TITLE_FACTIONS, rnd = lcg(11), minDist = 26) {
-  const out = [];
-  let tries = 0;
-  while (out.length < count && tries < 6000) {
-    tries++;
-    const x = Math.floor(rnd() * MAP_WIDTH);
-    const y = Math.floor(rnd() * MAP_HEIGHT);
-    if (!inlandTile(map, x, y)) continue;
-    const md = tries > 3000 ? minDist * 0.6 : minDist;
-    let far = true;
-    for (const s of out) {
-      if (Math.hypot(s.x - x, s.y - y) < md) { far = false; break; }
-    }
-    if (far) out.push({ x, y, tile: y * MAP_WIDTH + x });
-  }
-  return out;
-}
-
-const DIRS = Object.freeze([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-
-/**
- * Rastgele sınır büyümesi. Her bölgenin bir "sınır listesi" vardır; her adımda listeden RASTGELE bir karo çekilir ve
- * sahipsiz kara komşuları sahiplenilir (Eden modeli: yuvarlak, organik lekeler). Bir bölge cap karoya ulaşınca durur.
- * Yalnızca verilen haritanın `owner` dizisini yazar (özel başlık haritası).
- */
-export class TerritoryGrowth {
-  /**
-   * @param {GameMap} map
-   * @param {{seeds?: Array<{tile:number}>, cap?: number, seed?: number}} [opts]
-   */
-  constructor(map, opts = {}) {
-    this.map = map;
-    this.rnd = lcg(opts.seed ?? 29);
-    this.cap = opts.cap ?? TITLE_CAP;
-    const seeds = opts.seeds || pickSeeds(map, TITLE_FACTIONS, lcg((opts.seed ?? 29) + 7));
-    this.factions = seeds.map((s, i) => ({ owner: i + 1, frontier: [s.tile], count: 0 }));
-    this.initial = [];
-    for (const f of this.factions) {
-      const t = f.frontier[0];
-      if (map.owner[t] === 0) { map.owner[t] = f.owner; f.count++; this.initial.push(t); }
-    }
-  }
-
-  get done() {
-    return this.factions.every((f) => f.count >= this.cap || f.frontier.length === 0);
-  }
-
-  get total() {
-    let n = 0;
-    for (const f of this.factions) n += f.count;
-    return n;
-  }
-
-  /** Her bölge için en çok perFaction karo ekler. Değişen karoların listesini döndürür. */
-  step(perFaction) {
-    const map = this.map;
-    const changed = [];
-    for (const f of this.factions) {
-      let n = perFaction;
-      while (n > 0 && f.count < this.cap && f.frontier.length > 0) {
-        const k = Math.floor(this.rnd() * f.frontier.length);
-        const t = f.frontier[k];
-        f.frontier[k] = f.frontier[f.frontier.length - 1];
-        f.frontier.pop();
-        const x = t % MAP_WIDTH;
-        const y = (t / MAP_WIDTH) | 0;
-        let claimedAny = false;
-        for (const [dx, dy] of DIRS) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
-          const ni = ny * MAP_WIDTH + nx;
-          if (map.owner[ni] !== 0 || !isLandTile(map, ni)) continue;
-          if (f.count >= this.cap) break;
-          map.owner[ni] = f.owner;
-          f.count++;
-          f.frontier.push(ni);
-          changed.push(ni);
-          claimedAny = true;
-          n--;
-        }
-        // Henüz boş komşusu olan karo sınırda kalsın (tek karoda birden çok komşu varsa yarısı sonraya)
-        if (claimedAny) f.frontier.push(t);
-      }
-    }
-    return changed;
-  }
-}
-
-/**
- * Kamera kayması. zoom: haritanın ekranı HER ZAMAN kaplayacağı en küçük ölçek x 1.22 (kenarlarda boşluk görünmez),
- * üstüne çok yavaş nefes alan bir yakınlaşma. x / y: görüntülerin sol üst köşesi (ekran px, <= 0).
- * t: ms. Sonuç t'ye göre sürekli ve yumuşaktır (sinüs); hareket en çok ~25 px/sn (çok yavaş).
- */
-export function driftAt(t, W, H) {
-  const base = Math.max(W / WORLD_W, H / WORLD_H) * 1.22;
-  const zoom = base * (1 + 0.04 * Math.sin(t / 21000));
-  const rangeX = Math.max(0, WORLD_W * zoom - W);
-  const rangeY = Math.max(0, WORLD_H * zoom - H);
-  const fx = 0.5 + 0.5 * 0.82 * Math.sin(t / 24000 + 1.3);
-  const fy = 0.5 + 0.5 * 0.7 * Math.sin(t / 31000);
-  return { zoom, x: -rangeX * fx, y: -rangeY * fy };
-}
-
-/** Başlık haritasının arazi renk tablosu (oyundaki varsayılanla aynı). */
-function terrainTable() {
-  return {
-    [TERRAIN.WATER]: TERRAIN_COLORS.water,
-    [TERRAIN.PLAIN]: TERRAIN_COLORS.plain,
-    [TERRAIN.HIGHLAND]: TERRAIN_COLORS.highland,
-    [TERRAIN.STRAIT]: TERRAIN_COLORS.strait,
-    shallow: TERRAIN_COLORS.waterShallow,
-    depthTiles: THEME.waterDepthTiles,
-    shore: TERRAIN_COLORS.shore,
-    shoreMix: THEME.shoreMix,
-  };
-}
-
-export class TitleWorld {
-  /**
-   * @param {Phaser.Scene} scene
-   * @param {{ depth?: number }} [opts]  depth: görüntü katmanlarının taban derinliği (varsayılan 0)
-   */
-  constructor(scene, opts = {}) {
-    this.scene = scene;
-    this.baseDepth = opts.depth ?? 0;
-    this.map = GameMap.createWorld();
-    this.rgb = new Uint8Array(256 * 3).fill(150);
-    this.growth = new TerritoryGrowth(this.map);
-    this.growth.factions.forEach((f, i) => {
-      const c = hexRgb(PLAYER_COLORS[FACTION_SLOTS[i % FACTION_SLOTS.length]]);
-      this.rgb[f.owner * 3] = c[0];
-      this.rgb[f.owner * 3 + 1] = c[1];
-      this.rgb[f.owner * 3 + 2] = c[2];
-    });
-    this.renderer = new MapRenderer(scene, this.map, (obj, depth) => { obj.setDepth(this.baseDepth + depth); return obj; }, { table: terrainTable() });
-    this.renderer.setDetail(Math.min(2, runtime.profile.mapMaxDetail ?? 1));
-    this.renderer.paintAll(this.rgb);
-    this.renderer.paintTiles(this.growth.initial, this.rgb);
-    this._acc = 0;
-    this._t0 = null;
-    this.W = 0;
-    this.H = 0;
-    this.drift = { zoom: 1, x: 0, y: 0 };
-    this.destroyed = false;
-  }
-
-  /** Ekran boyutu değişince çağrılır. */
-  resize(W, H) {
-    if (this.destroyed) return;
-    this.W = W;
-    this.H = H;
-    this._applyDrift(this._lastT || 0);
-  }
-
-  _applyDrift(t) {
-    if (this.destroyed || !this.renderer || !this.W || !this.H) return;
-    // "Hareketi azalt": kamera durur (yalnızca bölge büyümesi sürer)
-    const calm = runtime.profile.uiAnim < 0.3;
-    const d = driftAt(calm ? 0 : t, this.W, this.H);
-    this.drift = d;
-    const s = (TILE / 6) * d.zoom; // MapRenderer görüntüleri TILE / R ölçeğiyle başlar (R = 6)
-    for (const k of ['water', 'foam', 'land', 'rim']) {
-      const img = this.renderer.images[k];
-      img.setPosition(d.x, d.y);
-      img.setScale(s);
-    }
-    this.renderer.setFocusTile((-d.x + this.W / 2) / (TILE * d.zoom), (-d.y + this.H / 2) / (TILE * d.zoom));
-  }
-
-  /** Her kare: büyüme paketleri (TITLE_TICK_MS aralıkla), kamera kayması, bütçeli boyama. */
-  update(now) {
-    if (this.destroyed) return;
-    if (this._t0 === null) { this._t0 = now; this.renderer.boostBudget(now, 1500); }
-    const t = now - this._t0;
-    this._lastT = t;
-    if (!this.growth.done && now - this._acc >= TITLE_TICK_MS) {
-      const dt = this._acc ? now - this._acc : TITLE_TICK_MS;
-      this._acc = now;
-      const per = Math.max(1, Math.round((TITLE_RATE * Math.min(dt, 600)) / 1000));
-      const changed = this.growth.step(per);
-      if (changed.length) this.renderer.paintTiles(changed, this.rgb);
-    }
-    this._applyDrift(t);
-    this.renderer.update(now);
-  }
-
-  destroy() {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    if (this.renderer) this.renderer.destroy();
-    this.renderer = null;
-  }
-}
-__VANTAGE_EOF__
-
 mkdir -p "server"
 cat > "server/clientHost.js" << '__VANTAGE_EOF__'
 // =====================================================================
@@ -50575,6 +51011,9 @@ cat > "scripts/verifyBuild.mjs" << '__VANTAGE_EOF__'
 //
 // dist/ içinde sahte (test) ödeme / giriş / reklam arayüzünden KALINTI varsa derlemeyi BAŞARISIZ sayar (çıkış kodu 1).
 // Böylece Render'a / mağazaya sahte "Satın Al / İptal" pencereleri içeren bir paket yanlışlıkla gitmez.
+// Revizyon 91: (a) dist içinde Google Fonts CDN adresi (fonts.googleapis.com / fonts.gstatic.com) kalırsa,
+// (b) oyunun 8 gömülü yazı tipi dosyasından biri dist içinde yoksa da derleme kırılır
+// (yoksa derleme "yeşil" görünür ama oyun sessizce sistem yazısıyla açılırdı).
 //
 //   node scripts/verifyBuild.mjs [dist-klasörü]
 //
@@ -50593,6 +51032,31 @@ export const FORBIDDEN_MARKERS = Object.freeze([
   'vt-overlay',
 ]);
 
+/** Revizyon 91: Google Fonts CDN adresleri (gizlilik + çevrimdışı çalışma için pakette BULUNMAMALI). */
+export const CDN_MARKERS = Object.freeze(['fonts.googleapis.com', 'fonts.gstatic.com']);
+
+/**
+ * Revizyon 91: dist içinde bulunması GEREKEN gömülü yazı tipi dosyaları (js/fonts.js; Vite adı özetle sonlandırır:
+ * rajdhani-latin-500-normal-AbC123.woff2). latin = Ç Ö Ü ı, latin-ext = Ğ İ Ş.
+ */
+export const REQUIRED_FONT_FILES = Object.freeze([
+  ...['500', '600', '700'].flatMap((w) => [
+    { label: `Rajdhani ${w} latin`, re: new RegExp(`^rajdhani-latin-${w}-normal.*\\.woff2$`, 'i') },
+    { label: `Rajdhani ${w} latin-ext`, re: new RegExp(`^rajdhani-latin-ext-${w}-normal.*\\.woff2$`, 'i') },
+  ]),
+  { label: 'Black Ops One 400 latin', re: /^black-ops-one-latin-400-normal.*\.woff2$/i },
+  { label: 'Black Ops One 400 latin-ext', re: /^black-ops-one-latin-ext-400-normal.*\.woff2$/i },
+]);
+
+function walkNames(dir, out = []) {
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (fs.statSync(p).isDirectory()) walkNames(p, out);
+    else out.push(name);
+  }
+  return out;
+}
+
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
@@ -50605,21 +51069,31 @@ function walk(dir, out = []) {
 
 /**
  * @param {string} distDir
- * @returns {{ok:boolean, files:number, hits:{file:string, marker:string}[], error?:string}}
+ * @param {{requireFonts?: boolean}} [opts] requireFonts (varsayılan true): gömülü yazı tipi dosyaları dist içinde aranır
+ * @returns {{ok:boolean, files:number, hits:{file:string, marker:string}[], missingFonts:string[], error?:string}}
  */
-export function verifyBuild(distDir) {
+export function verifyBuild(distDir, opts = {}) {
+  const requireFonts = opts.requireFonts !== false;
   if (!fs.existsSync(distDir) || !fs.statSync(distDir).isDirectory()) {
-    return { ok: false, files: 0, hits: [], error: `${distDir} klasörü yok (önce vite build çalışmalı).` };
+    return { ok: false, files: 0, hits: [], missingFonts: [], error: `${distDir} klasörü yok (önce vite build çalışmalı).` };
   }
   const files = walk(distDir);
   const hits = [];
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8');
-    for (const marker of FORBIDDEN_MARKERS) {
+    for (const marker of [...FORBIDDEN_MARKERS, ...CDN_MARKERS]) {
       if (text.includes(marker)) hits.push({ file: path.relative(distDir, f), marker });
     }
   }
-  return { ok: files.length > 0 && hits.length === 0, files: files.length, hits, ...(files.length === 0 ? { error: 'dist boş.' } : {}) };
+  const names = requireFonts ? walkNames(distDir) : [];
+  const missingFonts = requireFonts ? REQUIRED_FONT_FILES.filter((r) => !names.some((n) => r.re.test(n))).map((r) => r.label) : [];
+  return {
+    ok: files.length > 0 && hits.length === 0 && missingFonts.length === 0,
+    files: files.length,
+    hits,
+    missingFonts,
+    ...(files.length === 0 ? { error: 'dist boş.' } : {}),
+  };
 }
 
 const isMain = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -50631,11 +51105,12 @@ if (isMain) {
   const dist = path.resolve(process.argv[2] || 'dist');
   const res = verifyBuild(dist);
   if (!res.ok) {
-    console.error('[verifyBuild] BAŞARISIZ: ' + (res.error || 'üretim paketinde test arayüzü kalıntısı bulundu.'));
+    console.error('[verifyBuild] BAŞARISIZ: ' + (res.error || 'üretim paketinde yasak kalıntı ya da eksik yazı tipi var.'));
     for (const h of res.hits) console.error(`  - ${h.file}: "${h.marker}"`);
+    for (const m of res.missingFonts || []) console.error(`  - eksik yazı tipi dosyası: ${m} (npm install yapıldı mı? js/fonts.js)`);
     process.exit(1);
   }
-  console.log(`[verifyBuild] TAMAM: ${res.files} dosya tarandı, test arayüzü kalıntısı yok.`);
+  console.log(`[verifyBuild] TAMAM: ${res.files} dosya tarandı; test arayüzü ve Google Fonts CDN kalıntısı yok, ${REQUIRED_FONT_FILES.length} gömülü yazı tipi dosyası mevcut.`);
 }
 __VANTAGE_EOF__
 
@@ -50752,6 +51227,20 @@ export const DEV_TOOLS =
   typeof __VANTAGE_DEV_TOOLS__ === 'undefined'
     ? typeof document === 'undefined'
     : __VANTAGE_DEV_TOOLS__ === true;
+
+/**
+ * Servis modu (Auth / IAP; Revizyon F ortak yardımcı). ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_*_MODE=test bile olsa
+ * 'test' SEÇİLMEZ: 'live' döner. Geliştirmede `import.meta.env[envKey]` varsa o, yoksa 'test'.
+ * @param {string} envKey ör. 'VITE_AUTH_MODE'
+ */
+export function resolveServiceMode(envKey) {
+  if (!DEV_TOOLS) return 'live';
+  try {
+    const env = import.meta.env;
+    if (env && env[envKey]) return env[envKey];
+  } catch (_) { /* Vite dışı ortam */ }
+  return 'test';
+}
 __VANTAGE_EOF__
 
 mkdir -p "js/utils"
@@ -51682,7 +52171,7 @@ cat > "js/systems/Convoy.js" << '__VANTAGE_EOF__'
 //             yükün %50'si yağmalayana gider, kamyon yok olur. Hedef Şehir savaştaki birine geçtiyse varışta aynı kural.
 // Olaylar combat.events kuyruğuna yazılır (convoy:launch / convoy:arrive / convoy:raid / convoy:lost).
 // =====================================================================
-import { OWNER, OWNER_ARRAY_SIZE, MAP_SIZE, MAP_WIDTH } from './Map.js';
+import { OWNER, OWNER_ARRAY_SIZE, MAP_SIZE, MAP_WIDTH, mulberry32 } from './Map.js';
 import { factoryIncomePerMinute } from '../config.js';
 import { roadRoute, hasCachedRoad } from './RoadPath.js';
 import { routePoint, routeLength } from './SeaPath.js';
@@ -51711,15 +52200,6 @@ export const CONVOY_CONFIG = Object.freeze({
 });
 
 const trucksPerMinute = () => 60000 / CONVOY_CONFIG.intervalMs;
-
-function mulberry32(a) {
-  return function rng() {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export class ConvoySystem {
   /** @param {{map:object, combat:object, economy:object, seed?:number}} deps */
@@ -52110,21 +52590,6 @@ function aStar(map, a, b, maxExpand) {
     }
   }
   return null;
-}
-
-/** Yoğun karo yolundan yalnızca yön değişimi noktalarını bırakır (ilk ve son dahil). */
-export function compressPath(dense) {
-  if (dense.length <= 2) return dense.slice();
-  const out = [dense[0]];
-  let pdx = Math.sign((dense[1] % MAP_WIDTH) - (dense[0] % MAP_WIDTH));
-  let pdy = Math.sign(((dense[1] / MAP_WIDTH) | 0) - ((dense[0] / MAP_WIDTH) | 0));
-  for (let i = 2; i < dense.length; i++) {
-    const dx = Math.sign((dense[i] % MAP_WIDTH) - (dense[i - 1] % MAP_WIDTH));
-    const dy = Math.sign(((dense[i] / MAP_WIDTH) | 0) - ((dense[i - 1] / MAP_WIDTH) | 0));
-    if (dx !== pdx || dy !== pdy) { out.push(dense[i - 1]); pdx = dx; pdy = dy; }
-  }
-  out.push(dense[dense.length - 1]);
-  return out;
 }
 
 /**
@@ -52862,13 +53327,6 @@ export const BOT_SURNAMES = Object.freeze([
 /** Tek bir isim en çok kaç karakter olabilir (LOBBY.maxNameLength ile aynı). */
 export const BOT_NAME_MAX_LEN = 16;
 
-/** Havuzdaki toplam farklı isim sayısı (uzunluk sınırına uyanlar). */
-export function botNamePoolSize() {
-  let n = 0;
-  for (const s of BOT_SURNAMES) for (const r of BOT_RANKS) if (r.length + 1 + s.length <= BOT_NAME_MAX_LEN) n++;
-  return n;
-}
-
 /** Aynı karşılaştırma: büyük / küçük harf ve Türkçe i-ı farkı gözetmez. */
 const norm = (s) => String(s).toLocaleLowerCase('tr-TR');
 
@@ -53200,7 +53658,7 @@ const HEAD_H = 46;
 export const COPY_FEEDBACK_MS = 2000;
 export const GUEST_WARN_TITLE = 'MİSAFİR HESAP';
 export const GUEST_WARN_BODY = 'Misafir hesap bu cihaza bağlı. Silinirse ilerleme kaybolur.\n\n' +
-  'Hesabını bağlarsan ilerlemen güvende olur; telefon değiştirsen de geri gelir.';
+  'Hesap bağlanırsa ilerleme güvende olur; telefon değişse de geri gelir.';
 export const GUEST_WARN_SHORT = 'Misafir hesap bu cihaza bağlı. Silinirse ilerleme kaybolur.';
 
 // ---------------------------------------------------------------------
@@ -53284,9 +53742,9 @@ export function shouldWarnGuest(auth) {
 
 /** Bağlama sonuç metni. */
 export function linkResultText(res, address) {
-  let msg = 'İlerlemen artık bu hesapta güvende.';
+  let msg = 'İlerleme artık bu hesapta güvende.';
   if (res && res.mode === 'merged') msg = 'Misafir ilerlemesi hesaba eklendi.';
-  else if (res && res.mode === 'switched') msg = 'Hesabına giriş yapıldı.';
+  else if (res && res.mode === 'switched') msg = 'Hesaba giriş yapıldı.';
   if (res && res.bonus) msg += `\n+${res.bonus} Jeton hesaba eklendi.`;
   return `${address}\n\n${msg}`;
 }
@@ -53342,13 +53800,13 @@ export class AuthModals {
   recoveryShow(o) {
     const { pw, ph, W } = this._dims(480, 330);
     const compact = ph < 320;
-    const { add, px, py } = this.modal._frame(pw, ph, 'KURTARMA KODUN', PAL.info);
+    const { add, px, py } = this.modal._frame(pw, ph, 'KURTARMA KODU', PAL.info);
     const d = this.depth;
     const size = compact ? 24 : 30;
     const blocks = this._codeBlocks(add, px, py, pw, py + HEAD_H + 2, o.code, size);
     const wy = py + HEAD_H + 2 + blocks.h + 10;
     const note = add(text(this.scene, px + PAD, wy,
-      'Bu kodu güvenli bir yere yaz; bir daha GÖSTERİLMEZ. Kodu bilen herkes hesabına girebilir: kimseyle paylaşma. Kaybedersen kod kurtarılamaz.',
+      'Bu kodu güvenli bir yere yaz; bir daha GÖSTERİLMEZ. Kodu bilen herkes hesabına girebilir: kimseyle paylaşma. Kod kaybolursa kurtarılamaz.',
       compact ? 11 : 12, PAL_CSS.warn, false, d + 2));
     note.setWordWrapWidth(pw - PAD * 2);
     note.setLineSpacing(2);
@@ -53389,7 +53847,7 @@ export class AuthModals {
     const st = { code: '' };
     const blocks = this._codeBlocks(add, px, py, pw, py + HEAD_H + 2, '', size);
     const hint = add(text(this.scene, px + PAD, py + HEAD_H + 2 + blocks.h + 8,
-      'Hesabı oluştururken aldığın 10 haneli kodu YAPIŞTIR ya da YAZ.', compact ? 11 : 12, THEME_CSS.textDim, false, d + 2));
+      'Hesap oluşturulurken alınan 10 haneli kodu YAPIŞTIR ya da YAZ.', compact ? 11 : 12, THEME_CSS.textDim, false, d + 2));
     hint.setWordWrapWidth(pw - PAD * 2);
     const bh = compact ? 40 : 44;
     const gap = 8;
@@ -53525,15 +53983,15 @@ export const SHOW_AFTER_MS = 250; // bundan kısa süren yüklemede ekran HİÇ 
 export const GIVE_UP_MS = 25000;  // sunucu yanıt vermezse ekran kendiliğinden kapanır (oyun kendi hata akışını yürütür)
 
 export const LOADING_TIPS = Object.freeze([
-  'Kıyı fethinde liman en kısa yoldur: limandan denizin ötesine çıkarma yapabilirsin.',
-  'İlk 45 sn doğuş korumasındasın; bu sürede kimse sana saldıramaz.',
-  'Erken genişleme çok altın verir; fazla yayılırsan asker seyrelir ve açık kalırsın.',
+  'Kıyı fethinde liman en kısa yoldur: limandan denizin ötesine çıkarma yapılabilir.',
+  'İlk 45 sn doğuş koruması vardır; bu sürede kimse saldıramaz.',
+  'Erken genişleme çok altın verir; fazla yayılınca asker seyrelir ve savunma açık kalır.',
   'Savunma Karakolu\'nu cepheye kur: menzilindeki düşman kaybı 3 katına çıkar.',
   'SAM\'ı Şehir, Füze Silosu ve Fabrika gibi değerli binalarının yakınına kur.',
-  'Fethettiğin bina yıkılmaz, sana geçer ve gelirine eklenir.',
+  'Fethedilen bina yıkılmaz, fetheden tarafa geçer ve gelirine eklenir.',
   'Fabrika dakikada +12K altın üretir; Şehir asker kapasitesini +25K artırır.',
   'Zafer için haritanın %60\'ını ele geçir; süre dolarsa en çok toprağı olan kazanır.',
-  'İttifakı bozarsan 60 sn [HAİN] damgası alırsın: sana karşı fetih 2 kat kolaydır.',
+  'İttifakı bozan 60 sn [HAİN] damgası alır: ona karşı fetih 2 kat kolaydır.',
   'Savaş gemisi düşman çıkarmasının %70\'ini yok eder ve yabancı ticaret gemilerini limanına çevirir.',
   'Bomba çarptığı yığını komple yıkar; atışlardan sonra ortak bekleme süresi vardır.',
   'Rakibe saldırdığında evdeki askerin %75\'i gider, %25\'i evde kalır.',
@@ -54289,7 +54747,6 @@ cat > "js/ui/NameEditor.js" << '__VANTAGE_EOF__'
 //   4) KAYIT: sunucuda doğrulanır / kaydedilir; başarıda yeni ad ve (varsa) düşen Jeton bildirilir.
 // Sunucu kuralları DEĞİŞMEDİ (ilk değişiklik ücretsiz, sonrası STORE_CONFIG.nameChange.price Jeton); burası yalnızca arayüzdür.
 // =====================================================================
-import { STORE_CONFIG } from '../config.js';
 import { NAME_RULES, validateName, nameReasonText } from '../data/names.js';
 import { formatNumber } from '../systems/ClientWorld.js';
 import { fadeTo } from '../utils/Transitions.js';
@@ -54298,13 +54755,6 @@ import { openTextInput } from './InputModal.js';
 /** Kural cümlesi (pencerede ve giriş kutusunda ortak). */
 export function nameRulesText() {
   return `${NAME_RULES.minLength}-${NAME_RULES.maxLength} karakter; harf, rakam, boşluk, nokta, alt çizgi, tire. Küfür / hakaret içeren adlar kabul edilmez.`;
-}
-
-/** Bedel cümlesi: sıradaki değişikliğin bedeli (0 = ücretsiz). */
-export function nameCostLine(cost, price = STORE_CONFIG.nameChange.price) {
-  return cost === 0
-    ? `İlk isim değişikliğin ÜCRETSİZ. Sonraki her değişiklik ${price} Jeton.`
-    : `Bu değişiklik ${cost} Jeton.`;
 }
 
 export class NameEditor {
@@ -54335,7 +54785,7 @@ export class NameEditor {
     if (cost > 0 && p.tokens < cost) {
       this.modal.confirm({
         title: 'YETERSİZ JETON',
-        body: `İsim değişikliği ${cost} Jeton. Sende ${formatNumber(p.tokens)} Jeton var.`,
+        body: `İsim değişikliği ${cost} Jeton. Bakiye: ${formatNumber(p.tokens)} Jeton.`,
         yesLabel: 'JETON AL',
         noLabel: 'KAPAT',
         onYes: () => { if (this.canStart()) fadeTo(this.scene, 'StoreScene', { tab: 'tokens' }); },
@@ -55374,8 +55824,8 @@ export const TAB_ICONS = Object.freeze({
 export const TAB = Object.freeze({
   h: 48,          // ana şerit yüksekliği (simge + 10 px yazı)
   subH: 32,
-  minW: 56,       // bir sekmenin en az genişliği (dokunma alanı hitPad ile en az 44 px)
-  pinnedW: 72,    // JETON sabit sekmesi
+  minW: 52,       // bir sekmenin en az genişliği (dokunma alanı hitPad ile en az 44 px); Revizyon 98: JETON büyüdü, diğerleri 56 -> 52
+  pinnedW: 104,   // JETON sabit sekmesi (Revizyon 98: 72 -> 104; simge + JETON + bakiye)
   gap: 2,
   shade: 12,      // "devamı var" kenar şeridi (mat, sabit; yanıp sönmez)
 });
@@ -55769,8 +56219,8 @@ cat > "js/scenes/SocialScene.js" << '__VANTAGE_EOF__'
 // =====================================================================
 import Phaser from 'phaser';
 import { NET_EVENTS, PARTY_RULES, getRankedInfo } from '../config.js';
-import { applySafeViewport } from '../ui/Layout.js';
-import { COLORS, text, rect, button, ToastManager } from '../ui/Widgets.js';
+import { applySafeViewport, hitPadFor } from '../ui/Layout.js';
+import { COLORS, text, rect, ToastManager } from '../ui/Widgets.js';
 import { buildHeaderBar, layoutHeaderBar } from '../ui/HeaderBar.js';
 import { THEME, THEME_CSS } from '../ui/Theme.js';
 import { PAL_CSS, flagGlyph } from '../ui/Plates.js';
@@ -55873,6 +56323,7 @@ export class SocialScene extends Phaser.Scene {
     this.scale.on('resize', this._onResize, this);
     this.events.once('shutdown', () => this._cleanup());
     this._unsubs.push(this.world.on('party', () => this._onPartyChanged()));
+    this._unsubs.push(this.world.on('live', () => { if (this.tab === 'lobby') this._rebuild(); })); // Revizyon B2c: bakım / bayrak bilgisi değişince lobi düğmeleri güncellenir
     this._unsubs.push(this.world.on('partyEvent', (e) => { const t = partyEventText(e); if (t) this.toasts.show(t, 'info'); }));
     this._rebuild();
     this._load(this.tab);
@@ -55897,8 +56348,47 @@ export class SocialScene extends Phaser.Scene {
   _buildHeader() {
     buildHeaderBar(this, { section: 'social', title: 'SOSYAL', height: this._top() });
     this.sub = text(this, 0, 0, '', 11, THEME_CSS.textDim, false, 22);
-    this.tabBtns = TABS.map((t) => ({ id: t.id, btn: button(this, t.label, 100, TAB_H - 4, () => this._setTab(t.id), { depth: 22, size: 12, audio: this.audio }) }));
+    this.tabBtns = TABS.map((t) => ({ id: t.id, btn: this._makeTab(t.label, () => this._setTab(t.id)) }));
     this._layoutHeader();
+  }
+
+  /**
+   * Revizyon 98: üst sekme = DÜZ dikdörtgen + yazı (ortak button() bileşeni değil). Cihazda sekme yazıları görünmüyordu; ortak bileşendeki
+   * sığdırma / plaka süsü / otomatik renk zincirinden bağımsız, içerikteki düğmelerle aynı (sorunsuz çalışan) yapı kullanılır.
+   * `button()` ile aynı alanları taşır (bg, txt, w, h, x, y, setPos, resize, setFill, setLabel).
+   */
+  _makeTab(label, onTap) {
+    const sec = this.headSection || {};
+    const bg = rect(this, 0, 0, 100, TAB_H - 4, COLORS.btn, 1, 22, THEME.line);
+    bg.setInteractive({ useHandCursor: true });
+    const mark = rect(this, 0, 0, 100, 3, sec.accent ?? THEME.gold, 1, 23);
+    const txt = text(this, 0, 0, label, 12, THEME_CSS.text, true, 24).setOrigin(0.5);
+    txt.setAlign('center');
+    const t = { bg, txt, mark, w: 100, h: TAB_H - 4, x: 0, y: 0, active: false };
+    t.place = () => {
+      bg.setPosition(t.x, t.y);
+      mark.setPosition(t.x, t.y + t.h - 3);
+      mark.setSize(t.w, 3);
+      mark.setVisible(t.active);
+      txt.setPosition(t.x + t.w / 2, t.y + t.h / 2);
+      const avail = t.w - 8;
+      const nat = txt.width;
+      txt.setScale(nat > avail && nat > 0 ? Math.max(0.7, avail / nat) : 1);
+    };
+    t.setPos = (x, y) => { t.x = x; t.y = y; t.place(); return t; };
+    t.resize = (w, h) => {
+      t.w = w; t.h = h; bg.setSize(w, h);
+      const ha = bg.input && bg.input.hitArea;
+      if (ha && typeof ha.setTo === 'function') ha.setTo(0, -2, w, h + 6); // dokunma alanı: görselden biraz taşar
+      else if (ha && ha.setSize) ha.setSize(w, h);
+      t.place();
+      return t;
+    };
+    t.setActive = (a) => { t.active = !!a; bg.setFillStyle(a ? COLORS.btnActive : COLORS.btn, 1); txt.setColor(a ? THEME_CSS.goldSoft : THEME_CSS.text); mark.setVisible(t.active); return t; };
+    t.setFill = (c) => { bg.setFillStyle(c, 1); return t; };
+    t.setLabel = (str) => { if (txt.text !== str) { txt.setText(str); t.place(); } return t; };
+    bg.on('pointerdown', () => { if (this.audio) this.audio.play('click'); onTap(); });
+    return t;
   }
 
   _layoutHeader() {
@@ -55907,13 +56397,12 @@ export class SocialScene extends Phaser.Scene {
     const cw = this.w / TABS.length;
     this.tabBtns.forEach((t, i) => {
       const key = `${Math.round(cw)}|${this.tab}`;
-      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince (lobi sayacı saniyede bir yeniden çizerken yazı yeniden üretilmesin)
+      if (t._lay !== key) { // yalnızca boyut / etkin sekme değişince
         t.btn.resize(cw - 4, TAB_H - 4).setPos(i * cw + 2, HEADER_H);
-        t.btn.setFill(t.id === this.tab ? COLORS.btnActive : COLORS.btn);
+        t.btn.setActive(t.id === this.tab);
         t._lay = key;
       }
       t.btn.setLabel(this._tabLabel(t));
-      if (t.btn.txt) { t.btn.txt.setVisible(true).setAlpha(1).setDepth(23); }
     });
   }
 
@@ -55999,15 +56488,28 @@ export class SocialScene extends Phaser.Scene {
     else if (this.tab === 'blocked') y = this._buildBlocked(d, y);
     else y = this._buildInvite(d, y);
     this._contentH = y + 12;
-    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellediğin oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
+    this.sub.setText({ lobby: 'Arkadaşlarla birlikte oyun: Hızlı en çok 10, Dereceli en çok 5', friends: 'Arkadaşlar, istekler ve çevrimiçi durum', clan: `Klan kurma bedeli ${CLAN_COST} Jeton`, invite: '5. seviyede iki taraf da Jeton kazanır', blocked: 'Engellenen oyuncular: istek, davet ve sohbet kapalı' }[this.tab]);
     this._applyScroll();
   }
 
   _btn(x, y, w, h, label, fn, tone) {
-    const fill = tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
-    this._add(rect(this, x, y, w, h, fill, 1, 5, THEME.line));
-    this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5));
-    if (fn) this._hits.push({ x, y, w, h, fn });
+    // Revizyon B2c: tone 'off' = sunucu bu eylemi kapattı / bakımda / bilgi yok: nötr dolgu + soluk yazı (dokununca neden söylenir, ağ isteği yok)
+    const off = tone === 'off';
+    const fill = off ? THEME.btn : tone === 'danger' ? THEME.redDeep : tone === 'good' ? THEME.greenDeep : THEME.btn;
+    this._add(rect(this, x, y, w, h, fill, off ? 0.6 : 1, 5, THEME.line));
+    this._add(text(this, x + w / 2, y + h / 2, label, 11, THEME_CSS.text, true, 7).setOrigin(0.5).setAlpha(off ? 0.7 : 1));
+    // Revizyon B2b-6: görünüş aynı kalır, dokunma alanı en az 48x48 (hitPadFor, merkezden genişler). Komşu düğmeyle çakışmayı
+    // _onUp çözer: önce görünür dikdörtgen, sonra yalnızca tolerans payı (merkeze en yakın).
+    if (fn) {
+      const pad = hitPadFor(w, h);
+      this._hits.push({ x, y, w, h, fn, px: x - pad.x, py: y - pad.y, pw: w + 2 * pad.x, ph: h + 2 * pad.y });
+    }
+  }
+
+  /** Klan üye listesinde kendi satırım: sunucu `you` göndermez; oyuncu adları tekil olduğundan ad eşleşmesi yeterlidir (istemci tarafı). */
+  _isOwnName(name) {
+    const mine = this.world && this.world.profile && typeof this.world.profile.name === 'string' ? this.world.profile.name.trim() : '';
+    return mine !== '' && typeof name === 'string' && name.trim() === mine;
   }
 
   _section(label, c, y) {
@@ -56015,12 +56517,17 @@ export class SocialScene extends Phaser.Scene {
     return y + 18;
   }
 
+  /**
+   * Kişi satırı. Revizyon B2a: `p.self` ise BENİM satırım altın çerçeve + altın ad ile işaretlenir ("(ben)" yazısı yok).
+   * Altın burada yalnızca bilgi taşır (kimin satırı olduğu); yeni nesne / animasyon eklemez.
+   */
   _personRow(p, c, y, rightButtons, subText) {
-    this._add(rect(this, c.left, y, c.total, ROW_H - 4, THEME.card, 1, 5, THEME.line));
+    const self = p.self === true;
+    this._add(rect(this, c.left, y, c.total, ROW_H - 4, THEME.card, 1, 5, self ? THEME.gold : THEME.line));
     const dot = p.online ? THEME.green : THEME.textDim;
     this._add(rect(this, c.left + 10, y + 16, 9, 9, dot, 1, 6));
     const g = flagGlyph(p.flag);
-    this._add(text(this, c.left + 28, y + 8, `${g ? `[${g}] ` : ''}${p.name}`, 14, THEME_CSS.text, true, 6));
+    this._add(text(this, c.left + 28, y + 8, `${g ? `[${g}] ` : ''}${p.name}`, 14, self ? THEME_CSS.goldSoft : THEME_CSS.text, true, 6));
     this._add(text(this, c.left + 28, y + 26, subText || `${rankLabel(p.rankIndex)}  •  ${p.online ? 'Çevrimiçi' : agoText(p.lastSeenAt)}`, 10, p.online ? PAL_CSS.ok : THEME_CSS.textDim, false, 6));
     let rx = c.left + c.total - 8;
     for (const b of rightButtons.slice().reverse()) {
@@ -56126,7 +56633,11 @@ export class SocialScene extends Phaser.Scene {
     y = this._section(leader ? 'MOD' : `MOD: ${PARTY_MODE_LABEL[pt.mode]} (lider seçer)`, c, y);
     const mw = (c.total - 12) / 3;
     ['casual', 'ranked', 'custom'].forEach((m, i) => {
-      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null, pt.mode === m ? 'good' : undefined);
+      // Revizyon B2c-2: DERECELİ seçeneği sunucu 'ranked' özelliğini kapattıysa (live.off), bakımdaysa ya da bilgi yoksa GRİ (artık gri değil sorunu kapandı)
+      const off = m === 'ranked' && w.isFeatureOff('ranked');
+      const fn = off ? () => this.toasts.show(w.featureOffText('ranked'), 'warn')
+        : leader && pt.state === 'idle' ? () => this._party({ action: 'mode', mode: m }) : null;
+      this._btn(c.left + i * (mw + 6), y, mw, 36, PARTY_MODE_TEXT[m], fn, off ? 'off' : pt.mode === m ? 'good' : undefined);
     });
     y += 44;
     if (pt.mode === 'custom') {
@@ -56156,7 +56667,7 @@ export class SocialScene extends Phaser.Scene {
         btns.push({ label: 'LİDER YAP', fn: () => this._confirmMakeLeader(m) });
         btns.push({ label: 'ÇIKAR', tone: 'danger', fn: () => this._confirmKickMember(m) });
       }
-      y = this._personRow({ name: m.you ? `${m.name} (sen)` : m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0 }, c, y, btns, `${lg}  •  ${status}`);
+      y = this._personRow({ name: m.name, rankIndex: m.rankIndex, online: m.online, flag: null, lastSeenAt: 0, self: m.you === true }, c, y, btns, `${lg}  •  ${status}`);
     }
     if (pt.pending.length) {
       y = this._section(`BEKLEYEN DAVETLER (${pt.pending.length})`, c, y);
@@ -56175,7 +56686,12 @@ export class SocialScene extends Phaser.Scene {
     // alt eylemler
     y += 8;
     if (leader) {
-      if (pt.state === 'idle') this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      if (pt.state === 'idle') {
+        // Revizyon B2c: yeni maç bakımda / bilgi yokken reddedilir; DERECELİ lobi ayrıca 'ranked' kapalıyken reddedilir (sunucu partyLiveBlock)
+        const startFlag = w.isFeatureOff('play') ? 'play' : pt.mode === 'ranked' && w.isFeatureOff('ranked') ? 'ranked' : null;
+        if (startFlag) this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this.toasts.show(w.featureOffText(startFlag), 'warn'), 'off');
+        else this._btn(c.left, y, c.total, 44, 'BAŞLAT', () => this._party({ action: 'start' }), 'good');
+      }
       else if (pt.state === 'check') {
         const left = Math.max(0, Math.ceil((pt.checkLeftMs - (w._clockMs() - w.partyAt)) / 1000));
         this._btn(c.left, y, c.total, 44, `HAZIR ONAYI BEKLENİYOR (${left})`, null);
@@ -56200,9 +56716,9 @@ export class SocialScene extends Phaser.Scene {
       y = this._section(`GELEN İSTEKLER (${d.incoming.length})`, c, y);
       for (const p of d.incoming) {
         y = this._personRow(p, c, y, [
-          { label: 'KABUL', tone: 'good', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'accept', key: p.pid }, 'Artık arkadaşsınız.') },
+          { label: 'KABUL', tone: 'good', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'accept', key: p.pid }, 'Artık arkadaşlar.') },
           { label: 'RED', fn: () => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'decline', key: p.pid }, 'İstek reddedildi.') },
-        ], 'Sana arkadaşlık isteği gönderdi');
+        ], 'Arkadaşlık isteği gönderdi');
       }
       y += 6;
     }
@@ -56225,7 +56741,7 @@ export class SocialScene extends Phaser.Scene {
     openTextInput(this, {
       title: 'ARKADAŞ EKLE', hint: 'Oyuncunun adını ya da kimliğini (pid) yaz.', placeholder: 'Ad ya da kimlik', max: 40, audio: this.audio,
       confirmLabel: 'İSTEK GÖNDER',
-      onSubmit: (v) => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'request', key: v }, (r) => (r.result === 'friends' ? 'Artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')),
+      onSubmit: (v) => this._do(NET_EVENTS.SOCIAL_FRIEND_ACT, { action: 'request', key: v }, (r) => (r.result === 'friends' ? 'Artık arkadaşlar.' : 'Arkadaşlık isteği gönderildi.')),
     });
   }
 
@@ -56278,7 +56794,7 @@ export class SocialScene extends Phaser.Scene {
       if (d.role === 'leader' && m.role === 'officer') btns.push({ label: 'ER YAP', fn: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'demote', key: m.pid }, 'Er yapıldı.') });
       const rank = { leader: 0, officer: 1, member: 2 };
       if (d.role !== 'member' && rank[m.role] > rank[d.role]) btns.push({ label: 'AT', tone: 'danger', fn: () => this._confirmKick(m) });
-      y = this._personRow(m, c, y, btns, `${m.roleLabel}  •  ${m.online ? 'Çevrimiçi' : agoText(m.lastSeenAt)}`);
+      y = this._personRow({ ...m, self: this._isOwnName(m.name) }, c, y, btns, `${m.roleLabel}  •  ${m.online ? 'Çevrimiçi' : agoText(m.lastSeenAt)}`);
     }
     y += 8;
     this._btn(c.left, y, c.total, 34, 'KLAN SOHBETİ', () => fadeTo(this, 'ChatScene'), 'good');
@@ -56294,8 +56810,8 @@ export class SocialScene extends Phaser.Scene {
   }
 
   _confirmLeave(d) {
-    const extra = d.role === 'leader' ? ' Liderlik en kıdemli subaya (yoksa en eski üyeye) geçer; klanda yalnız sen kaldıysan klan kapanır.' : '';
-    this.modal.confirm({ title: 'KLANDAN AYRIL', body: `${d.clan.name} klanından ayrılacaksın.${extra}`, yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true, onYes: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'leave' }, 'Klandan ayrıldın.') });
+    const extra = d.role === 'leader' ? ' Liderlik en kıdemli subaya (yoksa en eski üyeye) geçer; klanda başka üye kalmadıysa klan kapanır.' : '';
+    this.modal.confirm({ title: 'KLANDAN AYRIL', body: `${d.clan.name} klanından ayrılınacak.${extra}`, yesLabel: 'AYRIL', noLabel: 'VAZGEÇ', danger: true, onYes: () => this._do(NET_EVENTS.SOCIAL_CLAN_ACT, { action: 'leave' }, 'Klandan ayrılındı.') });
   }
 
   _buildClanFinder(c, y) {
@@ -56311,14 +56827,14 @@ export class SocialScene extends Phaser.Scene {
     y += 40;
     const sr = this._data.search;
     if (!sr || !sr.ok) { this._add(text(this, c.left + 8, y + 4, sr ? reasonText(sr.reason) : 'Klanlar aranıyor…', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
-    if (!sr.clans.length) { this._add(text(this, c.left + 8, y + 4, 'Klan bulunamadı. İlk klanı sen kurabilirsin.', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
+    if (!sr.clans.length) { this._add(text(this, c.left + 8, y + 4, 'Klan bulunamadı. İlk klan kurulabilir.', 13, THEME_CSS.textSoft, false, 6)); return y + 36; }
     for (const cl of sr.clans) {
       this._add(rect(this, c.left, y, c.total, ROW_H + 4, THEME.card, 1, 5, THEME.line));
       this._emblemBox(c.left + 8, y + 6, 36, cl.emblem);
       this._add(text(this, c.left + 54, y + 7, `${cl.name}  [${cl.tag}]`, 14, THEME_CSS.text, true, 6));
       this._add(text(this, c.left + 54, y + 27, `${cl.members}/${cl.max} üye  •  ${cl.type === 'open' ? 'Açık' : 'Başvuruyla'}${cl.country ? `  •  ${cl.country}` : ''}`, 10, THEME_CSS.textDim, false, 6));
       const label = cl.requested ? 'BEKLİYOR' : cl.type === 'open' ? 'KATIL' : 'BAŞVUR';
-      if (!cl.requested && cl.members < cl.max) this._btn(c.left + c.total - 90, y + 8, 82, 32, label, () => this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: cl.id }, (r) => (r.result === 'joined' ? 'Klana katıldın.' : 'Başvurun gönderildi.')), 'good');
+      if (!cl.requested && cl.members < cl.max) this._btn(c.left + c.total - 90, y + 8, 82, 32, label, () => this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: cl.id }, (r) => (r.result === 'joined' ? 'Klana katılındı.' : 'Başvuru gönderildi.')), 'good');
       else this._add(text(this, c.left + c.total - 49, y + 24, cl.requested ? 'BEKLİYOR' : 'DOLU', 10, THEME_CSS.textDim, true, 6).setOrigin(0.5));
       y += ROW_H + 8;
     }
@@ -56344,7 +56860,7 @@ export class SocialScene extends Phaser.Scene {
       },
       onPick: (r) => {
         if (r.raw.requested || r.raw.members >= r.raw.max) { this.toasts.show(r.raw.requested ? 'Başvuru zaten bekliyor.' : 'Klan dolu.', 'info'); return; }
-        this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: r.id }, (res) => (res.result === 'joined' ? 'Klana katıldın.' : 'Başvurun gönderildi.'));
+        this._do(NET_EVENTS.SOCIAL_CLAN_JOIN, { id: r.id }, (res) => (res.result === 'joined' ? 'Klana katılındı.' : 'Başvuru gönderildi.'));
       },
     });
   }
@@ -56366,7 +56882,7 @@ export class SocialScene extends Phaser.Scene {
       onSubmit: (i) => { d.emblem = i; stepDesc(); }, onCancel: stepTag,
     });
     const stepDesc = () => openTextInput(this, {
-      title: 'AÇIKLAMA (4/5)', hint: 'İsteğe bağlı, en çok 80 karakter. Boş bırakabilirsin.', placeholder: 'Kısa açıklama', max: 80, min: 0, initial: d.desc, audio: this.audio,
+      title: 'AÇIKLAMA (4/5)', hint: 'İsteğe bağlı, en çok 80 karakter. Boş bırakılabilir.', placeholder: 'Kısa açıklama', max: 80, min: 0, initial: d.desc, audio: this.audio,
       confirmLabel: 'İLERİ', onSubmit: (v) => { d.desc = v; stepType(); }, onCancel: stepEmblem,
     });
     const stepType = () => this.modal.confirm({
@@ -56550,7 +57066,7 @@ export class SocialScene extends Phaser.Scene {
   _buildInvite(d, y) {
     const c = this._cols();
     this._add(rect(this, c.left, y, c.total, 96, THEME.card, 1, 5, THEME.gold));
-    this._add(text(this, c.left + 14, y + 10, 'DAVET KODUN', 11, THEME_CSS.textDim, true, 6));
+    this._add(text(this, c.left + 14, y + 10, 'DAVET KODU', 11, THEME_CSS.textDim, true, 6));
     this._add(text(this, c.left + c.total / 2, y + 44, d.code || '------', 34, THEME_CSS.goldSoft, true, 6).setOrigin(0.5));
     this._add(text(this, c.left + c.total / 2, y + 78, `Davet edilen kişi ${d.level}. seviyeye gelince iki taraf da ${d.reward} Jeton kazanır.`, 11, THEME_CSS.textSoft, false, 6).setOrigin(0.5));
     y += 106;
@@ -56559,7 +57075,7 @@ export class SocialScene extends Phaser.Scene {
     if (!d.redeemed) { this._btn(c.left, y, c.total, 34, 'DAVET KODU GİR', () => this._redeem()); y += 44; }
     else this._add(text(this, c.left + 4, y + 4, d.invitedDone ? 'Davet ödülü alındı.' : `Davet edildi: ${d.level}. seviyeye gelince ${d.reward} Jeton verilir.`, 12, THEME_CSS.textSoft, false, 6));
     if (d.redeemed) y += 28;
-    this._add(text(this, c.left + 4, y + 4, `Davet ettiklerin: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
+    this._add(text(this, c.left + 4, y + 4, `Davet edilenler: ${d.invited}   •   Seviye 5'e ulaşan (en çok ${d.maxRewards}): ${d.rewarded}`, 12, THEME_CSS.textSoft, true, 6));
     return y + 30;
   }
 
@@ -56615,8 +57131,22 @@ export class SocialScene extends Phaser.Scene {
     this._drag = null;
     if (d.moved || this._busy) return;
     const ly = pointer.y - this._top() + this.scroll;
-    const h = this._hits.find((q) => pointer.x >= q.x && pointer.x <= q.x + q.w && ly >= q.y && ly <= q.y + q.h);
+    const h = this._pickHit(pointer.x, ly);
     if (h) { if (this.audio && this.audio.play) this.audio.play('click'); h.fn(); }
+  }
+
+  /** Dokunulan hedef: önce görünür dikdörtgeni içeren ilk kayıt; yoksa dokunma payı içindeki (px/py/pw/ph) merkeze en yakın kayıt. */
+  _pickHit(x, ly) {
+    const exact = this._hits.find((q) => x >= q.x && x <= q.x + q.w && ly >= q.y && ly <= q.y + q.h);
+    if (exact) return exact;
+    let best = null;
+    let bestD = Infinity;
+    for (const q of this._hits) {
+      if (q.pw === undefined || x < q.px || x > q.px + q.pw || ly < q.py || ly > q.py + q.ph) continue;
+      const d = (x - (q.x + q.w / 2)) ** 2 + (ly - (q.y + q.h / 2)) ** 2;
+      if (d < bestD) { bestD = d; best = q; }
+    }
+    return best;
   }
 
   _applySafe(size) {
@@ -57298,7 +57828,8 @@ export class ClanStore {
     c.chat.push(msg);
     if (c.chat.length > CHAT_RULES.keep) c.chat.splice(0, c.chat.length - CHAT_RULES.keep);
     this._dirty();
-    const { by, ...pubMsg } = msg;
+    // eslint-disable-next-line no-unused-vars
+    const { by, ...pubMsg } = msg; // `by` kasıtlı atılır (istemciye gönderilmez)
     return { ok: true, message: pubMsg };
   }
 
@@ -57375,7 +57906,7 @@ export const CHAT_RULES = Object.freeze({
 export const QUICK_MESSAGES = Object.freeze([
   Object.freeze({ id: 'gg', text: 'GG' }),
   Object.freeze({ id: 'gj', text: 'İyi oyun' }),
-  Object.freeze({ id: 'help', text: 'Yardım!' }),
+  Object.freeze({ id: 'help', text: 'Yardım' }),
   Object.freeze({ id: 'thanks', text: 'Teşekkürler' }),
   Object.freeze({ id: 'attack', text: 'Saldırıya geçiyoruz' }),
   Object.freeze({ id: 'defend', text: 'Savunmaya geçin' }),
@@ -57608,7 +58139,7 @@ export class ChatScene extends Phaser.Scene {
       const bw = m.quick ? Math.min(maxBubble, Math.max(110, body.length * 9 + 30)) : maxBubble;
       const x = mine ? c.left + c.total - bw : c.left;
       this.content.add(rect(this, x, y, bw, h, mine ? THEME.goldDeep : THEME.card, 1, 6, mine ? THEME.gold : THEME.line));
-      this.content.add(text(this, x + 10, y + 5, `${mine ? 'SEN' : m.name}  •  ${clockText(m.t)}`, 10, mine ? PAL_CSS.gold : THEME_CSS.textDim, true, 6));
+      this.content.add(text(this, x + 10, y + 5, `${mine ? 'BEN' : m.name}  •  ${clockText(m.t)}`, 10, mine ? PAL_CSS.gold : THEME_CSS.textDim, true, 6));
       if (!mine && m.pid) this._hits.push({ x, y, w: bw, h, pid: m.pid });
       this.content.add(text(this, x + 10, y + 21, body, FONT, THEME_CSS.text, m.quick ? true : false, 6).setWordWrapWidth(inner));
       y += h + 6;
@@ -57718,8 +58249,8 @@ export const REPORT_REASON_LIST = Object.freeze([
 ]);
 export const REPORT_NOTE_MAX = 200;
 
-const FRIEND_MSG = { sent: 'Arkadaşlık isteği gönderildi.', friends: 'Artık arkadaşsınız.', removed: 'Arkadaşlıktan çıkarıldı.', cancelled: 'İstek geri alındı.' };
-const BLOCK_REASONS = { already_reported: 'Bu oyuncuyu son 24 saatte zaten şikayet ettin.', too_many_reports: 'Bugünlük şikayet sınırına ulaştın.', bad_reason: 'Neden seçmelisin.', already_blocked: 'Zaten engelli.', not_blocked: 'Bu oyuncu engelli değil.', blocked_full: 'Liste dolu.' };
+const FRIEND_MSG = { sent: 'Arkadaşlık isteği gönderildi.', friends: 'Artık arkadaşlar.', removed: 'Arkadaşlıktan çıkarıldı.', cancelled: 'İstek geri alındı.' };
+const BLOCK_REASONS = { already_reported: 'Bu oyuncu son 24 saatte zaten şikayet edildi.', too_many_reports: 'Bugünlük şikayet sınırına ulaşıldı.', bad_reason: 'Neden seçilmeli.', already_blocked: 'Zaten engelli.', not_blocked: 'Bu oyuncu engelli değil.', blocked_full: 'Liste dolu.' };
 const why = (r) => BLOCK_REASONS[r] || reasonText(r);
 
 /** Şikayet penceresi: radyo (4 neden) + not düğmesi + üç eylem. onSubmit(reason, note, block). */
@@ -57746,7 +58277,7 @@ export function openReportModal(scene, { name, audio, onSubmit }) {
   let y = py + 36 + REPORT_REASON_LIST.length * 38 + 4;
   const noteBtn = button(scene, 'KISA NOT EKLE (İSTEĞE BAĞLI)', pw - 28, 34, () => {
     openTextInput(scene, {
-      title: 'ŞİKAYET NOTU', hint: 'İsteğe bağlı kısa not. Boş bırakabilirsin.', placeholder: 'Ne oldu?', max: REPORT_NOTE_MAX, min: 0, initial: st.note, audio, depth: 130,
+      title: 'ŞİKAYET NOTU', hint: 'İsteğe bağlı kısa not. Boş bırakılabilir.', placeholder: 'Ne oldu?', max: REPORT_NOTE_MAX, min: 0, initial: st.note, audio, depth: 130,
       onSubmit: (v) => { st.note = v; noteBtn.setLabel(st.note ? `NOT: ${st.note.slice(0, 28)}${st.note.length > 28 ? '…' : ''}` : 'KISA NOT EKLE (İSTEĞE BAĞLI)'); },
     });
   }, { depth: 93, size: 11, audio });
@@ -57783,7 +58314,7 @@ export async function runPlayerAction(ctx, card, action) {
   if (action === 'block') {
     modal.confirm({
       title: 'OYUNCUYU ENGELLE', danger: true, yesLabel: 'ENGELLE', noLabel: 'VAZGEÇ',
-      body: `${card.name} engellenecek.\n\nArkadaşlık ve bekleyen istekler silinir. Birbirinize istek ya da davet gönderemezsiniz. Sohbette birbirinizin mesajlarını görmezsiniz.\n\nEngeli SOSYAL > ENGELLENENLER listesinden kaldırabilirsin.`,
+      body: `${card.name} engellenecek.\n\nArkadaşlık ve bekleyen istekler silinir. Birbirine istek ya da davet gönderilemez. Sohbette birbirinin mesajları görünmez.\n\nEngel SOSYAL > ENGELLENENLER listesinden kaldırılabilir.`,
       onYes: async () => { const r = await call(NET_EVENTS.SOCIAL_BLOCK, { action: 'block', key: card.pid }); done(r.ok ? `${card.name} engellendi.` : why(r.reason)); },
     });
     return;
@@ -57798,8 +58329,8 @@ export async function runPlayerAction(ctx, card, action) {
       name: card.name, audio: ctx.audio,
       onSubmit: async (reason, note, block) => {
         const r = await call(NET_EVENTS.SOCIAL_REPORT, { key: card.pid, reason, note, block });
-        if (r.ok) done(block && r.blocked ? 'Şikayetin alındı ve oyuncu engellendi.' : 'Şikayetin alındı. Teşekkürler.');
-        else if (r.reason === 'already_reported' && block && r.blocked) done('Zaten şikayet etmiştin; oyuncu engellendi.');
+        if (r.ok) done(block && r.blocked ? 'Şikayet alındı ve oyuncu engellendi.' : 'Şikayet alındı. Teşekkürler.');
+        else if (r.reason === 'already_reported' && block && r.blocked) done('Zaten şikayet edilmişti; oyuncu engellendi.');
         else done(why(r.reason));
       },
     });
@@ -58184,7 +58715,7 @@ cat > "js/ui/MapPanel.js" << '__VANTAGE_EOF__'
 // HARİTA PANELİ (Revizyon 76): dünyanın tamamını tek bakışta gösteren, HUD'dan açılan "komuta ekranı".
 // Kalıcı ekran öğesi DEĞİL (HUD'u doldurmaz); açıkken: 1 piksel / karo mat harita (su koyu lacivert, sahipsiz kara gri-zeytin,
 // sahipli kara sahibin rengi), ince açık kamera çerçevesi, kendi üssüm için mat işaretçi. Dokunulan noktaya kamera kayar, panel kapanır.
-// Performans: kapalıyken SIFIR maliyet (doku bile çizilmez). Açıkken harita 1,5 sn'de bir yeniden boyanır (380x150 = 57 bin piksel);
+// Performans: kapalıyken SIFIR maliyet (doku bile çizilmez). Açıkken harita 1,5 sn'de bir yeniden boyanır (600x240 = 144 bin piksel);
 // çerçeve / işaretçi çizimi yalnızca iki küçük şekildir. Animasyon, parlama, neon YOK; "Hareketi azalt" için ayrı bir kol gerekmez.
 // Saf işlevler (Phaser yok) testlerde doğrudan çalışır: paintMini, miniLayout, miniTileAt, cameraFrameRect.
 // =====================================================================
@@ -58444,20 +58975,6 @@ export function fmtPercent(p) {
   return `%${Number.isInteger(p) ? p : decimalComma(p)}`;
 }
 
-/**
- * Süre (ms): "35 sn" / "42 dk 10 sn" / "12 sa 30 dk" / "3 gün 5 sa". En çok iki birim.
- */
-export function fmtSpan(ms) {
-  const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const d = Math.floor(total / 86400);
-  const h = Math.floor((total % 86400) / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (d > 0) return `${d} gün ${h} sa`;
-  if (h > 0) return `${h} sa ${m} dk`;
-  if (m > 0) return `${m} dk ${s} sn`;
-  return `${s} sn`;
-}
 
 /** Sayaç: 754000 -> "12:34" (dk:sn). */
 export function fmtClock(ms) {
@@ -58588,7 +59105,7 @@ export function buildFatalScreen(doc, onReload) {
   h.textContent = 'BEKLENMEYEN HATA';
   h.style.cssText = 'font-size:20px;font-weight:700;letter-spacing:2px;margin-bottom:10px;';
   const p = doc.createElement('div');
-  p.textContent = 'Oyunda bir sorun oluştu. Menüye dönüp devam edebilirsin. Hata ayrıntısı bu cihazda kayıtlıdır: Ayarlar > Performans > Hata kaydı.';
+  p.textContent = 'Oyunda bir sorun oluştu. Menüye dönülüp devam edilebilir. Hata ayrıntısı bu cihazda kayıtlıdır: Ayarlar > Performans > Hata kaydı.';
   p.style.cssText = 'font-size:14px;line-height:1.4;max-width:420px;color:#aab4be;margin-bottom:16px;';
   const b = doc.createElement('button');
   b.type = 'button';
@@ -58648,9 +59165,17 @@ export function installCrashGuard({ win, doc, storage, reload, now = () => Date.
     win.addEventListener('unhandledrejection', onRejection);
   }
 
+  /** Yalnız kayıt (ekran açmaz): beklenen / önemsiz hatalar için (Revizyon B1: yazı tipi doğrulaması). */
+  function log(kind, err, extra = {}) {
+    const entry = makeEntry(kind, err, { ...extra, ready }, now());
+    appendCrash(storage, entry);
+    return entry;
+  }
+
   return {
     markReady() { ready = true; },
     record,
+    log,
     showFatal,
     isFatalShown: () => shown,
     dispose() {
@@ -58660,6 +59185,30 @@ export function installCrashGuard({ win, doc, storage, reload, now = () => Date.
       }
     },
   };
+}
+
+/**
+ * Açılışı korur (Revizyon B1; main.js boot()).
+ *  - loadFonts patlarsa: yalnız KAYIT düşülür, oyun yine başlar (yazı tipleri paketin içinde; bu adım yalnız doğrulamadır).
+ *  - start() (Phaser oyununun kurulumu) patlarsa: hata kaydı + sakin hata ekranı + açılış ekranı kapanır; sonsuz açılış ekranı kalmaz.
+ * @param {{loadFonts:()=>Promise<any>, start:()=>void, guard:{log:Function, record:Function, showFatal:Function}, hideBoot:()=>void}} o
+ * @returns {Promise<boolean>} oyun başladı mı
+ */
+export async function guardedBoot({ loadFonts, start, guard, hideBoot }) {
+  try {
+    await loadFonts();
+  } catch (err) {
+    try { guard.log('boot', err, { at: 'loadFonts' }); } catch (_) { /* yok say */ }
+  }
+  try {
+    start();
+    return true;
+  } catch (err) {
+    try { guard.record('boot', err, { at: 'start' }); } catch (_) { /* yok say */ }
+    try { guard.showFatal(); } catch (_) { /* yok say */ }
+    try { hideBoot(); } catch (_) { /* yok say */ }
+    return false;
+  }
 }
 __VANTAGE_EOF__
 
@@ -59097,8 +59646,8 @@ export class AdMobProvider {
  *   VITE_ADMOB_ANDROID_REWARDED, VITE_ADMOB_ANDROID_INTERSTITIAL, VITE_ADMOB_IOS_REWARDED, VITE_ADMOB_IOS_INTERSTITIAL
  * Birim yoksa TEST birimi kullanılır (kazara canlı reklam politika ihlalidir).
  */
-export function createAdMobProvider(win = typeof window !== 'undefined' ? window : null, env = null) {
-  const plugin = readPlugin(win);
+export function createAdMobProvider(win = typeof window !== 'undefined' ? window : null, env = null, pluginOverride = null) {
+  const plugin = pluginOverride || readPlugin(win); // R99: main.js eklentiyi içe aktarıp verir (Capacitor.Plugins kaydına güvenmeden)
   if (!plugin) return null;
   const platform = platformOf(win) === 'ios' ? 'ios' : platformOf(win) === 'android' ? 'android' : null;
   if (!platform) return null;
@@ -59983,7 +60532,7 @@ export function partyReasonText(res) {
     case 'target_busy': return 'Oyuncunun bekleyen davet kutusu dolu.';
     case 'starting': return 'Maç başlıyor, kısa süre beklenmeli.';
     case 'no_invite': return 'Davet bulunamadı.';
-    case 'expired': return 'Davetin süresi dolmuş.';
+    case 'expired': return 'Davet süresi dolmuş.';
     case 'bad_code': return 'Kod geçersiz.';
     case 'tier_gap': return `Dereceli için lig farkı en çok ${PARTY_RULES.rankedTierGap} kademe olmalı.`;
     case 'ranked_locked': return names ? `Dereceli açık değil: ${names}.` : 'Dereceli henüz açık değil.';
@@ -59992,6 +60541,7 @@ export function partyReasonText(res) {
     case 'need_two': return 'Yapay zekâ kapalıyken en az 2 kişi gerekir.';
     case 'feature_disabled': return 'Bu özellik şu an kapalı.';
     case 'maintenance': return 'Sunucuda bakım var.';
+    case 'server_busy': return 'Sunucu yoğun. Biraz sonra tekrar denenebilir.';
     case 'start_failed': return 'Maç kurulamadı, tekrar denenmeli.';
     case 'not_member': return 'Üye bulunamadı.';
     case 'bad_mode': case 'bad_action': return 'İşlem geçersiz.';
@@ -60590,7 +61140,7 @@ export function cardOffers(offers, ctx = {}) {
       meta: `${usd(o.starter.priceUSD)}  •  ${left}`,
       detail: {
         heading: 'BAŞLANGIÇ PAKETİ', price: o.starter.priceUSD, value, buyLabel: 'SATIN AL',
-        lines: [`${o.starter.tokens} Jeton`, ...giftLines(g.rows), 'Tek seferlik. Teklif ilk girişten sonra ' + OFFERS.starter.windowDays + ' gün açıktır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+        lines: [`${o.starter.tokens} Jeton`, ...giftLines(g.rows), 'Tek seferlik. Teklif ilk girişten sonra ' + OFFERS.starter.windowDays + ' gün açıktır.', 'Ürünler hesaba eklenir; kuşanma sonradan seçilir.'],
       },
     });
   }
@@ -60604,7 +61154,7 @@ export function cardOffers(offers, ctx = {}) {
       meta: `${usd(o.weekly.priceUSD)}  •  ${timeLeftText((o.weekly.endsAt || 0) - now)} kaldı`,
       detail: {
         heading: 'HAFTALIK TEKLİF', price: o.weekly.priceUSD, value, buyLabel: 'SATIN AL',
-        lines: [`${o.weekly.tokens} Jeton`, ...giftLines(g.rows), 'Her hafta Pazartesi 00:00 (Türkiye saati) yenilenir; haftada bir alınır.', 'Ürünler hesabına eklenir; kuşanmayı sen seçersin.'],
+        lines: [`${o.weekly.tokens} Jeton`, ...giftLines(g.rows), 'Her hafta Pazartesi 00:00 (Türkiye saati) yenilenir; haftada bir alınır.', 'Ürünler hesaba eklenir; kuşanma sonradan seçilir.'],
       },
     });
   }
@@ -60653,6 +61203,1779 @@ export function detailBody(d) {
   const lines = [`Fiyat: ${usd(d.detail.price)}`, '', ...d.detail.lines];
   if (d.detail.value !== null && d.detail.value > 0) lines.push('', `Mağaza karşılığı: ${String(d.detail.value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} Jeton`);
   return lines.join('\n');
+}
+__VANTAGE_EOF__
+
+mkdir -p "js/data"
+cat > "js/data/offerPopup.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/data/offerPopup.js
+// Revizyon 98: ÖZEL TEKLİF POPUP'I - saf karar mantığı + küçük kalıcı durum (günlük sınır / kapatma bekleme süresi).
+//
+// KURALLAR (onaylı, 5A-1):
+//   - Menüye girince, GÜNDE EN FAZLA 1 kez, yalnızca ilk (öncelikli) teklif için küçük bir pencere açılır.
+//   - "KAPAT" denirse 3 gün boyunca hiç çıkmaz. "İNCELE" detay penceresini açar (bugünlük sayılır, ayrıca bekleme yok).
+//   - Menüdeki teklif kartı yerinde kalır: popup kaçırılsa da teklif bulunur.
+//   - ÇIKMAZ: eğitim kilidi sürerken, oyuncu en az `minMatches` maç oynamadan (oyunu öğrenmeden satış yok), teklif yokken,
+//     başka bir pencere / ödül açıkken, maç sırasında (menüde zaten maç yok).
+//   - Rastgelelik YOK; saat dışarıdan verilir (test edilebilir). Aciliyet metni yalnızca teklifin kendi GERÇEK süresinden gelir.
+// =====================================================================
+export const OFFER_POPUP = Object.freeze({
+  dismissDays: 3,        // KAPAT sonrası bekleme
+  minMatches: 2,         // en az bu kadar maç oynanmış olmalı
+  delayMs: 2200,         // menü açıldıktan sonra beklenir (perde kalksın, seviye / davet pencereleri öne geçsin)
+  giveUpMs: 8000,        // teklif verisi bu sürede gelmediyse bu açılışta gösterilmez
+  storageKey: 'vantage.offerpopup.v1',
+});
+
+const DAY_MS = 86400000;
+
+/** Yerel takvim günü anahtarı (YYYY-MM-DD). */
+export function dayKey(now) {
+  const d = new Date(Number(now) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Kalıcı durum şekli: { day:'YYYY-MM-DD'|'' , hideUntil:ms } */
+export function emptyState() { return { day: '', hideUntil: 0 }; }
+
+export function sanitizeState(s) {
+  const o = s && typeof s === 'object' ? s : {};
+  return {
+    day: typeof o.day === 'string' ? o.day : '',
+    hideUntil: Number.isFinite(o.hideUntil) ? o.hideUntil : 0,
+  };
+}
+
+/**
+ * Popup şimdi gösterilsin mi?
+ * @param {{now:number, state:object, hasOffer:boolean, tutLocked:boolean, matches:number}} ctx
+ * @returns {{show:boolean, reason:string}}
+ */
+export function popupDecision(ctx) {
+  const st = sanitizeState(ctx.state);
+  if (!ctx.hasOffer) return { show: false, reason: 'no_offer' };
+  if (ctx.tutLocked) return { show: false, reason: 'tutorial' };
+  if ((Number(ctx.matches) || 0) < OFFER_POPUP.minMatches) return { show: false, reason: 'new_player' };
+  if (st.day === dayKey(ctx.now)) return { show: false, reason: 'today_shown' };
+  if (ctx.now < st.hideUntil) return { show: false, reason: 'dismissed' };
+  return { show: true, reason: 'ok' };
+}
+
+/** Gösterildi: bugün bir daha çıkmaz. */
+export function afterShown(state, now) {
+  return { ...sanitizeState(state), day: dayKey(now) };
+}
+
+/** KAPAT: `dismissDays` gün boyunca çıkmaz (bugün de sayılır). */
+export function afterDismiss(state, now) {
+  return { ...sanitizeState(state), day: dayKey(now), hideUntil: now + OFFER_POPUP.dismissDays * DAY_MS };
+}
+
+/** Popup gövdesi: kart başlığı + içerik + (gerçek süreli ise) kalan süre. Ünlem / emoji yok. */
+export function popupBody(d) {
+  return `${d.title}\n${d.content}\n${d.meta}`;
+}
+
+// ---- kalıcı depolama (localStorage yoksa bellek yedeği) ----
+let _mem = null;
+
+export function readPopupState() {
+  try {
+    const raw = window.localStorage.getItem(OFFER_POPUP.storageKey);
+    if (raw) return sanitizeState(JSON.parse(raw));
+  } catch (_) { /* yedek */ }
+  return sanitizeState(_mem);
+}
+
+export function writePopupState(s) {
+  _mem = sanitizeState(s);
+  try { window.localStorage.setItem(OFFER_POPUP.storageKey, JSON.stringify(_mem)); } catch (_) { /* yedek bellekte */ }
+}
+
+/** Yalnızca test: bellek yedeğini sıfırlar. */
+export function _resetPopupMemory() { _mem = null; }
+__VANTAGE_EOF__
+
+mkdir -p "js/utils"
+cat > "js/utils/AdMobPlugin.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/utils/AdMobPlugin.js
+// Revizyon 99: `@capacitor-community/admob` eklentisini AÇIKÇA içe aktarır. Capacitor, eklentiyi JS tarafında
+// `registerPlugin` ile kaydeder; paket hiç içe aktarılmazsa `window.Capacitor.Plugins.AdMob` kalmayabilir ve reklam sessizce
+// "beklemede" kalırdı. Yalnızca main.js bu dosyayı içe aktarır (testler / sunucu bu dosyaya dokunmaz).
+// Tarayıcıda (web) eklentinin web gerçeklemesi yüklenir ama KULLANILMAZ: AdMobProvider yalnızca android / ios platformunda kurulur.
+// =====================================================================
+import { AdMob } from '@capacitor-community/admob';
+
+export { AdMob };
+__VANTAGE_EOF__
+
+mkdir -p "scripts"
+cat > "scripts/admobNative.mjs" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - scripts/admobNative.mjs
+// ADMOB NATIVE YAMASI (Revizyon 99). `npx cap add android|ios` sonrası native projelere AdMob UYGULAMA kimliğini yazar;
+// bu olmadan Google Mobile Ads SDK açılışta çöker ("The Google Mobile Ads SDK was initialized incorrectly").
+//
+//   node scripts/admobNative.mjs            (npm run admob:native; `npm run cap:sync` bunu otomatik çalıştırır)
+//
+// Varsayılan: Google'ın ÖRNEK (test) uygulama kimlikleri. Kendi kimliklerinize geçmek için:
+//   ADMOB_ANDROID_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY  ADMOB_IOS_APP_ID=ca-app-pub-...~...  npm run admob:native
+// Canlıya geçerken VITE_ADMOB_LIVE=1 ise örnek kimlik KULLANILMAZ (kendi kimlikleriniz yoksa betik hata verir).
+// Betik tekrar çalıştırılabilir (idempotent); android/ ya da ios/ yoksa o tarafı atlar.
+// Reklam BİRİMİ kimlikleri (ödüllü / geçiş) ayrıdır: VITE_ADMOB_* (bkz. .env.example).
+// =====================================================================
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Google'ın örnek uygulama kimlikleri (developers.google.com/admob: "Sample AdMob app ID"). Hesaba bağlı değildir. */
+export const SAMPLE_APP_IDS = Object.freeze({
+  android: 'ca-app-pub-3940256099942544~3347511713',
+  ios: 'ca-app-pub-3940256099942544~1458002511',
+});
+
+export const APP_ID_RE = /^ca-app-pub-\d{16}~\d{10}$/;
+const ANDROID_KEY = 'com.google.android.gms.ads.APPLICATION_ID';
+const SKAN_GOOGLE = 'cstr6suwn9.skadnetwork';
+export const TRACKING_TEXT = 'Bu tanımlayıcı, size uygun reklamlar göstermek için kullanılır.';
+
+/** AndroidManifest.xml: APPLICATION_ID meta-data ekler / günceller. @returns {{xml:string, changed:boolean}} */
+export function patchAndroidManifest(xml, appId) {
+  const tag = `<meta-data android:name="${ANDROID_KEY}" android:value="${appId}" />`;
+  const re = new RegExp(`<meta-data[^>]*android:name="${ANDROID_KEY.replace(/\./g, '\\.')}"[^>]*/?>(\\s*</meta-data>)?`);
+  if (re.test(xml)) {
+    const out = xml.replace(re, tag);
+    return { xml: out, changed: out !== xml };
+  }
+  if (!/<\/application>/.test(xml)) throw new Error('AndroidManifest.xml içinde </application> bulunamadı');
+  return { xml: xml.replace(/(\s*)<\/application>/, `\n        ${tag}\n    </application>`), changed: true };
+}
+
+/** Info.plist: GADApplicationIdentifier, SKAdNetworkItems (Google) ve NSUserTrackingUsageDescription. */
+export function patchInfoPlist(plist, appId, trackingText = TRACKING_TEXT) {
+  let out = plist;
+  const keyRe = (k) => new RegExp(`<key>${k}</key>\\s*<string>[^<]*</string>`);
+  const insertBeforeEnd = (frag) => {
+    const i = out.lastIndexOf('</dict>');
+    if (i < 0) throw new Error('Info.plist biçimi tanınmadı (</dict> yok)');
+    out = out.slice(0, i) + frag + out.slice(i);
+  };
+  if (keyRe('GADApplicationIdentifier').test(out)) out = out.replace(keyRe('GADApplicationIdentifier'), `<key>GADApplicationIdentifier</key>\n\t<string>${appId}</string>`);
+  else insertBeforeEnd(`\t<key>GADApplicationIdentifier</key>\n\t<string>${appId}</string>\n`);
+  if (!/<key>NSUserTrackingUsageDescription<\/key>/.test(out)) insertBeforeEnd(`\t<key>NSUserTrackingUsageDescription</key>\n\t<string>${trackingText}</string>\n`);
+  if (!/<key>SKAdNetworkItems<\/key>/.test(out)) {
+    insertBeforeEnd(`\t<key>SKAdNetworkItems</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>SKAdNetworkIdentifier</key>\n\t\t\t<string>${SKAN_GOOGLE}</string>\n\t\t</dict>\n\t</array>\n`);
+  } else if (!out.includes(SKAN_GOOGLE)) {
+    out = out.replace(/(<key>SKAdNetworkItems<\/key>\s*<array>)/, `$1\n\t\t<dict>\n\t\t\t<key>SKAdNetworkIdentifier</key>\n\t\t\t<string>${SKAN_GOOGLE}</string>\n\t\t</dict>`);
+  }
+  return { plist: out, changed: out !== plist };
+}
+
+/** Ortamdan kimlikleri seçer; canlıda örnek kimlik yasaktır. */
+export function resolveAppIds(env = process.env) {
+  const live = env.VITE_ADMOB_LIVE === '1';
+  const pick = (own, sample, label) => {
+    if (own) {
+      if (!APP_ID_RE.test(own)) throw new Error(`${label} biçimi hatalı (ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY bekleniyor): ${own}`);
+      return own;
+    }
+    if (live) throw new Error(`${label} tanımlı değil: VITE_ADMOB_LIVE=1 iken Google örnek kimliği kullanılamaz`);
+    return sample;
+  };
+  return {
+    android: pick(env.ADMOB_ANDROID_APP_ID, SAMPLE_APP_IDS.android, 'ADMOB_ANDROID_APP_ID'),
+    ios: pick(env.ADMOB_IOS_APP_ID, SAMPLE_APP_IDS.ios, 'ADMOB_IOS_APP_ID'),
+    live,
+  };
+}
+
+/** .env ve .env.production içindeki KEY=VALUE satırları (süreç ortamı bunların ÜSTÜNDEDİR). */
+export function readDotEnv(root) {
+  const out = {};
+  for (const f of ['.env', '.env.production']) {
+    const file = path.join(root, f);
+    if (!fs.existsSync(file)) continue;
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    }
+  }
+  return out;
+}
+
+export function run(root = process.cwd(), env = process.env, log = console.log) {
+  const ids = resolveAppIds({ ...readDotEnv(root), ...env });
+  const res = { android: 'yok', ios: 'yok', ids };
+  const man = path.join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+  if (fs.existsSync(man)) {
+    const r = patchAndroidManifest(fs.readFileSync(man, 'utf8'), ids.android);
+    if (r.changed) fs.writeFileSync(man, r.xml);
+    res.android = r.changed ? 'yazıldı' : 'güncel';
+    log(`[admob] Android: ${res.android} (${ids.android}${ids.live ? '' : ' - TEST'})`);
+  } else log('[admob] android/ yok: atlandı (önce `npx cap add android`)');
+  const plist = path.join(root, 'ios', 'App', 'App', 'Info.plist');
+  if (fs.existsSync(plist)) {
+    const r = patchInfoPlist(fs.readFileSync(plist, 'utf8'), ids.ios);
+    if (r.changed) fs.writeFileSync(plist, r.plist);
+    res.ios = r.changed ? 'yazıldı' : 'güncel';
+    log(`[admob] iOS: ${res.ios} (${ids.ios}${ids.live ? '' : ' - TEST'})`);
+  } else log('[admob] ios/ yok: atlandı (önce `npx cap add ios`)');
+  return res;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { run(); } catch (err) { console.error(`[admob] HATA: ${err.message}`); process.exit(1); }
+}
+__VANTAGE_EOF__
+
+mkdir -p "js"
+cat > "js/fonts.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/fonts.js
+// YAZI TİPLERİ OYUNUN İÇİNDE (Revizyon 91): Google Fonts CDN'i kullanılmaz.
+// Paket: @fontsource/rajdhani + @fontsource/black-ops-one (SIL OFL 1.1; gömmeye izin verir).
+//
+// Yalnızca gerekli alt kümeler içe aktarılır:
+//   - latin      -> Ç Ö Ü ç ö ü ı + temel Latin
+//   - latin-ext  -> Ğ ğ İ Ş ş
+//   - devanagari YOK (Hintçe harfler oyunda kullanılmaz; her ağırlıkta ~30 KB tutar)
+// "500.css" gibi alt kümesiz dosyalar da İÇE AKTARILMAZ: onlar devanagari'yi de çeker.
+//
+// Bu dosyayı yalnızca js/main.js içe aktarır (CSS içe aktarımı Node testlerinde çalışmaz).
+// Vite CSS'i derleme sırasında dist/assets altına özet adlarıyla yazar; scripts/verifyBuild.mjs
+// 8 dosyanın dist içinde olduğunu denetler (eksikse derleme kırılır).
+// Aile adları (Rajdhani, Black Ops One) js/ui/Theme.js ile birebir aynıdır; font-display: swap.
+// =====================================================================
+import '@fontsource/rajdhani/latin-500.css';
+import '@fontsource/rajdhani/latin-ext-500.css';
+import '@fontsource/rajdhani/latin-600.css';
+import '@fontsource/rajdhani/latin-ext-600.css';
+import '@fontsource/rajdhani/latin-700.css';
+import '@fontsource/rajdhani/latin-ext-700.css';
+import '@fontsource/black-ops-one/latin-400.css';
+import '@fontsource/black-ops-one/latin-ext-400.css';
+__VANTAGE_EOF__
+
+mkdir -p "js/ui"
+cat > "js/ui/EmblemIcons.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/ui/EmblemIcons.js
+// Amblem simgeleri (Revizyon B2b-1): kozmetik amblemlerdeki EMOJİ'nin yerini alan MAT vektör simgeler.
+//   - Her simge TEK RENKLİDİR (Icons.js ile aynı dil): dolgu saydamlığı + kalın hat, parlama / gölge yok.
+//   - Simgeler Icons.js ikon paketine kaydedilir ve ilk kullanımda TEMBEL olarak dokuya çevrilir (ensureIcon).
+//   - Kimlikler "eg_<ad>" biçimindedir; veri dosyalarındaki (cosmetics.js, catalogExt.js) `icon` alanı artık bu kimliktir.
+//   - Birim koordinat (-1..1), y aşağı. Çizimler sade siluetlerdir: arayüzde 26-40 piksel boyunda okunur.
+// =====================================================================
+import { mk, registerIconPack, drawIcon, makeIcon, setIcon, hasIcon } from './Icons.js';
+import { THEME, readable } from './Theme.js';
+
+const PI = Math.PI;
+const TAU = PI * 2;
+const SOFT = 0.34; // iç dolgu saydamlığı
+
+// ---- yardımcılar ----------------------------------------------------
+/** Sağ yarı noktaları (üst orta -> alt orta) aynalayıp tam çokgen için ters sırada ekler. */
+const mir = (pts) => {
+  const o = [];
+  for (let i = pts.length - 2; i >= 0; i -= 2) o.push(-pts[i], pts[i + 1]);
+  return o;
+};
+/** Açık hattın X aynası (sıra korunur). */
+const flip = (pts) => {
+  const o = [];
+  for (let i = 0; i < pts.length; i += 2) o.push(-pts[i], pts[i + 1]);
+  return o;
+};
+const circ = (x, y, rad, n = 22) => {
+  const o = [];
+  for (let i = 0; i < n; i++) o.push(x + Math.cos((TAU * i) / n) * rad, y + Math.sin((TAU * i) / n) * rad);
+  return o;
+};
+const ell = (x, y, rx, ry, n = 22, rot = 0) => {
+  const o = [];
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  for (let i = 0; i < n; i++) {
+    const a = (TAU * i) / n;
+    const ex = Math.cos(a) * rx;
+    const ey = Math.sin(a) * ry;
+    o.push(x + ex * c - ey * s, y + ex * s + ey * c);
+  }
+  return o;
+};
+/** Dişli / ışınlı halka: n uç, dış / iç yarıçap. */
+const burst = (x, y, ro, ri, n, rot = -PI / 2) => {
+  const o = [];
+  for (let i = 0; i < n * 2; i++) {
+    const rr = i % 2 === 0 ? ro : ri;
+    const a = rot + (PI * i) / n;
+    o.push(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  return o;
+};
+const body = (k, pts, a = SOFT) => { k.poly(pts, a); k.path(pts, k.lw, true); };
+const sym = (k, half, a = SOFT) => body(k, half.concat(mir(half)), a);
+const duo = (k, pts, a = 1) => { k.poly(pts, a); k.poly(flip(pts), a); }; // çokgen + X aynası (iki kulak, iki kanat)
+const eyes = (k, x, y, r = 0.08, a = 1) => { k.disc(-x, y, r, a); k.disc(x, y, r, a); };
+const thin = (k) => k.lw * 0.62;
+const line = (k, pts, w, a = 1) => k.path(pts, w, false, a);
+const line2 = (k, pts, w, a = 1) => { k.path(pts, w, false, a); k.path(flip(pts), w, false, a); };
+const horn2 = (k, cx, cy, rad, a0, a1, w) => { // simetrik iki yay (sağ: a0..a1, sol: aynası)
+  k.arc(cx, cy, rad, a0, a1, w);
+  k.arc(-cx, cy, rad, PI - a1, PI - a0, w);
+};
+
+const G = {};
+
+// ====================== MEMELİLER (ön yüz başlar) ======================
+G.wolf = (k) => {
+  sym(k, [0, -0.5, 0.18, -0.56, 0.4, -0.97, 0.58, -0.5, 0.76, -0.12, 0.56, 0.3, 0.24, 0.5, 0, 0.9]);
+  duo(k, [-0.3, -0.62, -0.4, -0.84, -0.48, -0.56], 0.7);
+  eyes(k, 0.27, -0.12, 0.07);
+  k.poly([-0.11, 0.66, 0.11, 0.66, 0, 0.84]);
+  line(k, [0, 0.46, 0, 0.66], thin(k));
+};
+G.fox = (k) => {
+  sym(k, [0, -0.38, 0.2, -0.46, 0.44, -0.98, 0.62, -0.4, 0.84, -0.02, 0.5, 0.22, 0.16, 0.62, 0, 0.88]);
+  duo(k, [-0.34, -0.55, -0.44, -0.84, -0.52, -0.5], 0.7);
+  eyes(k, 0.3, -0.1, 0.06);
+  k.disc(0, 0.8, 0.08);
+  line2(k, [0.5, 0.24, 0.24, 0.36], thin(k), 0.7);
+};
+G.cat = (k) => {
+  sym(k, [0, -0.5, 0.24, -0.52, 0.56, -0.96, 0.7, -0.3, 0.82, 0.12, 0.62, 0.5, 0.3, 0.72, 0, 0.76]);
+  eyes(k, 0.29, -0.06, 0.09);
+  k.poly([-0.08, 0.22, 0.08, 0.22, 0, 0.32]);
+  line2(k, [0.3, 0.3, 0.9, 0.2], thin(k), 0.85);
+  line2(k, [0.3, 0.4, 0.9, 0.46], thin(k), 0.85);
+};
+G.dog = (k) => {
+  sym(k, [0, -0.7, 0.34, -0.66, 0.5, -0.4, 0.5, 0.4, 0.32, 0.76, 0, 0.86]);
+  body(k, [-0.5, -0.6, -0.92, -0.42, -0.88, 0.36, -0.56, 0.12], 0.62);
+  body(k, [0.5, -0.6, 0.92, -0.42, 0.88, 0.36, 0.56, 0.12], 0.62);
+  eyes(k, 0.2, -0.2, 0.07);
+  k.disc(0, 0.5, 0.14);
+  line(k, [0, 0.62, 0, 0.74], thin(k));
+};
+G.lion = (k) => {
+  const mane = burst(0, 0.02, 0.98, 0.76, 12);
+  body(k, mane, 0.28);
+  body(k, circ(0, 0.06, 0.52), 0.4);
+  eyes(k, 0.2, -0.06, 0.065);
+  k.poly([-0.11, 0.14, 0.11, 0.14, 0, 0.28]);
+  line(k, [-0.14, 0.46, 0, 0.38, 0.14, 0.46], thin(k));
+};
+G.bear = (k) => {
+  body(k, circ(-0.5, -0.56, 0.24), 0.6);
+  body(k, circ(0.5, -0.56, 0.24), 0.6);
+  body(k, circ(0, 0.04, 0.66), SOFT);
+  body(k, ell(0, 0.3, 0.3, 0.24), 0.55);
+  k.disc(0, 0.2, 0.1);
+  eyes(k, 0.28, -0.14, 0.065);
+};
+G.leopard = (k) => {
+  G.cat(k);
+  for (const [x, y] of [[0.52, 0.0], [0.58, 0.28], [0.4, -0.3], [0.1, -0.42], [0.62, -0.2]]) { k.disc(x, y, 0.05); k.disc(-x, y, 0.05); }
+};
+G.tiger = (k) => {
+  G.cat(k);
+  line(k, [-0.1, -0.5, 0, -0.34, 0.1, -0.5], thin(k));
+  line2(k, [0.5, -0.26, 0.7, -0.14], k.lw * 0.8);
+  line2(k, [0.58, 0.04, 0.78, 0.1], k.lw * 0.8);
+  line2(k, [0.5, 0.5, 0.62, 0.34], k.lw * 0.8);
+};
+G.horse = (k) => {
+  sym(k, [0, -0.62, 0.16, -0.64, 0.3, -0.98, 0.44, -0.6, 0.52, -0.3, 0.42, 0.3, 0.44, 0.6, 0.3, 0.88, 0, 0.9]);
+  eyes(k, 0.3, -0.2, 0.07);
+  k.disc(-0.14, 0.7, 0.05); k.disc(0.14, 0.7, 0.05);
+  line(k, [0, -0.62, 0, -0.1], k.lw * 0.9, 0.8);
+};
+G.zebra = (k) => {
+  G.horse(k);
+  line2(k, [0.5, -0.4, 0.3, -0.28], k.lw * 0.8);
+  line2(k, [0.46, -0.08, 0.28, 0.04], k.lw * 0.8);
+  line2(k, [0.44, 0.3, 0.28, 0.4], k.lw * 0.8);
+  line(k, [0, -0.5, 0, -0.3], k.lw * 0.8);
+};
+G.unicorn = (k) => {
+  sym(k, [0, -0.55, 0.18, -0.55, 0.36, -0.88, 0.5, -0.5, 0.52, -0.2, 0.42, 0.3, 0.44, 0.6, 0.3, 0.86, 0, 0.88]);
+  k.poly([-0.08, -0.5, 0, -1.02, 0.08, -0.5]);
+  line2(k, [0.0, -0.8, 0.07, -0.74], thin(k), 0.0);
+  eyes(k, 0.28, -0.12, 0.07);
+  k.disc(-0.13, 0.68, 0.05); k.disc(0.13, 0.68, 0.05);
+};
+G.boar = (k) => {
+  sym(k, [0, -0.62, 0.32, -0.6, 0.5, -0.88, 0.7, -0.44, 0.8, 0.1, 0.52, 0.4, 0.4, 0.78, 0, 0.82]);
+  body(k, ell(0, 0.44, 0.3, 0.22), 0.6);
+  k.disc(-0.1, 0.44, 0.05); k.disc(0.1, 0.44, 0.05);
+  duo(k, [0.3, 0.6, 0.58, 0.28, 0.64, 0.34, 0.48, 0.72]);
+  eyes(k, 0.34, -0.12, 0.06);
+};
+G.rhino = (k) => {
+  sym(k, [0, -0.36, 0.3, -0.5, 0.52, -0.9, 0.64, -0.36, 0.64, 0.14, 0.48, 0.7, 0, 0.86]);
+  k.poly([-0.15, 0.34, 0, -0.62, 0.15, 0.34]);
+  eyes(k, 0.4, -0.06, 0.06);
+  k.disc(-0.2, 0.62, 0.05); k.disc(0.2, 0.62, 0.05);
+};
+G.elephant = (k) => {
+  body(k, ell(-0.66, -0.1, 0.32, 0.44, 20, -0.15), 0.28);
+  body(k, ell(0.66, -0.1, 0.32, 0.44, 20, 0.15), 0.28);
+  sym(k, [0, -0.72, 0.38, -0.62, 0.46, -0.1, 0.32, 0.3, 0.2, 0.34, 0.15, 0.96, 0, 0.98]);
+  eyes(k, 0.3, -0.26, 0.06);
+  line(k, [-0.1, 0.38, -0.1, 0.8], thin(k), 0.7);
+  line(k, [0.1, 0.38, 0.1, 0.8], thin(k), 0.7);
+};
+G.deer = (k) => {
+  sym(k, [0, -0.2, 0.2, -0.2, 0.32, 0.08, 0.24, 0.55, 0, 0.82]);
+  duo(k, [-0.3, 0.0, -0.74, -0.06, -0.32, 0.22], 0.7);
+  line2(k, [0.2, -0.16, 0.42, -0.44, 0.52, -0.92], k.lw * 1.1);
+  line2(k, [0.42, -0.44, 0.78, -0.5], k.lw * 1.1);
+  line2(k, [0.34, -0.3, 0.62, -0.26], k.lw * 1.1);
+  eyes(k, 0.17, 0.08, 0.055);
+  k.disc(0, 0.7, 0.08);
+};
+G.giraffe = (k) => {
+  body(k, [-0.34, 0.98, -0.2, -0.3, 0.1, -0.34, 0.12, 0.98], 0.34);
+  body(k, [-0.22, -0.34, 0.02, -0.7, 0.66, -0.68, 0.7, -0.44, 0.14, -0.3], SOFT);
+  for (const [x, y] of [[-0.12, 0.1], [0.02, 0.45], [-0.18, 0.7], [-0.06, -0.1]]) k.disc(x, y, 0.06);
+  line(k, [-0.04, -0.7, -0.08, -0.94], k.lw * 1.1);
+  line(k, [0.2, -0.7, 0.24, -0.94], k.lw * 1.1);
+  k.disc(-0.08, -0.96, 0.06); k.disc(0.24, -0.96, 0.06);
+  k.disc(0.28, -0.56, 0.05);
+};
+G.ram = (k) => {
+  sym(k, [0, -0.4, 0.2, -0.4, 0.3, -0.1, 0.26, 0.4, 0.14, 0.78, 0, 0.82]);
+  horn2(k, 0.5, -0.05, 0.4, PI * 0.95, PI * 2.35, k.lw * 1.8);
+  eyes(k, 0.15, -0.02, 0.05);
+  k.disc(0, 0.7, 0.07);
+};
+G.bull = (k) => {
+  sym(k, [0, -0.45, 0.25, -0.45, 0.4, -0.2, 0.38, 0.35, 0.3, 0.7, 0, 0.78]);
+  duo(k, [0.3, -0.34, 0.74, -0.46, 0.94, -0.88, 0.64, -0.64, 0.28, -0.16]);
+  duo(k, [-0.36, -0.1, -0.7, 0.0, -0.4, 0.14], 0.7);
+  eyes(k, 0.2, -0.12, 0.06);
+  k.ring(0, 0.56, 0.1, thin(k));
+};
+G.gorilla = (k) => {
+  sym(k, [0, -0.7, 0.36, -0.64, 0.56, -0.3, 0.62, 0.2, 0.5, 0.6, 0.25, 0.86, 0, 0.9]);
+  body(k, ell(0, 0.22, 0.36, 0.4), 0.55);
+  line(k, [-0.42, -0.2, 0, -0.3, 0.42, -0.2], k.lw * 1.3);
+  eyes(k, 0.2, -0.08, 0.06);
+  k.disc(-0.08, 0.3, 0.04); k.disc(0.08, 0.3, 0.04);
+  line(k, [-0.2, 0.56, 0, 0.62, 0.2, 0.56], thin(k));
+};
+G.monkey = (k) => {
+  body(k, circ(-0.7, 0.02, 0.24), 0.6);
+  body(k, circ(0.7, 0.02, 0.24), 0.6);
+  body(k, circ(0, -0.06, 0.6), SOFT);
+  body(k, ell(0, 0.14, 0.42, 0.4), 0.6);
+  eyes(k, 0.22, -0.08, 0.06);
+  k.disc(-0.06, 0.2, 0.03); k.disc(0.06, 0.2, 0.03);
+  line(k, [-0.2, 0.38, 0, 0.46, 0.2, 0.38], thin(k));
+};
+G.camel = (k) => {
+  body(k, [-0.86, 0.12, -0.74, -0.22, -0.52, -0.56, -0.3, -0.2, -0.08, -0.56, 0.12, -0.2, 0.34, -0.12, 0.46, -0.6, 0.6, -0.78, 0.9, -0.74, 0.92, -0.56, 0.7, -0.5, 0.6, 0.0, 0.46, 0.14, 0.4, 0.5, 0.0, 0.5, -0.5, 0.5, -0.84, 0.46]);
+  k.rect(-0.7, 0.44, 0.12, 0.5, 0.95);
+  k.rect(-0.22, 0.44, 0.12, 0.5, 0.95);
+  k.rect(0.2, 0.44, 0.12, 0.5, 0.95);
+  k.rect(0.4, 0.44, 0.12, 0.5, 0.95);
+  k.disc(0.74, -0.66, 0.045);
+};
+G.squirrel = (k) => {
+  body(k, [-0.5, 0.9, -0.82, 0.5, -0.78, -0.1, -0.4, -0.7, -0.1, -0.9, -0.12, -0.5, -0.3, -0.2, -0.3, 0.3, -0.1, 0.9], 0.3);
+  body(k, [-0.2, 0.95, -0.24, 0.3, 0.0, 0.0, 0.2, -0.2, 0.3, -0.5, 0.38, -0.46, 0.4, -0.3, 0.6, -0.16, 0.66, 0.0, 0.5, 0.1, 0.4, 0.4, 0.3, 0.95]);
+  k.disc(0.44, -0.3, 0.05);
+};
+G.hedgehog = (k) => {
+  body(k, [-0.9, 0.5, -0.86, 0.1, -0.7, -0.14, -0.62, -0.5, -0.4, -0.4, -0.3, -0.74, -0.1, -0.54, 0.1, -0.84, 0.24, -0.5, 0.46, -0.64, 0.5, -0.3, 0.7, -0.3, 0.7, 0.0, 0.94, 0.3, 0.7, 0.5], 0.4);
+  body(k, [0.4, 0.5, 0.6, 0.0, 0.94, 0.3, 0.7, 0.5], 0.7);
+  k.rect(-0.5, 0.5, 0.1, 0.3, 0.95);
+  k.rect(0.3, 0.5, 0.1, 0.3, 0.95);
+  k.disc(0.74, 0.22, 0.04);
+};
+G.kangaroo = (k) => {
+  body(k, [-0.1, -0.9, 0.12, -0.72, 0.12, -0.5, 0.3, -0.3, 0.1, -0.12, 0.2, 0.3, 0.0, 0.46, -0.3, 0.9, 0.3, 0.9, 0.34, 0.8, -0.5, 0.8, -0.56, 0.42, -0.62, 0.0, -0.4, -0.1, -0.3, -0.6]);
+  body(k, [-0.5, 0.8, -0.96, 0.7, -0.98, 0.5, -0.5, 0.0]);
+  k.poly([-0.12, -0.9, -0.04, -1.0, 0.02, -0.76], 0.9);
+  k.disc(0.0, -0.62, 0.04);
+};
+G.bat = (k) => {
+  const wing = [0.14, -0.16, 0.5, -0.5, 0.96, -0.44, 0.84, -0.12, 0.78, 0.3, 0.56, 0.1, 0.42, 0.4, 0.26, 0.1];
+  duo(k, wing, 0.95);
+  body(k, [0, -0.5, 0.14, -0.7, 0.2, -0.46, 0.18, 0.1, 0.08, 0.5, 0, 0.56], 0.9);
+  body(k, [0, -0.5, -0.14, -0.7, -0.2, -0.46, -0.18, 0.1, -0.08, 0.5], 0.9);
+  eyes(k, 0.07, -0.34, 0.025, 0.0);
+};
+
+// ====================== KUŞLAR ======================
+G.owl = (k) => {
+  sym(k, [0, -0.5, 0.26, -0.52, 0.5, -0.94, 0.62, -0.46, 0.76, 0.1, 0.64, 0.6, 0.3, 0.92, 0, 0.96]);
+  k.ring(-0.28, -0.12, 0.22, thin(k)); k.ring(0.28, -0.12, 0.22, thin(k));
+  eyes(k, 0.28, -0.12, 0.09);
+  k.poly([-0.08, 0.06, 0.08, 0.06, 0, 0.24]);
+  line(k, [-0.28, 0.5, 0, 0.62, 0.28, 0.5], thin(k), 0.8);
+  line(k, [-0.22, 0.7, 0, 0.8, 0.22, 0.7], thin(k), 0.8);
+};
+G.rooster = (k) => {
+  body(k, ell(-0.12, 0.26, 0.5, 0.36, 22, -0.25), SOFT);
+  body(k, [-0.5, 0.1, -0.96, -0.5, -0.78, -0.1, -0.98, -0.1, -0.7, 0.2], 0.7);
+  body(k, [0.18, 0.1, 0.26, -0.42, 0.46, -0.58, 0.62, -0.42, 0.52, 0.0], SOFT);
+  k.poly([0.26, -0.56, 0.3, -0.84, 0.4, -0.66, 0.48, -0.9, 0.56, -0.62, 0.62, -0.44], 0.95);
+  k.poly([0.62, -0.46, 0.9, -0.38, 0.62, -0.3], 0.95);
+  k.poly([0.58, -0.3, 0.66, -0.12, 0.52, -0.22], 0.8);
+  k.disc(0.46, -0.44, 0.045);
+  k.rect(-0.1, 0.5, 0.07, 0.42, 0.95); k.rect(0.12, 0.5, 0.07, 0.42, 0.95);
+};
+G.duck = (k) => {
+  body(k, [-0.9, 0.2, -0.7, -0.05, -0.2, 0.0, 0.1, -0.1, 0.18, -0.5, 0.34, -0.7, 0.58, -0.62, 0.62, -0.36, 0.5, -0.12, 0.5, 0.3, 0.1, 0.72, -0.5, 0.7]);
+  k.poly([0.58, -0.5, 0.96, -0.4, 0.6, -0.3], 0.95);
+  k.disc(0.42, -0.5, 0.05);
+  line(k, [-0.5, 0.25, -0.1, 0.2, 0.2, 0.3], thin(k), 0.85);
+};
+G.swan = (k) => {
+  line(k, [0.26, 0.2, 0.46, -0.16, 0.2, -0.5, 0.2, -0.78, 0.4, -0.88], k.lw * 1.5);
+  k.poly([0.4, -0.94, 0.78, -0.82, 0.4, -0.78], 0.95);
+  body(k, [-0.9, 0.3, -0.6, 0.0, -0.1, -0.1, 0.3, 0.1, 0.9, 0.5, 0.4, 0.8, -0.3, 0.8, -0.7, 0.6]);
+  line(k, [-0.6, 0.3, -0.2, 0.2, 0.1, 0.34], thin(k), 0.85);
+  k.disc(0.3, -0.84, 0.04);
+};
+G.parrot = (k) => {
+  body(k, [-0.1, 0.1, -0.28, -0.3, -0.1, -0.62, 0.2, -0.7, 0.46, -0.5, 0.5, -0.2, 0.3, 0.1, 0.26, 0.4, 0.1, 0.8, -0.1, 0.8]);
+  k.poly([0.36, -0.58, 0.8, -0.5, 0.78, -0.18, 0.62, -0.1, 0.62, -0.32, 0.4, -0.34], 0.95);
+  body(k, [-0.1, 0.5, -0.5, 0.96, -0.2, 0.96, 0.1, 0.8], 0.7);
+  k.disc(0.22, -0.46, 0.055, 1);
+  body(k, [-0.28, -0.2, -0.5, 0.2, -0.2, 0.34, -0.1, 0.0], 0.7);
+};
+G.flamingo = (k) => {
+  body(k, ell(-0.1, 0.12, 0.5, 0.32, 22, 0.1), SOFT);
+  line(k, [0.3, 0.0, 0.62, -0.3, 0.4, -0.62, 0.28, -0.84], k.lw * 1.3);
+  k.poly([0.2, -0.92, 0.56, -0.9, 0.32, -0.78], 0.95);
+  line(k, [-0.1, 0.4, -0.1, 0.96], thin(k)); line(k, [-0.1, 0.96, 0.12, 0.96], thin(k));
+  line(k, [-0.5, 0.1, -0.2, 0.1], thin(k), 0.8);
+  k.disc(0.3, -0.86, 0.035);
+};
+G.penguin = (k) => {
+  body(k, [0, -0.9, 0.34, -0.76, 0.5, -0.3, 0.56, 0.3, 0.42, 0.8, 0, 0.9]);
+  body(k, [-0.0, -0.9, -0.34, -0.76, -0.5, -0.3, -0.56, 0.3, -0.42, 0.8, 0, 0.9]);
+  body(k, ell(0, 0.22, 0.28, 0.5), 0.85);
+  eyes(k, 0.16, -0.55, 0.045, 0.0);
+  k.poly([-0.1, -0.44, 0.1, -0.44, 0, -0.3]);
+  duo(k, [0.5, -0.1, 0.86, 0.3, 0.6, 0.34], 0.7);
+  k.poly([-0.3, 0.9, -0.1, 0.9, -0.2, 0.98], 0.95); k.poly([0.1, 0.9, 0.3, 0.9, 0.2, 0.98], 0.95);
+};
+G.peacock = (k) => {
+  for (let i = 0; i < 7; i++) {
+    const a = -PI + 0.22 + (i * (PI - 0.44)) / 6;
+    const x = Math.cos(a) * 0.62; const y = 0.1 + Math.sin(a) * 0.62;
+    k.path([Math.cos(a) * 0.2, 0.1 + Math.sin(a) * 0.2, x, y], thin(k), false, 0.8);
+    body(k, ell(Math.cos(a) * 0.72, 0.1 + Math.sin(a) * 0.72, 0.16, 0.24, 14, a + PI / 2), 0.4);
+    k.disc(Math.cos(a) * 0.78, 0.1 + Math.sin(a) * 0.78, 0.05);
+  }
+  body(k, [0, 0.0, 0.14, 0.14, 0.12, 0.7, 0, 0.9, -0.12, 0.7, -0.14, 0.14], 0.7);
+  k.disc(0, -0.04, 0.1);
+};
+G.dove = (k) => {
+  body(k, [-0.9, 0.5, -0.5, 0.4, -0.2, 0.0, 0.1, -0.1, 0.2, -0.34, 0.4, -0.4, 0.5, -0.24, 0.7, -0.18, 0.5, -0.1, 0.42, 0.2, 0.1, 0.5, -0.4, 0.7]);
+  body(k, [-0.1, 0.1, -0.5, -0.7, -0.3, -0.7, 0.1, -0.2], 0.75);
+  k.disc(0.38, -0.3, 0.04, 1);
+};
+G.bird = (k) => {
+  body(k, [-0.9, 0.5, -0.4, 0.5, -0.1, 0.1, 0.1, -0.3, 0.34, -0.46, 0.56, -0.3, 0.9, -0.2, 0.56, -0.1, 0.46, 0.3, 0.1, 0.7, -0.4, 0.7]);
+  k.disc(0.4, -0.3, 0.045, 1);
+  body(k, [-0.1, 0.1, -0.46, -0.6, -0.2, -0.5, 0.2, -0.1], 0.7);
+};
+// ====================== DENİZ ======================
+G.shark = (k) => {
+  body(k, [-0.96, -0.6, -0.5, -0.2, -0.1, -0.5, 0.1, -0.2, 0.6, -0.2, 0.96, 0.1, 0.5, 0.3, 0.1, 0.4, -0.2, 0.7, -0.3, 0.4, -0.5, 0.2, -0.96, 0.6]);
+  k.disc(0.62, -0.05, 0.04);
+  line(k, [0.4, 0.04, 0.4, 0.2], thin(k), 0.9); line(k, [0.32, 0.04, 0.32, 0.2], thin(k), 0.9);
+  k.poly([0.06, -0.2, 0.16, -0.62, -0.1, -0.2], 0.9);
+};
+G.octopus = (k) => {
+  body(k, [-0.5, -0.1, -0.5, -0.6, -0.2, -0.92, 0.2, -0.92, 0.5, -0.6, 0.5, -0.1, 0.4, 0.2, -0.4, 0.2]);
+  eyes(k, 0.2, -0.4, 0.07);
+  for (let i = 0; i < 4; i++) {
+    const x = -0.42 + i * 0.28;
+    line(k, [x, 0.14, x - 0.1 + (i % 2) * 0.2, 0.55, x + (i < 2 ? -0.18 : 0.18), 0.92], k.lw * 1.2);
+  }
+};
+G.dolphin = (k) => {
+  body(k, [-0.96, -0.4, -0.5, -0.12, -0.1, -0.24, 0.1, -0.6, 0.3, -0.24, 0.6, -0.16, 0.96, -0.02, 0.6, 0.1, 0.3, 0.3, -0.1, 0.5, -0.5, 0.3, -0.7, 0.5, -0.96, 0.5]);
+  k.disc(0.46, -0.06, 0.04);
+  line(k, [-0.1, 0.12, 0.2, 0.2], thin(k), 0.8);
+};
+G.whale = (k) => {
+  body(k, [-0.9, -0.2, -0.5, -0.5, 0.1, -0.5, 0.7, -0.4, 0.9, 0.0, 0.7, 0.5, 0.0, 0.7, -0.5, 0.6, -0.72, 0.35, -0.92, 0.5]);
+  line(k, [0.2, 0.3, 0.8, 0.3], thin(k), 0.8);
+  k.disc(0.6, -0.1, 0.045);
+  line(k, [-0.1, -0.5, -0.16, -0.7, 0.0, -0.9], thin(k)); line(k, [-0.1, -0.5, -0.04, -0.7, -0.2, -0.9], thin(k));
+};
+G.crab = (k) => {
+  body(k, ell(0, 0.18, 0.5, 0.34), SOFT);
+  body(k, [-0.5, -0.1, -0.8, -0.2, -0.9, -0.7, -0.64, -0.5, -0.5, -0.72, -0.44, -0.3], 0.7);
+  body(k, [0.5, -0.1, 0.8, -0.2, 0.9, -0.7, 0.64, -0.5, 0.5, -0.72, 0.44, -0.3], 0.7);
+  eyes(k, 0.14, -0.16, 0.05);
+  for (let i = 0; i < 3; i++) { line2(k, [0.44, 0.2 + i * 0.12, 0.78, 0.36 + i * 0.16, 0.86, 0.6 + i * 0.1], thin(k)); }
+};
+G.lobster = (k) => {
+  body(k, [-0.16, -0.1, 0.16, -0.1, 0.2, 0.3, 0.1, 0.6, 0.18, 0.96, -0.18, 0.96, -0.1, 0.6, -0.2, 0.3], SOFT);
+  body(k, [-0.16, -0.1, -0.6, -0.3, -0.7, -0.8, -0.42, -0.62, -0.3, -0.92, -0.2, -0.4], 0.7);
+  body(k, [0.16, -0.1, 0.6, -0.3, 0.7, -0.8, 0.42, -0.62, 0.3, -0.92, 0.2, -0.4], 0.7);
+  line2(k, [0.06, -0.1, 0.14, -0.5, 0.4, -0.98], thin(k), 0.0);
+  line2(k, [0.2, 0.2, 0.5, 0.3], thin(k)); line2(k, [0.2, 0.4, 0.5, 0.52], thin(k));
+};
+G.fish = (k) => {
+  body(k, [-0.9, 0.0, -0.4, -0.4, 0.1, -0.44, 0.6, -0.1, 0.9, -0.5, 0.9, 0.5, 0.6, 0.1, 0.1, 0.44, -0.4, 0.4]);
+  k.disc(-0.52, -0.06, 0.05);
+  line(k, [-0.1, -0.3, 0.0, 0.3], thin(k), 0.7);
+};
+G.turtle = (k) => {
+  body(k, [-0.7, 0.3, -0.62, -0.2, -0.3, -0.56, 0.3, -0.56, 0.62, -0.2, 0.7, 0.3], SOFT);
+  line(k, [-0.4, 0.3, -0.3, -0.3], thin(k), 0.8); line(k, [0.4, 0.3, 0.3, -0.3], thin(k), 0.8); line(k, [-0.05, 0.3, 0.0, -0.56], thin(k), 0.8); line(k, [-0.4, -0.04, 0.4, -0.04], thin(k), 0.8);
+  body(k, circ(0.86, 0.0, 0.14), 0.8);
+  duo(k, [0.2, 0.3, 0.1, 0.6, 0.4, 0.5], 0.8);
+  k.poly([-0.7, 0.3, -0.96, 0.4, -0.7, 0.2], 0.9);
+};
+G.squid = (k) => {
+  body(k, [0, -0.98, 0.3, -0.6, 0.34, -0.1, 0.0, 0.14, -0.34, -0.1, -0.3, -0.6]);
+  duo(k, [0.1, -0.84, 0.5, -0.46, 0.34, -0.5], 0.7);
+  eyes(k, 0.15, -0.14, 0.05);
+  for (let i = -2; i <= 2; i++) line(k, [i * 0.08, 0.14, i * 0.16, 0.6, i * 0.2, 0.92], k.lw * 0.9);
+};
+G.shell = (k) => {
+  const fan = [0, 0.7, -0.76, 0.1, -0.5, -0.5, 0, -0.78, 0.5, -0.5, 0.76, 0.1];
+  body(k, fan);
+  for (const x of [-0.5, -0.25, 0, 0.25, 0.5]) line(k, [0, 0.7, x * 1.2, -0.66 + Math.abs(x) * 0.5], thin(k), 0.8);
+  k.rect(-0.22, 0.7, 0.44, 0.2, 0.9);
+};
+G.puffer = (k) => {
+  body(k, burst(0, 0, 0.92, 0.7, 14), 0.4);
+  body(k, circ(0, 0, 0.62), 0.3);
+  eyes(k, 0.24, -0.14, 0.07);
+  k.ring(0.0, 0.24, 0.07, thin(k));
+};
+// ====================== SÜRÜNGENLER ======================
+G.cobra = (k) => {
+  body(k, [0, -0.86, 0.3, -0.7, 0.44, -0.3, 0.2, -0.06, 0.1, 0.1, 0.1, 0.34, -0.1, 0.34, -0.1, 0.1, -0.2, -0.06, -0.44, -0.3, -0.3, -0.7]);
+  line(k, [0, 0.3, 0.5, 0.42, -0.5, 0.62, 0.5, 0.82, -0.2, 0.96], k.lw * 1.5);
+  eyes(k, 0.12, -0.56, 0.045);
+  line(k, [-0.08, -0.34, 0.08, -0.34], thin(k));
+};
+G.croc = (k) => {
+  body(k, [-0.96, -0.1, -0.7, -0.3, -0.3, -0.2, 0.1, -0.26, 0.2, -0.4, 0.34, -0.26, 0.96, -0.2, 0.96, 0.0, 0.3, 0.1, 0.2, 0.36, 0.0, 0.1, -0.4, 0.2, -0.7, 0.3]);
+  k.disc(0.24, -0.36, 0.04);
+  line(k, [0.4, -0.04, 0.46, 0.06, 0.54, -0.04, 0.6, 0.06, 0.7, -0.04, 0.76, 0.04, 0.86, -0.02], thin(k), 0.8);
+  for (const x of [-0.5, -0.1]) k.poly([x, -0.3, x + 0.06, -0.46, x + 0.12, -0.28], 0.9);
+};
+G.lizard = (k) => {
+  line(k, [0.7, -0.4, 0.3, -0.3, 0.0, 0.0, -0.2, 0.4, -0.6, 0.7, -0.9, 0.9], k.lw * 2.2);
+  body(k, [0.5, -0.6, 0.9, -0.4, 0.76, -0.2, 0.44, -0.26], 0.9);
+  line(k, [0.2, -0.2, 0.0, -0.46], k.lw * 1.2); line(k, [0.2, -0.2, 0.46, 0.0], k.lw * 1.2);
+  line(k, [-0.2, 0.34, -0.5, 0.2], k.lw * 1.2); line(k, [-0.2, 0.34, 0.0, 0.64], k.lw * 1.2);
+};
+G.trex = (k) => {
+  body(k, [-0.96, 0.5, -0.5, 0.1, -0.2, -0.3, 0.1, -0.5, 0.4, -0.8, 0.9, -0.8, 0.96, -0.5, 0.5, -0.4, 0.5, -0.3, 0.2, 0.1, 0.16, 0.5, 0.3, 0.9, 0.0, 0.9, -0.15, 0.5, -0.5, 0.6]);
+  k.poly([0.2, -0.3, 0.3, -0.1, 0.4, -0.14], 0.95);
+  k.disc(0.52, -0.62, 0.04, 0.0);
+  line(k, [0.5, -0.44, 0.9, -0.5], thin(k), 0.8);
+};
+G.sauropod = (k) => {
+  body(k, [-0.96, 0.3, -0.5, 0.0, -0.2, -0.1, 0.2, -0.1, 0.4, -0.4, 0.5, -0.9, 0.72, -0.9, 0.76, -0.7, 0.62, -0.6, 0.62, 0.2, 0.5, 0.2, 0.5, 0.6, 0.3, 0.6, 0.3, 0.3, -0.2, 0.3, -0.2, 0.6, -0.4, 0.6, -0.4, 0.3]);
+  k.disc(0.66, -0.8, 0.035, 0.0);
+};
+G.dragon = (k) => { // ejderha başı (ön yüz): boynuzlu, dişli
+  sym(k, [0, -0.5, 0.16, -0.5, 0.2, -0.74, 0.4, -0.98, 0.4, -0.6, 0.62, -0.5, 0.72, -0.2, 0.5, 0.08, 0.34, 0.44, 0.18, 0.7, 0, 0.8]);
+  duo(k, [-0.5, -0.1, -0.9, -0.2, -0.6, 0.06], 0.7);
+  line2(k, [0.18, -0.2, 0.4, -0.12], k.lw * 1.1);
+  eyes(k, 0.3, -0.18, 0.045);
+  k.disc(-0.08, 0.46, 0.035); k.disc(0.08, 0.46, 0.035);
+  duo(k, [-0.16, 0.66, -0.1, 0.8, -0.06, 0.66]);
+};
+G.dragon2 = (k) => { // yuvarlak yüzlü ejderha (ikinci tür)
+  sym(k, [0, -0.7, 0.2, -0.7, 0.3, -0.96, 0.5, -0.6, 0.78, -0.4, 0.82, 0.0, 0.66, 0.5, 0.3, 0.84, 0, 0.88]);
+  line2(k, [0.2, -0.3, 0.5, -0.24], k.lw * 1.1);
+  eyes(k, 0.34, -0.1, 0.07);
+  body(k, ell(0, 0.5, 0.3, 0.2), 0.6);
+  k.disc(-0.1, 0.48, 0.04); k.disc(0.1, 0.48, 0.04);
+};
+// ====================== BÖCEKLER ======================
+G.spider = (k) => {
+  body(k, ell(0, 0.18, 0.26, 0.34), 0.7);
+  body(k, circ(0, -0.28, 0.16), 0.9);
+  for (let i = 0; i < 4; i++) {
+    const y = -0.2 + i * 0.22;
+    line2(k, [0.2, y, 0.62, y - 0.34 + i * 0.04, 0.92, y + 0.1 + i * 0.12], thin(k));
+  }
+};
+G.scorpion = (k) => {
+  body(k, ell(0, 0.4, 0.26, 0.34), 0.7);
+  line(k, [0, 0.1, 0.34, -0.1, 0.4, -0.56, 0.1, -0.84, -0.1, -0.7], k.lw * 1.6);
+  k.poly([-0.1, -0.7, -0.26, -0.5, 0.0, -0.58], 0.95);
+  line2(k, [0.2, 0.4, 0.5, 0.2, 0.8, 0.4], k.lw * 1.1);
+  line2(k, [0.2, 0.6, 0.6, 0.64], thin(k));
+};
+G.bee = (k) => {
+  duo(k, [0.1, -0.1, 0.3, -0.7, 0.7, -0.5, 0.6, -0.1], 0.42);
+  body(k, ell(0, 0.28, 0.36, 0.5), 0.7);
+  line(k, [-0.34, 0.22, 0.34, 0.22], k.lw * 1.4); line(k, [-0.3, 0.5, 0.3, 0.5], k.lw * 1.4);
+  body(k, circ(0, -0.3, 0.2), 0.9);
+  k.poly([-0.04, 0.78, 0.04, 0.78, 0, 0.98]);
+};
+G.butterfly = (k) => {
+  duo(k, [0.06, -0.1, 0.5, -0.8, 0.96, -0.6, 0.8, -0.1], 0.6);
+  duo(k, [0.06, 0.0, 0.84, 0.1, 0.7, 0.7, 0.3, 0.76, 0.08, 0.3], 0.4);
+  line(k, [0, -0.5, 0, 0.6], k.lw * 1.5);
+  line2(k, [0.0, -0.5, 0.14, -0.84], thin(k));
+};
+G.ant = (k) => {
+  body(k, ell(-0.52, 0.2, 0.3, 0.22), 0.75); body(k, ell(0.0, 0.14, 0.18, 0.14), 0.75); body(k, circ(0.44, 0.0, 0.2), 0.75);
+  for (const x of [-0.08, 0.0, 0.08]) { line(k, [x, 0.2, x + (x - 0.0) * 4, 0.7, x * 7, 0.9], thin(k)); }
+  line(k, [0.56, -0.12, 0.8, -0.4], thin(k)); line(k, [0.5, -0.14, 0.62, -0.5], thin(k));
+};
+
+// ====================== YARDIMCILAR (nesneler) ======================
+const arcp = (x, y, rad, a0, a1, n = 16) => {
+  const o = [];
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n;
+    o.push(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+  }
+  return o;
+};
+/** Noktaları döndürür (rad), ölçekler, kaydırır: aletler / eğik nesneler için. */
+const T = (pts, ang = 0, s = 1, ox = 0, oy = 0) => {
+  const c = Math.cos(ang);
+  const sn = Math.sin(ang);
+  const o = [];
+  for (let i = 0; i < pts.length; i += 2) o.push(ox + (pts[i] * c - pts[i + 1] * sn) * s, oy + (pts[i] * sn + pts[i + 1] * c) * s);
+  return o;
+};
+const sp4 = (x, y, r) => [x, y - r, x + r * 0.24, y - r * 0.24, x + r, y, x + r * 0.24, y + r * 0.24, x, y + r, x - r * 0.24, y + r * 0.24, x - r, y, x - r * 0.24, y - r * 0.24];
+const cloudPts = (x, y, s) => T([-0.8, 0.3, -0.84, 0.08, -0.62, -0.12, -0.5, -0.34, -0.2, -0.44, 0.08, -0.34, 0.24, -0.16, 0.52, -0.2, 0.78, 0.04, 0.82, 0.3], 0, s, x, y);
+/** Hilal: dış daire (R) - iç daire (r2, ox kaydırmalı); sola açık dış yay. */
+const crescent = (R, off, r2, n = 26) => {
+  const ix = (R * R - r2 * r2 + off * off) / (2 * off);
+  const iy = Math.sqrt(Math.max(0, R * R - ix * ix));
+  const al = Math.atan2(iy, ix);
+  const o = [];
+  for (let i = 0; i <= n; i++) {
+    const a = al + ((TAU - 2 * al) * i) / n;
+    o.push(Math.cos(a) * R, Math.sin(a) * R);
+  }
+  const bl = Math.atan2(-iy, ix - off);
+  const bu = Math.atan2(iy, ix - off) - TAU;
+  for (let i = 1; i < n; i++) {
+    const a = bl + ((bu - bl) * i) / n;
+    o.push(off + Math.cos(a) * r2, Math.sin(a) * r2);
+  }
+  return o;
+};
+const star5 = (x, y, R) => burst(x, y, R, R * 0.42, 5);
+const ray = (k, x, y, a, r0, r1, w) => k.path([x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1], w);
+
+// ====================== ASKERİ / SİMGE NESNELER ======================
+G.anchor = (k) => {
+  k.ring(0, -0.76, 0.15, k.lw * 1.2);
+  line(k, [0, -0.6, 0, 0.8], k.lw * 1.4);
+  line(k, [-0.3, -0.38, 0.3, -0.38], k.lw * 1.4);
+  k.arc(0, 0.1, 0.68, PI * 0.08, PI * 0.92, k.lw * 1.5);
+  duo(k, [0.5, 0.34, 0.84, 0.16, 0.68, 0.52]);
+};
+G.helmet = (k) => {
+  body(k, [...arcp(0, 0.2, 0.78, PI, TAU, 14), 0.78, 0.2], 0.4);
+  body(k, [-0.94, 0.2, 0.94, 0.2, 0.84, 0.46, -0.84, 0.46], 0.7);
+  k.poly(star5(0, -0.2, 0.2));
+  line(k, [-0.5, 0.46, -0.5, 0.8], thin(k)); line(k, [0.5, 0.46, 0.5, 0.8], thin(k));
+};
+G.compass = (k) => {
+  k.ring(0, 0, 0.82, k.lw * 1.2);
+  for (let i = 0; i < 4; i++) ray(k, 0, 0, (i * PI) / 2, 0.66, 0.82, thin(k));
+  k.poly([-0.16, 0, 0, -0.62, 0.16, 0]);
+  k.poly([-0.16, 0, 0, 0.62, 0.16, 0], 0.4);
+  k.disc(0, 0, 0.07, 0.0);
+};
+G.bow = (k) => {
+  k.arc(0.42, 0, 0.88, PI * 0.62, PI * 1.38, k.lw * 1.5);
+  line(k, [0.15, -0.72, 0.15, 0.72], thin(k), 0.85);
+  line(k, [-0.7, 0, 0.8, 0], k.lw * 1.1);
+  k.poly([0.96, 0, 0.7, -0.14, 0.7, 0.14]);
+  line(k, [-0.7, 0, -0.84, -0.16], thin(k)); line(k, [-0.7, 0, -0.84, 0.16], thin(k));
+  line(k, [-0.56, 0, -0.7, -0.16], thin(k)); line(k, [-0.56, 0, -0.7, 0.16], thin(k));
+};
+G.trident = (k) => {
+  line(k, [-0.42, -0.74, -0.42, -0.3, -0.2, -0.08, 0.2, -0.08, 0.42, -0.3, 0.42, -0.74], k.lw * 1.2);
+  line(k, [0, -0.7, 0, 0.96], k.lw * 1.4);
+  k.poly([-0.5, -0.7, -0.42, -1.0, -0.34, -0.7]); k.poly([-0.09, -0.7, 0, -1.04, 0.09, -0.7]); k.poly([0.34, -0.7, 0.42, -1.0, 0.5, -0.7]);
+};
+G.ribbonmedal = (k) => { // madalya + şerit
+  duo(k, [-0.1, -0.96, -0.5, -0.96, -0.1, -0.1, 0.12, -0.1], 0.8);
+  body(k, circ(0, 0.3, 0.5), 0.4);
+  k.ring(0, 0.3, 0.36, thin(k), 0.7);
+  k.poly(star5(0, 0.3, 0.28));
+};
+G.radar = (k) => {
+  body(k, [...arcp(-0.05, -0.1, 0.62, PI * 0.06, PI * 0.94, 14)], 0.5);
+  line(k, [-0.05, -0.1, 0.3, -0.62], thin(k)); k.disc(0.3, -0.64, 0.07);
+  line(k, [-0.05, 0.5, -0.05, 0.82], k.lw * 1.2); k.rect(-0.4, 0.82, 0.7, 0.12);
+  k.arc(0.3, -0.64, 0.26, -PI * 0.5, PI * 0.1, thin(k), 0.9); k.arc(0.3, -0.64, 0.46, -PI * 0.5, PI * 0.1, thin(k), 0.7);
+};
+G.volcano = (k) => {
+  body(k, [-0.98, 0.82, -0.3, -0.3, 0.3, -0.3, 0.98, 0.82]);
+  k.poly([-0.3, -0.3, 0.3, -0.3, 0.16, -0.2, 0.0, -0.34, -0.16, -0.2], 0.9);
+  k.poly([-0.1, -0.34, -0.2, -0.78, 0.0, -0.56, 0.1, -0.96, 0.18, -0.5, 0.26, -0.34], 0.85);
+  k.disc(-0.5, -0.66, 0.1, 0.55); k.disc(0.5, -0.74, 0.14, 0.45);
+  line(k, [0, -0.2, -0.1, 0.3, 0.1, 0.6], thin(k), 0.8);
+};
+G.rocket = (k) => {
+  body(k, [0, -0.98, 0.24, -0.5, 0.26, 0.4, -0.26, 0.4, -0.24, -0.5]);
+  duo(k, [0.26, 0.0, 0.64, 0.64, 0.26, 0.5], 0.8);
+  k.ring(0, -0.2, 0.12, thin(k)); k.disc(0, -0.2, 0.05);
+  k.poly([-0.16, 0.5, 0, 0.98, 0.16, 0.5], 0.9);
+};
+G.tornado = (k) => {
+  const ws = [0.92, 0.74, 0.58, 0.42, 0.26];
+  ws.forEach((w, i) => { const y = -0.76 + i * 0.4; k.path([-w + (i % 2) * 0.1, y, w + (i % 2) * 0.1, y], k.lw * 1.7); });
+  line(k, [0.0, 0.64, 0.1, 0.92], k.lw * 1.4);
+};
+G.comet = (k) => {
+  k.poly([0.34, 0.14, -0.9, -0.86, -0.4, -0.08], 0.5);
+  k.poly([0.1, 0.34, -0.9, -0.5, -0.1, 0.0], 0.35);
+  k.poly([0.4, 0.4, -0.4, 0.96, 0.0, 0.5], 0.4);
+  body(k, circ(0.44, 0.44, 0.3), 0.7);
+};
+G.invader = (k) => {
+  const rows = ['..#.....#..', '...#...#...', '..#######..', '.##.###.##.', '###########', '#.#######.#', '#.#.....#.#', '...##.##...'];
+  const cw = 1.84 / 11;
+  rows.forEach((row, r) => { for (let c = 0; c < 11; c++) if (row[c] === '#') k.rect(-0.92 + c * cw, -0.62 + r * cw, cw + 0.005, cw + 0.005, 0.95); });
+};
+G.ghost = (k) => {
+  body(k, [...arcp(0, -0.2, 0.62, PI, TAU, 14), 0.62, 0.82, 0.4, 0.62, 0.2, 0.82, 0, 0.62, -0.2, 0.82, -0.4, 0.62, -0.62, 0.82]);
+  eyes(k, 0.24, -0.26, 0.08);
+  body(k, ell(0, 0.12, 0.1, 0.14), 0.9);
+};
+G.wave = (k) => {
+  for (let j = 0; j < 3; j++) {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const x = -0.92 + (1.84 * i) / 16; pts.push(x, -0.5 + j * 0.46 + Math.sin(i * 0.9 + j * 1.3) * 0.18); }
+    line(k, pts, k.lw * 1.5, 1 - j * 0.18);
+  }
+};
+G.satellite = (k) => {
+  body(k, [-0.2, -0.2, 0.2, -0.2, 0.2, 0.2, -0.2, 0.2], 0.7);
+  for (const s of [-1, 1]) {
+    k.box(s > 0 ? 0.3 : -0.92, -0.26, 0.62, 0.52, thin(k));
+    k.rect(s > 0 ? 0.3 : -0.92, -0.26, 0.62, 0.52, 0.3);
+    line(k, [s * 0.2, 0, s * 0.3, 0], thin(k));
+    line(k, [s * 0.61, -0.26, s * 0.61, 0.26], thin(k), 0.8);
+  }
+  line(k, [0, -0.2, 0.2, -0.62], thin(k)); k.disc(0.22, -0.66, 0.08);
+  k.arc(0.22, -0.66, 0.24, -PI * 0.5, 0, thin(k), 0.8);
+};
+G.gem = (k) => {
+  body(k, [-0.92, -0.28, -0.5, -0.8, 0.5, -0.8, 0.92, -0.28, 0, 0.94]);
+  line(k, [-0.92, -0.28, 0.92, -0.28], thin(k), 0.9);
+  line(k, [-0.5, -0.8, -0.26, -0.28, 0, 0.94], thin(k), 0.9);
+  line(k, [0.5, -0.8, 0.26, -0.28, 0, 0.94], thin(k), 0.9);
+};
+G.trophy = (k) => {
+  body(k, [-0.52, -0.82, 0.52, -0.82, 0.46, -0.1, 0.2, 0.2, -0.2, 0.2, -0.46, -0.1]);
+  k.arc(-0.54, -0.5, 0.28, PI * 0.5, PI * 1.5, k.lw); k.arc(0.54, -0.5, 0.28, -PI * 0.5, PI * 0.5, k.lw);
+  k.rect(-0.08, 0.2, 0.16, 0.4); k.rect(-0.42, 0.6, 0.84, 0.22);
+  k.poly(star5(0, -0.42, 0.18));
+};
+G.galaxy = (k) => {
+  for (let arm = 0; arm < 2; arm++) {
+    const pts = [];
+    for (let i = 0; i <= 26; i++) { const t = i / 26; const a = arm * PI + t * 4.2; const rr = 0.1 + t * 0.82; pts.push(Math.cos(a) * rr, Math.sin(a) * rr * 0.9); }
+    line(k, pts, k.lw * 1.3, 0.9);
+  }
+  k.disc(0, 0, 0.12);
+  for (const [x, y] of [[-0.7, -0.7], [0.74, -0.5], [0.6, 0.74], [-0.6, 0.7]]) k.disc(x, y, 0.04, 0.8);
+};
+G.planet = (k) => {
+  body(k, circ(0, 0, 0.5), 0.45);
+  k.ellipse(0, 0, 0.98, 0.3, -0.42, k.lw * 1.1);
+};
+G.medal1 = (k) => { // birincilik madalyası
+  duo(k, [-0.1, -0.96, -0.5, -0.96, -0.1, -0.1, 0.12, -0.1], 0.8);
+  body(k, circ(0, 0.3, 0.5), 0.4);
+  line(k, [-0.12, 0.2, 0.06, 0.1, 0.06, 0.5], k.lw * 1.2);
+};
+G.bomb = (k) => {
+  body(k, circ(-0.1, 0.2, 0.62), 0.6);
+  body(k, [0.18, -0.38, 0.4, -0.58, 0.28, -0.26], 0.9);
+  line(k, [0.34, -0.5, 0.54, -0.72, 0.74, -0.6], k.lw);
+  k.poly(burst(0.8, -0.62, 0.16, 0.07, 4), 0.95);
+  k.arc(-0.1, 0.2, 0.42, PI * 1.05, PI * 1.45, thin(k), 0.8);
+};
+G.fleur = (k) => {
+  body(k, [0, -0.96, 0.24, -0.52, 0.18, -0.06, 0, 0.14, -0.18, -0.06, -0.24, -0.52]);
+  duo(k, [0.14, -0.1, 0.52, -0.58, 0.86, -0.32, 0.8, 0.08, 0.46, 0.18, 0.2, 0.16], 0.9);
+  k.rect(-0.55, 0.2, 1.1, 0.14);
+  duo(k, [0.08, 0.38, 0.44, 0.58, 0.18, 0.96, 0.1, 0.7]);
+  k.poly([-0.07, 0.38, 0.07, 0.38, 0.06, 0.96, -0.06, 0.96]);
+};
+G.hexgem = (k) => {
+  const h = burst(0, 0, 0.92, 0.92, 3, -PI / 2);
+  body(k, [0, -0.94, 0.82, -0.47, 0.82, 0.47, 0, 0.94, -0.82, 0.47, -0.82, -0.47]);
+  body(k, [0, -0.5, 0.44, 0, 0, 0.5, -0.44, 0], 0.6);
+  k.disc(0, 0, 0.1);
+  void h;
+};
+G.map = (k) => {
+  body(k, [-0.92, -0.62, -0.3, -0.84, 0.3, -0.62, 0.92, -0.84, 0.92, 0.62, 0.3, 0.84, -0.3, 0.62, -0.92, 0.84]);
+  line(k, [-0.3, -0.84, -0.3, 0.62], thin(k), 0.8); line(k, [0.3, -0.62, 0.3, 0.84], thin(k), 0.8);
+  line(k, [-0.7, 0.3, -0.5, -0.1, -0.1, 0.1, 0.1, -0.3, 0.5, -0.1], thin(k), 0.9);
+  line(k, [0.46, 0.2, 0.7, 0.44], thin(k)); line(k, [0.7, 0.2, 0.46, 0.44], thin(k));
+};
+G.horn = (k) => {
+  body(k, [0.96, -0.56, 0.96, 0.56, 0.3, 0.16, 0.3, -0.16], 0.55);
+  k.ring(-0.28, 0.08, 0.42, k.lw * 1.3);
+  line(k, [0.14, 0.04, 0.3, 0], k.lw * 1.2);
+  k.disc(-0.78, 0.2, 0.09);
+  line(k, [-0.7, 0.1, -0.64, 0.05], thin(k));
+};
+G.banner = (k) => {
+  line(k, [-0.7, -0.96, -0.7, 0.96], k.lw * 1.3);
+  body(k, [-0.7, -0.8, -0.2, -0.9, 0.3, -0.7, 0.92, -0.8, 0.92, 0.0, 0.3, 0.1, -0.2, -0.04, -0.7, 0.06], 0.7);
+  k.disc(-0.7, -0.96, 0.07);
+};
+G.bridge = (k) => {
+  line(k, [-0.98, 0.34, 0.98, 0.34], k.lw * 1.4);
+  k.rect(-0.5, -0.6, 0.12, 1.0); k.rect(0.38, -0.6, 0.12, 1.0);
+  line(k, [-0.98, 0.3, -0.72, 0.0, -0.44, -0.6], thin(k));
+  line(k, [-0.44, -0.6, -0.2, -0.2, 0, -0.1, 0.2, -0.2, 0.44, -0.6], thin(k));
+  line(k, [0.44, -0.6, 0.72, 0.0, 0.98, 0.3], thin(k));
+  for (const x of [-0.2, 0, 0.2]) line(k, [x, x === 0 ? -0.1 : -0.2, x, 0.34], thin(k), 0.7);
+  line(k, [-0.9, 0.7, -0.5, 0.62, -0.1, 0.7, 0.3, 0.62, 0.7, 0.7, 0.96, 0.64], thin(k), 0.8);
+};
+G.telescope = (k) => {
+  body(k, T([-0.3, -0.3, 0.6, -0.3, 0.6, 0.3, -0.3, 0.3], -0.5, 1, -0.05, -0.2), 0.5);
+  body(k, T([0.6, -0.36, 0.92, -0.42, 0.92, 0.42, 0.6, 0.36], -0.5, 1, -0.05, -0.2), 0.7);
+  body(k, T([-0.8, -0.18, -0.3, -0.2, -0.3, 0.2, -0.8, 0.18], -0.5, 1, -0.05, -0.2), 0.4);
+  line(k, [-0.1, 0.1, -0.4, 0.92], k.lw); line(k, [-0.1, 0.1, 0.3, 0.92], k.lw); line(k, [-0.1, 0.1, -0.08, 0.92], k.lw);
+};
+G.scroll = (k) => {
+  body(k, [-0.6, -0.6, 0.6, -0.6, 0.6, 0.6, -0.6, 0.6], 0.3);
+  body(k, ell(0, -0.64, 0.74, 0.16), 0.7); body(k, ell(0, 0.64, 0.74, 0.16), 0.7);
+  for (const y of [-0.3, -0.05, 0.2, 0.42]) line(k, [-0.4, y, 0.4 - (y > 0.3 ? 0.3 : 0), y], thin(k), 0.85);
+};
+G.citadel = (k) => {
+  [[0.96, 0.5], [0.7, 0.08], [0.44, -0.34]].forEach(([w, y]) => {
+    body(k, [-w, y, -w + 0.2, y - 0.22, w - 0.2, y - 0.22, w, y], 0.8);
+    body(k, [-w + 0.18, y, w - 0.18, y, w - 0.18, y + 0.34, -w + 0.18, y + 0.34], 0.3);
+  });
+  line(k, [0, -0.56, 0, -0.96], thin(k));
+  k.rect(-0.1, 0.68, 0.2, 0.26);
+};
+G.bugle = (k) => {
+  body(k, [0.4, -0.16, 0.98, -0.6, 0.98, 0.6, 0.4, 0.16], 0.6);
+  k.rect(-0.62, -0.1, 1.04, 0.2);
+  k.ring(-0.16, 0.34, 0.26, k.lw);
+  k.disc(-0.82, 0, 0.1);
+  for (const x of [-0.1, 0.1, 0.3]) { line(k, [x, -0.1, x, -0.36], thin(k)); k.disc(x, -0.4, 0.05); }
+};
+G.column = (k) => {
+  body(k, [-0.94, -0.42, 0, -0.94, 0.94, -0.42], 0.5);
+  k.rect(-0.94, -0.36, 1.88, 0.12);
+  for (const x of [-0.74, -0.28, 0.18, 0.64]) k.rect(x, -0.18, 0.14, 0.78, 0.9);
+  k.rect(-0.96, 0.66, 1.92, 0.26);
+};
+G.glowstar = (k) => {
+  k.poly(star5(-0.1, 0.05, 0.78), 0.9);
+  k.poly(sp4(0.72, -0.7, 0.2)); k.poly(sp4(0.7, 0.7, 0.14), 0.8); k.poly(sp4(-0.8, -0.72, 0.12), 0.8);
+};
+G.seal = (k) => {
+  sym(k, [0, -0.94, 0.72, -0.7, 0.72, 0.1, 0.4, 0.6, 0, 0.96]);
+  line(k, [-0.4, -0.2, 0, -0.5, 0.4, -0.2], k.lw * 1.3); line(k, [-0.4, 0.1, 0, -0.2, 0.4, 0.1], k.lw * 1.3); line(k, [-0.4, 0.4, 0, 0.1, 0.4, 0.4], k.lw * 1.3, 0.7);
+};
+G.moai = (k) => {
+  sym(k, [0, -0.96, 0.42, -0.96, 0.5, -0.4, 0.44, 0.5, 0.34, 0.96, 0, 0.96]);
+  k.rect(-0.46, -0.44, 0.92, 0.14, 0.9);
+  k.poly([-0.08, -0.26, 0.08, -0.26, 0.15, 0.2, -0.15, 0.2], 0.8);
+  line(k, [-0.28, 0.5, 0.28, 0.5], k.lw * 1.2);
+  eyes(k, 0.24, -0.18, 0.06);
+};
+G.medal2 = (k) => { // spor madalyası
+  duo(k, [-0.1, -0.96, -0.46, -0.96, -0.12, -0.12, 0.16, -0.12], 0.6);
+  body(k, circ(0, 0.3, 0.5), 0.45);
+  k.poly(star5(0, 0.3, 0.3), 0.9);
+};
+G.mask = (k) => {
+  sym(k, [0, -0.86, 0.6, -0.74, 0.74, -0.04, 0.5, 0.64, 0, 0.94]);
+  duo(k, [-0.46, -0.3, -0.14, -0.34, -0.12, -0.12, -0.44, -0.1], 0.9);
+  k.arc(0, 0.2, 0.34, PI * 0.12, PI * 0.88, k.lw * 1.3);
+  line(k, [-0.24, -0.5, -0.5, -0.62], thin(k)); line(k, [0.24, -0.5, 0.5, -0.62], thin(k));
+};
+
+// ====================== DOĞA / HAVA / GÖK ======================
+G.moon = (k) => { body(k, T(crescent(0.9, 0.5, 0.74), -0.5), 0.55); k.poly(sp4(0.52, -0.5, 0.13), 0.9); };
+G.sun = (k) => {
+  body(k, circ(0, 0, 0.38), 0.6);
+  for (let i = 0; i < 12; i++) ray(k, 0, 0, (TAU * i) / 12, 0.58, i % 2 ? 0.78 : 0.94, k.lw * 1.2);
+};
+G.snowflake = (k) => {
+  for (let i = 0; i < 6; i++) {
+    const a = (TAU * i) / 6;
+    ray(k, 0, 0, a, 0, 0.92, k.lw);
+    for (const d of [0.5, 0.75]) {
+      const bx = Math.cos(a) * d; const by = Math.sin(a) * d;
+      k.path([bx, by, bx + Math.cos(a + 0.8) * 0.2, by + Math.sin(a + 0.8) * 0.2], thin(k));
+      k.path([bx, by, bx + Math.cos(a - 0.8) * 0.2, by + Math.sin(a - 0.8) * 0.2], thin(k));
+    }
+  }
+  k.disc(0, 0, 0.1);
+};
+G.flame = (k) => {
+  body(k, [0.05, -0.98, 0.34, -0.5, 0.62, -0.08, 0.64, 0.42, 0.34, 0.86, 0, 0.96, -0.34, 0.86, -0.62, 0.42, -0.5, -0.04, -0.3, -0.16, -0.2, -0.52], 0.5);
+  k.poly([0, 0.1, 0.22, 0.42, 0.14, 0.78, 0, 0.84, -0.16, 0.78, -0.22, 0.42], 0.9);
+};
+G.bolt = (k) => { body(k, [0.3, -0.98, -0.52, 0.14, -0.06, 0.14, -0.3, 0.98, 0.52, -0.18, 0.06, -0.18], 0.9); };
+G.castle = (k) => {
+  body(k, [-0.92, 0.9, -0.92, -0.2, -0.78, -0.2, -0.78, -0.34, -0.62, -0.34, -0.62, -0.2, -0.5, -0.2, -0.5, 0.9], 0.5);
+  body(k, [0.5, 0.9, 0.5, -0.2, 0.62, -0.2, 0.62, -0.34, 0.78, -0.34, 0.78, -0.2, 0.92, -0.2, 0.92, 0.9], 0.5);
+  body(k, [-0.38, 0.9, -0.38, -0.5, -0.24, -0.5, -0.24, -0.66, -0.08, -0.66, -0.08, -0.5, 0.08, -0.5, 0.08, -0.66, 0.24, -0.66, 0.24, -0.5, 0.38, -0.5, 0.38, 0.9], 0.55);
+  body(k, [-0.12, 0.9, -0.12, 0.5, 0, 0.38, 0.12, 0.5, 0.12, 0.9], 0.9);
+  line(k, [0, -0.66, 0, -0.96], thin(k)); k.poly([0, -0.96, 0.3, -0.86, 0, -0.76], 0.9);
+};
+G.cactus = (k) => {
+  body(k, [-0.2, 0.94, -0.2, -0.62, -0.12, -0.86, 0.12, -0.86, 0.2, -0.62, 0.2, 0.94], 0.5);
+  line(k, [-0.2, 0.3, -0.6, 0.3, -0.6, -0.28], k.lw * 2.4);
+  line(k, [0.2, 0.1, 0.6, 0.1, 0.6, -0.5], k.lw * 2.4);
+  line(k, [0, -0.7, 0, 0.8], thin(k), 0.6);
+};
+G.mountain = (k) => {
+  body(k, [-0.98, 0.8, -0.4, -0.5, -0.12, -0.1, 0.3, -0.76, 0.98, 0.8]);
+  k.poly([-0.4, -0.5, -0.56, -0.2, -0.4, -0.3, -0.26, -0.2], 0.95); k.poly([0.3, -0.76, 0.1, -0.34, 0.3, -0.46, 0.46, -0.34], 0.95);
+};
+G.bell = (k) => {
+  body(k, [-0.7, 0.56, -0.58, 0.46, -0.52, -0.1, -0.36, -0.58, 0, -0.72, 0.36, -0.58, 0.52, -0.1, 0.58, 0.46, 0.7, 0.56]);
+  k.rect(-0.76, 0.56, 1.52, 0.12, 0.9);
+  k.disc(0, 0.82, 0.13); k.disc(0, -0.82, 0.08);
+};
+G.key = (k) => {
+  k.ring(-0.52, -0.1, 0.34, k.lw * 1.7);
+  line(k, [-0.18, -0.1, 0.92, -0.1], k.lw * 1.5);
+  k.rect(0.5, -0.1, 0.12, 0.36); k.rect(0.74, -0.1, 0.12, 0.26);
+  k.disc(-0.52, -0.1, 0.08, 0.7);
+};
+G.brick = (k) => {
+  for (let r = 0; r < 4; r++) {
+    const off = r % 2 ? 0.32 : 0;
+    for (let c = -1; c < 3; c++) {
+      const x = -0.9 + c * 0.64 + off; const w = 0.58;
+      const x0 = Math.max(-0.92, x); const x1 = Math.min(0.92, x + w);
+      if (x1 - x0 > 0.12) k.box(x0, -0.82 + r * 0.43, x1 - x0, 0.38, thin(k));
+    }
+  }
+  k.rect(-0.9, -0.8, 0.58, 0.34, 0.3);
+};
+G.tent = (k) => {
+  body(k, [-0.96, 0.82, 0, -0.74, 0.96, 0.82]);
+  k.poly([-0.26, 0.82, 0, 0.1, 0.26, 0.82], 0.95);
+  line(k, [0, -0.74, 0, -0.96], thin(k)); line(k, [-0.96, 0.82, 0.96, 0.82], k.lw * 1.2);
+};
+G.wheat = (k) => {
+  line(k, [0, 0.96, 0, -0.1], k.lw * 1.1);
+  for (let i = 0; i < 4; i++) {
+    const y = -0.2 - i * 0.2;
+    body(k, ell(-0.2, y, 0.24, 0.09, 12, -0.55), 0.7); body(k, ell(0.2, y, 0.24, 0.09, 12, 0.55), 0.7);
+  }
+  body(k, ell(0, -0.96, 0.09, 0.22, 12), 0.8);
+};
+G.leaf = (k) => {
+  body(k, [-0.7, 0.66, -0.5, -0.1, -0.1, -0.7, 0.5, -0.9, 0.9, -0.5, 0.7, 0.1, 0.1, 0.5, -0.5, 0.8]);
+  line(k, [-0.86, 0.86, 0.5, -0.5], thin(k), 0.9);
+  line(k, [-0.2, 0.2, -0.3, -0.3], thin(k), 0.7); line(k, [0.1, -0.1, 0.5, 0.1], thin(k), 0.7);
+};
+G.magnet = (k) => {
+  line(k, [-0.5, -0.5, -0.5, 0.1], k.lw * 3.4);
+  line(k, [0.5, -0.5, 0.5, 0.1], k.lw * 3.4);
+  k.arc(0, 0.1, 0.5, 0, PI, k.lw * 3.4);
+  k.rect(-0.7, -0.9, 0.4, 0.34, 0.95); k.rect(0.3, -0.9, 0.4, 0.34, 0.95);
+};
+G.wrench = (k) => {
+  const A = 0.78;
+  body(k, T([-0.14, -0.1, 0.14, -0.1, 0.14, 0.96, -0.14, 0.96], A), 0.5);
+  body(k, T([-0.14, -0.1, -0.4, -0.3, -0.42, -0.76, -0.16, -0.96, -0.16, -0.6, 0, -0.5, 0.16, -0.6, 0.16, -0.96, 0.42, -0.76, 0.4, -0.3, 0.14, -0.1], A), 0.7);
+};
+G.pickaxe = (k) => {
+  const A = 0.6;
+  line(k, T([0, -0.3, 0, 0.96], A), k.lw * 1.8);
+  body(k, T([-0.96, -0.2, -0.6, -0.62, 0, -0.72, 0.6, -0.62, 0.96, -0.2, 0.6, -0.4, 0, -0.46, -0.6, -0.4], A), 0.8);
+};
+G.pine = (k) => {
+  body(k, [-0.54, -0.18, 0, -0.96, 0.54, -0.18], 0.5);
+  body(k, [-0.68, 0.22, 0, -0.52, 0.68, 0.22], 0.5);
+  body(k, [-0.82, 0.62, 0, -0.1, 0.82, 0.62], 0.5);
+  k.rect(-0.1, 0.62, 0.2, 0.32);
+};
+G.palm = (k) => {
+  line(k, [0.0, 0.96, 0.1, 0.4, 0.04, -0.1, 0.16, -0.5], k.lw * 1.8);
+  for (const [dx, dy] of [[-0.8, -0.1], [-0.6, -0.55], [0.2, -0.85], [0.8, -0.15], [0.7, -0.55]]) line(k, [0.16, -0.5, 0.16 + dx * 0.5, -0.5 + dy * 0.2 - 0.25, 0.16 + dx, -0.5 + dy * 0.6 + 0.35], k.lw * 1.2);
+  k.disc(0.08, -0.46, 0.08); k.disc(0.24, -0.44, 0.08);
+};
+G.maple = (k) => {
+  body(k, [0, -0.96, 0.18, -0.6, 0.4, -0.7, 0.36, -0.3, 0.7, -0.4, 0.62, -0.1, 0.92, 0.0, 0.5, 0.3, 0.56, 0.5, 0.12, 0.42, 0.08, 0.66, -0.08, 0.66, -0.12, 0.42, -0.56, 0.5, -0.5, 0.3, -0.92, 0.0, -0.62, -0.1, -0.7, -0.4, -0.36, -0.3, -0.4, -0.7, -0.18, -0.6], 0.5);
+  line(k, [0, 0.4, 0, 0.96], k.lw * 1.2);
+};
+G.sunflower = (k) => {
+  body(k, burst(0, -0.18, 0.74, 0.46, 12), 0.5);
+  body(k, circ(0, -0.18, 0.26), 0.9);
+  line(k, [0, 0.3, 0, 0.96], k.lw * 1.3);
+  body(k, [0, 0.72, 0.5, 0.5, 0.2, 0.84], 0.7); body(k, [0, 0.66, -0.44, 0.44, -0.2, 0.78], 0.7);
+};
+G.nutbolt = (k) => {
+  body(k, [-0.34, -0.9, 0.34, -0.9, 0.34, -0.5, -0.34, -0.5], 0.7);
+  body(k, [-0.2, -0.5, 0.2, -0.5, 0.2, 0.9, -0.2, 0.9], 0.3);
+  for (let i = 0; i < 6; i++) line(k, [-0.2, -0.3 + i * 0.2, 0.2, -0.2 + i * 0.2], thin(k), 0.85);
+};
+G.pin = (k) => {
+  body(k, [0, 0.96, ...arcp(0, -0.28, 0.54, PI * 0.72, PI * 2.28, 18)]);
+  k.disc(0, -0.28, 0.2);
+};
+G.evileye = (k) => {
+  k.ring(0, 0, 0.92, k.lw * 1.2);
+  k.disc(0, 0, 0.78, 0.35);
+  k.ring(0, 0, 0.5, k.lw * 1.2);
+  k.disc(0, 0, 0.2);
+};
+G.hammer = (k) => {
+  const A = 0.6;
+  body(k, T([-0.1, -0.3, 0.1, -0.3, 0.1, 0.96, -0.1, 0.96], A), 0.5);
+  body(k, T([-0.62, -0.88, 0.62, -0.88, 0.62, -0.32, -0.62, -0.32], A), 0.9);
+};
+G.axe = (k) => {
+  const A = 0.55;
+  line(k, T([0, -0.7, 0, 0.96], A), k.lw * 1.8);
+  body(k, T([0.04, -0.82, 0.62, -0.96, 0.82, -0.5, 0.64, -0.06, 0.04, -0.2], A), 0.8);
+};
+G.lantern = (k) => {
+  k.rect(-0.3, -0.84, 0.6, 0.12); k.rect(-0.3, 0.7, 0.6, 0.12);
+  body(k, ell(0, 0, 0.62, 0.7, 24), 0.5);
+  line(k, [-0.3, -0.58, -0.38, 0.0, -0.3, 0.58], thin(k), 0.8); line(k, [0.3, -0.58, 0.38, 0.0, 0.3, 0.58], thin(k), 0.8);
+  line(k, [0, -0.7, 0, 0.7], thin(k), 0.8);
+  line(k, [0, 0.82, 0, 0.98], k.lw);
+};
+G.pickhammer = (k) => { // çapraz çekiç + kazma
+  G.hammer(k);
+  const A = -0.6;
+  line(k, T([0, -0.3, 0, 0.96], A), k.lw * 1.8);
+  body(k, T([-0.9, -0.2, -0.5, -0.6, 0, -0.7, 0.5, -0.6, 0.9, -0.2, 0.5, -0.4, 0, -0.46, -0.5, -0.4], A), 0.8);
+};
+G.tools = (k) => { // çapraz çekiç + anahtar
+  G.hammer(k);
+  const A = -0.78;
+  body(k, T([-0.14, -0.1, 0.14, -0.1, 0.14, 0.96, -0.14, 0.96], A), 0.5);
+  body(k, T([-0.14, -0.1, -0.4, -0.3, -0.42, -0.76, -0.16, -0.96, -0.16, -0.6, 0, -0.5, 0.16, -0.6, 0.16, -0.96, 0.42, -0.76, 0.4, -0.3, 0.14, -0.1], A), 0.7);
+};
+G.dynamite = (k) => {
+  const A = 0.45;
+  body(k, T([-0.24, -0.5, 0.24, -0.5, 0.24, 0.8, -0.24, 0.8], A), 0.6);
+  line(k, T([-0.24, -0.34, 0.24, -0.34], A), thin(k)); line(k, T([-0.24, 0.64, 0.24, 0.64], A), thin(k));
+  line(k, T([0, -0.5, 0.1, -0.7, 0.34, -0.8], A), k.lw);
+  k.poly(burst(0.5, -0.78, 0.2, 0.08, 4), 0.95);
+};
+G.glove = (k) => {
+  body(k, [-0.5, -0.3, -0.4, -0.8, 0.1, -0.92, 0.6, -0.72, 0.7, -0.2, 0.62, 0.2, 0.46, 0.34, 0.4, 0.5, -0.44, 0.5, -0.5, 0.1], 0.5);
+  body(k, ell(-0.52, 0.0, 0.18, 0.26, 12, 0.2), 0.8);
+  body(k, [-0.46, 0.5, 0.42, 0.5, 0.46, 0.94, -0.42, 0.94], 0.9);
+  line(k, [0.5, -0.1, 0.1, -0.12], thin(k), 0.8);
+};
+G.canoe = (k) => {
+  body(k, [-0.98, -0.06, -0.5, 0.36, 0.5, 0.36, 0.98, -0.06, 0.5, 0.12, -0.5, 0.12], 0.7);
+  line(k, [-0.4, -0.7, 0.4, 0.2], k.lw * 1.3);
+  body(k, [0.32, -0.04, 0.5, -0.12, 0.26, 0.3, 0.1, 0.22], 0.85);
+  line(k, [-0.8, 0.7, -0.4, 0.62, 0, 0.7, 0.4, 0.62, 0.8, 0.7], thin(k), 0.8);
+};
+G.sailboat = (k) => {
+  body(k, [-0.8, 0.46, 0.8, 0.46, 0.46, 0.8, -0.46, 0.8], 0.7);
+  line(k, [0, -0.92, 0, 0.46], k.lw);
+  body(k, [0.08, -0.88, 0.08, 0.34, 0.74, 0.34], 0.7);
+  body(k, [-0.08, -0.5, -0.08, 0.34, -0.56, 0.34], 0.5);
+};
+G.ship = (k) => {
+  body(k, [-0.98, 0.14, 0.98, 0.14, 0.7, 0.74, -0.7, 0.74], 0.7);
+  body(k, [-0.5, -0.46, 0.5, -0.46, 0.5, 0.14, -0.5, 0.14], 0.4);
+  body(k, [-0.1, -0.86, 0.3, -0.86, 0.3, -0.46, -0.1, -0.46], 0.7);
+  for (const x of [-0.3, -0.05, 0.2, 0.42]) k.disc(x, -0.18, 0.06);
+  line(k, [-0.9, 0.9, -0.5, 0.84, -0.1, 0.9, 0.3, 0.84, 0.7, 0.9], thin(k), 0.8);
+};
+G.airplane = (k) => {
+  body(k, T([0, -0.96, 0.1, -0.6, 0.1, -0.1, 0.94, 0.42, 0.94, 0.58, 0.1, 0.32, 0.1, 0.72, 0.36, 0.86, 0.36, 0.98, 0, 0.9, -0.36, 0.98, -0.36, 0.86, -0.1, 0.72, -0.1, 0.32, -0.94, 0.58, -0.94, 0.42, -0.1, -0.1, -0.1, -0.6], 0.7, 0.96), 0.6);
+};
+G.heli = (k) => {
+  body(k, ell(-0.1, 0.1, 0.5, 0.36), 0.6);
+  body(k, [0.3, 0.0, 0.96, -0.1, 0.96, 0.08, 0.3, 0.2], 0.8);
+  line(k, [-0.9, -0.5, 0.7, -0.5], k.lw * 1.2); line(k, [-0.1, -0.5, -0.1, -0.24], k.lw);
+  line(k, [0.9, -0.32, 0.9, 0.2], thin(k));
+  line(k, [-0.56, 0.62, 0.32, 0.62], k.lw); line(k, [-0.3, 0.44, -0.4, 0.62], thin(k)); line(k, [0.1, 0.44, 0.2, 0.62], thin(k));
+  body(k, [-0.5, 0.0, -0.2, -0.16, -0.2, 0.1, -0.5, 0.2], 0.9);
+};
+G.train = (k) => {
+  body(k, [-0.96, -0.2, 0.2, -0.2, 0.2, 0.56, -0.96, 0.56], 0.5);
+  body(k, [0.2, -0.56, 0.9, -0.56, 0.9, 0.56, 0.2, 0.56], 0.5);
+  body(k, [-0.82, -0.2, -0.62, -0.2, -0.62, -0.7, -0.82, -0.7], 0.9);
+  k.rect(-0.4, -0.5, 0.2, 0.3, 0.9);
+  k.box(0.34, -0.38, 0.4, 0.3, thin(k));
+  for (const x of [-0.7, -0.3, 0.1, 0.62]) k.ring(x, 0.66, 0.18, thin(k));
+  line(k, [-0.96, 0.8, 0.96, 0.8], thin(k), 0.8);
+};
+G.motorbike = (k) => {
+  k.ring(-0.58, 0.38, 0.34, k.lw * 1.2); k.ring(0.62, 0.38, 0.34, k.lw * 1.2);
+  line(k, [-0.58, 0.38, -0.2, -0.1, 0.34, -0.1, 0.62, 0.38], k.lw * 1.2);
+  body(k, [-0.4, -0.12, 0.2, -0.12, 0.24, -0.4, -0.2, -0.4], 0.9);
+  line(k, [0.34, -0.1, 0.4, -0.5, 0.6, -0.6], k.lw * 1.2);
+  body(k, [-0.2, 0.0, 0.2, 0.0, 0.1, 0.3, -0.1, 0.3], 0.7);
+};
+G.tractor = (k) => {
+  body(k, [-0.3, -0.5, 0.3, -0.5, 0.3, 0.14, -0.3, 0.14], 0.4);
+  body(k, [-0.3, 0.14, 0.96, 0.14, 0.96, 0.4, -0.3, 0.4], 0.7);
+  k.rect(0.6, -0.16, 0.2, 0.3, 0.9);
+  k.ring(-0.34, 0.4, 0.46, k.lw * 1.3); k.disc(-0.34, 0.4, 0.14);
+  k.ring(0.66, 0.52, 0.28, k.lw * 1.2);
+  line(k, [-0.3, -0.5, -0.6, -0.5], thin(k));
+};
+G.blast = (k) => {
+  body(k, burst(0, 0, 0.98, 0.5, 9, -1.3), 0.5);
+  body(k, burst(0, 0, 0.5, 0.26, 7, -0.8), 0.9);
+};
+G.scales = (k) => {
+  line(k, [0, -0.84, 0, 0.8], k.lw * 1.3); line(k, [-0.8, -0.56, 0.8, -0.56], k.lw * 1.3);
+  k.disc(0, -0.86, 0.08); k.rect(-0.4, 0.8, 0.8, 0.12);
+  for (const s of [-1, 1]) {
+    line(k, [s * 0.8, -0.56, s * 0.56, 0.0], thin(k)); line(k, [s * 0.8, -0.56, s * 1.0, 0.0], thin(k));
+    body(k, [s * 0.4, 0.0, s * 1.0, 0.0, ...arcp(s * 0.7, 0.0, 0.3, 0, PI, 10).reverse()], 0.6);
+  }
+};
+G.crystal = (k) => {
+  body(k, circ(0, -0.1, 0.7), 0.4);
+  k.arc(0, -0.1, 0.5, PI * 1.05, PI * 1.45, thin(k), 0.9);
+  body(k, [-0.5, 0.52, 0.5, 0.52, 0.7, 0.9, -0.7, 0.9], 0.8);
+  k.poly(sp4(0.2, 0.0, 0.2), 0.9); k.poly(sp4(-0.2, -0.3, 0.12), 0.8);
+};
+G.microscope = (k) => {
+  body(k, T([-0.14, -0.7, 0.14, -0.7, 0.14, 0.1, -0.14, 0.1], -0.45, 1, 0.1, -0.1), 0.6);
+  k.rect(-0.1, 0.34, 0.8, 0.1, 0.9);
+  line(k, [0.44, 0.12, 0.7, 0.3, 0.6, 0.6, 0.3, 0.76], k.lw * 1.2);
+  k.rect(-0.7, 0.84, 1.4, 0.12);
+  body(k, T([-0.2, -0.3, 0.2, -0.3, 0.2, -0.0, -0.2, 0.0], -0.45, 1, -0.28, 0.1), 0.9);
+};
+G.hourglass = (k) => { // akan kumlu kum saati
+  k.rect(-0.62, -0.96, 1.24, 0.1); k.rect(-0.62, 0.86, 1.24, 0.1);
+  body(k, [-0.5, -0.86, 0.5, -0.86, 0.06, -0.04, 0.06, 0.04, 0.5, 0.86, -0.5, 0.86, -0.06, 0.04, -0.06, -0.04], 0.25);
+  k.poly([-0.36, -0.8, 0.36, -0.8, 0.0, -0.3], 0.7);
+  k.poly([-0.36, 0.8, 0.36, 0.8, 0.0, 0.34], 0.9);
+  line(k, [0, -0.2, 0, 0.3], thin(k));
+};
+G.hourglass2 = (k) => { // üstü dolu kum saati
+  k.rect(-0.62, -0.96, 1.24, 0.1); k.rect(0.0 - 0.62, 0.86, 1.24, 0.1);
+  body(k, [-0.5, -0.86, 0.5, -0.86, 0.06, -0.04, 0.06, 0.04, 0.5, 0.86, -0.5, 0.86, -0.06, 0.04, -0.06, -0.04], 0.25);
+  k.poly([-0.44, -0.8, 0.44, -0.8, 0.1, -0.1, -0.1, -0.1], 0.9);
+  k.poly([-0.2, 0.8, 0.2, 0.8, 0.0, 0.62], 0.7);
+};
+
+// ====================== KAP / SEMBOL / GÖKYÜZÜ ======================
+G.amphora = (k) => {
+  sym(k, [0.2, -0.96, 0.2, -0.66, 0.58, -0.3, 0.66, 0.1, 0.5, 0.6, 0.22, 0.88, 0, 0.9]);
+  k.rect(-0.28, -0.98, 0.56, 0.1);
+  line(k, [-0.5, -0.3, -0.62, 0.0, -0.4, 0.0], thin(k), 0.0);
+  line2(k, [0.5, -0.32, 0.86, -0.2, 0.84, 0.2, 0.58, 0.2], k.lw);
+  line(k, [-0.64, -0.0, 0.64, -0.0], thin(k), 0.8);
+};
+G.circus = (k) => {
+  body(k, [-0.96, 0.86, -0.96, 0.2, -0.5, -0.5, 0, -0.76, 0.5, -0.5, 0.96, 0.2, 0.96, 0.86], 0.4);
+  for (const x of [-0.5, -0.1, 0.1, 0.5]) line(k, [0, -0.76, x * 2, 0.2], thin(k), 0.85);
+  line(k, [-0.96, 0.2, 0.96, 0.2], k.lw);
+  k.poly([-0.2, 0.86, 0, 0.3, 0.2, 0.86], 0.95);
+  line(k, [0, -0.76, 0, -0.96], thin(k)); k.poly([0, -0.98, 0.34, -0.88, 0, -0.78], 0.95);
+};
+G.ring = (k) => {
+  k.ring(0, 0.28, 0.56, k.lw * 1.8);
+  body(k, [-0.28, -0.46, 0.28, -0.46, 0.4, -0.7, 0, -0.96, -0.4, -0.7], 0.8);
+  line(k, [-0.28, -0.46, 0.0, -0.7, 0.28, -0.46], thin(k), 0.0);
+};
+G.lifebuoy = (k) => {
+  k.ring(0, 0, 0.7, k.lw * 3.4, 0.4);
+  for (let i = 0; i < 4; i++) { const a = (PI / 2) * i + PI / 4; k.arc(0, 0, 0.7, a - 0.28, a + 0.28, k.lw * 3.4); }
+  k.ring(0, 0, 0.92, thin(k), 0.9); k.ring(0, 0, 0.48, thin(k), 0.9);
+};
+G.rosette = (k) => {
+  body(k, burst(0, 0, 0.94, 0.74, 14), 0.4);
+  k.ring(0, 0, 0.56, k.lw); k.ring(0, 0, 0.34, thin(k), 0.8);
+  k.poly(star5(0, 0, 0.22));
+};
+G.awareness = (k) => { // farkındalık kurdelesi
+  k.ring(0, -0.4, 0.42, k.lw * 1.8);
+  duo(k, [0.0, 0.0, -0.5, 0.96, -0.18, 0.88, 0.12, 0.3], 0.9);
+  line(k, [-0.3, -0.1, 0.3, 0.1], thin(k), 0.0);
+};
+G.extinguisher = (k) => {
+  body(k, [-0.34, -0.3, 0.34, -0.3, 0.38, 0.9, -0.38, 0.9], 0.45);
+  k.rect(-0.14, -0.5, 0.28, 0.2); k.rect(-0.34, -0.7, 0.6, 0.14);
+  line(k, [0.14, -0.4, 0.5, -0.4, 0.7, -0.1, 0.7, 0.3], k.lw);
+  body(k, [-0.34, 0.1, 0.36, 0.1, 0.36, 0.44, -0.34, 0.44], 0.8);
+};
+G.radio = (k) => {
+  body(k, [-0.9, -0.4, 0.9, -0.4, 0.9, 0.8, -0.9, 0.8], 0.4);
+  line(k, [-0.5, -0.4, 0.5, -0.9], k.lw);
+  k.ring(-0.38, 0.2, 0.3, k.lw); k.disc(-0.38, 0.2, 0.08);
+  for (const y of [-0.0, 0.2, 0.4]) line(k, [0.1, y, 0.7, y], thin(k));
+  k.disc(0.5, 0.66, 0.05);
+};
+G.magnifier = (k) => {
+  k.ring(-0.2, -0.2, 0.52, k.lw * 1.8); k.disc(-0.2, -0.2, 0.46, 0.2);
+  line(k, [0.2, 0.2, 0.9, 0.9], k.lw * 2.6);
+  k.arc(-0.2, -0.2, 0.32, PI * 1.1, PI * 1.5, thin(k), 0.9);
+};
+G.sparkles = (k) => { k.poly(sp4(-0.1, 0.1, 0.7)); k.poly(sp4(0.62, -0.62, 0.34), 0.9); k.poly(sp4(0.6, 0.66, 0.24), 0.85); };
+G.cyclone = (k) => {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) { const t = i / 40; const a = t * 11; const rr = 0.06 + t * 0.86; pts.push(Math.cos(a) * rr, Math.sin(a) * rr); }
+  line(k, pts, k.lw * 1.5);
+};
+G.storm = (k) => {
+  body(k, cloudPts(0, -0.2, 1.0), 0.5);
+  body(k, [0.12, 0.06, -0.3, 0.52, -0.04, 0.52, -0.2, 0.96, 0.34, 0.36, 0.06, 0.36, 0.3, 0.06], 0.95);
+};
+G.moonwane = (k) => { body(k, T(crescent(0.9, 0.62, 0.8), 0.2), 0.6); line(k, [0.4, -0.5, 0.5, -0.4], thin(k), 0.0); };
+G.moonfull = (k) => {
+  body(k, circ(0, 0, 0.88), 0.4);
+  k.disc(-0.3, -0.3, 0.16, 0.55); k.disc(0.3, 0.1, 0.22, 0.55); k.disc(-0.16, 0.42, 0.12, 0.55); k.disc(0.36, -0.42, 0.09, 0.55);
+};
+G.ufo = (k) => {
+  body(k, [...arcp(0, -0.12, 0.34, PI, TAU, 10)], 0.5);
+  body(k, ell(0, 0.06, 0.92, 0.26), 0.7);
+  for (const x of [-0.5, 0, 0.5]) k.disc(x, 0.08, 0.06);
+  k.poly([-0.3, 0.34, 0.3, 0.34, 0.6, 0.96, -0.6, 0.96], 0.25);
+};
+G.dna = (k) => {
+  const a = []; const b = [];
+  for (let i = 0; i <= 20; i++) { const y = -0.94 + (1.88 * i) / 20; a.push(Math.sin(i * 0.62) * 0.5, y); b.push(-Math.sin(i * 0.62) * 0.5, y); }
+  line(k, a, k.lw * 1.3); line(k, b, k.lw * 1.3);
+  for (let i = 1; i < 20; i += 2) { const y = -0.94 + (1.88 * i) / 20; const x = Math.sin(i * 0.62) * 0.5; line(k, [-x, y, x, y], thin(k), 0.8); }
+};
+G.atom = (k) => {
+  for (let i = 0; i < 3; i++) k.ellipse(0, 0, 0.92, 0.34, (PI * i) / 3, thin(k) * 1.1);
+  k.disc(0, 0, 0.14);
+  k.disc(0.78, 0.0, 0.05, 0.0);
+};
+G.fireworks = (k) => {
+  for (let i = 0; i < 12; i++) { const a = (TAU * i) / 12; ray(k, 0, -0.1, a, 0.2, 0.62 + (i % 2) * 0.22, thin(k) * 1.1); k.disc(Math.cos(a) * (0.78 + (i % 2) * 0.2), -0.1 + Math.sin(a) * (0.78 + (i % 2) * 0.2), 0.05); }
+  k.disc(0, -0.1, 0.08);
+};
+G.sparkler = (k) => {
+  line(k, [-0.2, 0.96, 0.4, 0.1], k.lw * 1.2);
+  for (let i = 0; i < 9; i++) { const a = -PI + 0.3 + (i * (PI * 0.8)) / 8; ray(k, 0.42, 0.04, a - 0.3, 0.1, 0.5 + (i % 2) * 0.3, thin(k)); }
+  k.poly(sp4(0.42, 0.04, 0.2));
+};
+G.skullbones = (k) => { // kuru kafa + çapraz kemik
+  line(k, [-0.8, 0.5, 0.8, 0.96], k.lw * 1.4); line(k, [0.8, 0.5, -0.8, 0.96], k.lw * 1.4);
+  for (const [x, y] of [[-0.84, 0.46], [0.84, 0.46], [-0.84, 0.96], [0.84, 0.96]]) k.disc(x, y, 0.1);
+  body(k, [...arcp(0, -0.22, 0.6, PI, TAU, 14), 0.6, 0.1, 0.34, 0.2, 0.34, 0.5, -0.34, 0.5, -0.34, 0.2, -0.6, 0.1], 0.6);
+  eyes(k, 0.24, -0.2, 0.14); k.poly([-0.06, 0.0, 0.06, 0.0, 0, 0.12]);
+  for (const x of [-0.16, 0, 0.16]) line(k, [x, 0.34, x, 0.5], thin(k), 0.9);
+};
+G.candle = (k) => {
+  body(k, [-0.26, -0.2, 0.26, -0.2, 0.26, 0.7, -0.26, 0.7], 0.5);
+  line(k, [0, -0.2, 0, -0.34], thin(k));
+  body(k, [0, -0.96, 0.18, -0.6, 0.12, -0.38, 0, -0.34, -0.12, -0.38, -0.18, -0.6], 0.9);
+  body(k, [-0.6, 0.7, 0.6, 0.7, 0.52, 0.9, -0.52, 0.9], 0.8);
+  line(k, [0.26, -0.0, 0.26, 0.2], thin(k), 0.0);
+};
+G.rainbow = (k) => {
+  [0.92, 0.74, 0.56, 0.38].forEach((r, i) => k.arc(0, 0.46, r, PI, TAU, k.lw * 1.2, 1 - i * 0.2));
+  line(k, [-0.96, 0.46, -0.76, 0.46], k.lw); line(k, [0.76, 0.46, 0.96, 0.46], k.lw);
+  body(k, cloudPts(-0.7, 0.62, 0.34), 0.8); body(k, cloudPts(0.7, 0.62, 0.34), 0.8);
+};
+G.sunrise = (k) => {
+  body(k, [...arcp(0, 0.3, 0.5, PI, TAU, 14)], 0.6);
+  for (let i = 0; i < 7; i++) ray(k, 0, 0.3, PI + (i * PI) / 6, 0.62, 0.86, k.lw);
+  line(k, [-0.96, 0.3, 0.96, 0.3], k.lw * 1.2);
+  line(k, [-0.7, 0.55, 0.7, 0.55], thin(k), 0.8); line(k, [-0.5, 0.76, 0.5, 0.76], thin(k), 0.6);
+};
+G.urn = (k) => {
+  sym(k, [0, -0.7, 0.26, -0.66, 0.3, -0.4, 0.68, -0.1, 0.7, 0.3, 0.46, 0.72, 0.3, 0.9, 0, 0.9]);
+  body(k, [-0.34, -0.7, 0.34, -0.7, 0.28, -0.86, -0.28, -0.86], 0.9);
+  k.disc(0, -0.94, 0.07);
+  line(k, [-0.62, 0.0, 0.62, 0.0], thin(k), 0.8);
+};
+G.snowman = (k) => {
+  body(k, circ(0, 0.52, 0.44), 0.45); body(k, circ(0, -0.2, 0.32), 0.45);
+  body(k, [-0.3, -0.5, 0.3, -0.5, 0.2, -0.88, -0.2, -0.88], 0.9); k.rect(-0.4, -0.54, 0.8, 0.08);
+  eyes(k, 0.12, -0.26, 0.04); k.poly([0, -0.2, 0.4, -0.14, 0, -0.1]);
+  k.disc(0, 0.3, 0.05); k.disc(0, 0.5, 0.05); k.disc(0, 0.7, 0.05);
+};
+G.meridian = (k) => {
+  k.ring(0, 0, 0.9, k.lw * 1.2);
+  k.ellipse(0, 0, 0.42, 0.9, 0, thin(k), 0.9); line(k, [0, -0.9, 0, 0.9], thin(k), 0.9);
+  line(k, [-0.9, 0, 0.9, 0], thin(k), 0.9); line(k, [-0.78, -0.44, 0.78, -0.44], thin(k), 0.8); line(k, [-0.78, 0.44, 0.78, 0.44], thin(k), 0.8);
+};
+G.fog = (k) => {
+  body(k, cloudPts(0, -0.3, 0.95), 0.4);
+  for (const [y, a, b] of [[0.34, -0.8, 0.5], [0.58, -0.5, 0.8], [0.82, -0.7, 0.4]]) line(k, [a, y, b, y], k.lw * 1.3);
+};
+G.bulb = (k) => {
+  body(k, [...arcp(0, -0.2, 0.56, PI * 0.78, PI * 2.22, 16)], 0.45);
+  body(k, [-0.26, 0.24, 0.26, 0.24, 0.26, 0.5, -0.26, 0.5], 0.8);
+  line(k, [-0.2, 0.62, 0.2, 0.62], k.lw * 1.3); line(k, [-0.12, 0.8, 0.12, 0.8], k.lw * 1.3);
+  line(k, [-0.12, 0.24, -0.12, -0.1, 0, -0.26, 0.12, -0.1, 0.12, 0.24], thin(k));
+};
+G.dizzy = (k) => {
+  const pts = [];
+  for (let i = 0; i <= 30; i++) { const t = i / 30; const a = t * 8; const rr = 0.08 + t * 0.62; pts.push(-0.1 + Math.cos(a) * rr, 0.1 + Math.sin(a) * rr); }
+  line(k, pts, k.lw * 1.2); k.poly(sp4(0.62, -0.62, 0.26));
+};
+G.servicebell = (k) => {
+  body(k, [...arcp(0, 0.3, 0.7, PI, TAU, 14), 0.7, 0.3], 0.5);
+  k.rect(-0.9, 0.3, 1.8, 0.16, 0.9);
+  k.rect(-0.1, -0.5, 0.2, 0.16); k.disc(0, -0.56, 0.1);
+  k.arc(0, 0.3, 0.5, PI * 1.1, PI * 1.4, thin(k), 0.8);
+};
+G.chequered = (k) => {
+  line(k, [-0.8, -0.96, -0.8, 0.96], k.lw * 1.3);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+    const x = -0.72 + c * 0.32; const y = -0.86 + r * 0.32;
+    if ((r + c) % 2 === 0) k.rect(x, y, 0.32, 0.32, 0.95); else k.rect(x, y, 0.32, 0.32, 0.22);
+  }
+  k.box(-0.72, -0.86, 1.6, 1.28, thin(k));
+};
+G.barrier = (k) => {
+  for (const x of [-0.6, 0.6]) k.rect(x - 0.06, 0.1, 0.12, 0.84, 0.9);
+  for (const y of [-0.62, -0.1]) {
+    body(k, [-0.96, y, 0.96, y, 0.96, y + 0.4, -0.96, y + 0.4], 0.3);
+    for (let i = 0; i < 5; i++) line(k, [-0.86 + i * 0.4, y + 0.4, -0.66 + i * 0.4, y], k.lw * 1.1);
+  }
+};
+G.bluediamond = (k) => {
+  body(k, [0, -0.96, 0.66, 0, 0, 0.96, -0.66, 0], 0.5);
+  line(k, [-0.66, 0, 0.66, 0], thin(k), 0.9); line(k, [0, -0.96, 0, 0.96], thin(k), 0.0);
+  k.poly([0, -0.5, 0.3, 0, 0, 0.5, -0.3, 0], 0.6);
+};
+G.blackcircle = (k) => { k.disc(0, 0, 0.84); k.ring(0, 0, 0.92, thin(k), 0.9); };
+G.snowpeak = (k) => {
+  body(k, [-0.98, 0.82, -0.26, -0.6, 0.0, -0.3, 0.36, -0.94, 0.98, 0.82]);
+  k.poly([0.36, -0.94, 0.12, -0.54, 0.32, -0.62, 0.46, -0.5, 0.6, -0.6], 0.95);
+  k.poly([-0.26, -0.6, -0.5, -0.2, -0.3, -0.3, -0.16, -0.18], 0.95);
+};
+G.dawnhills = (k) => {
+  body(k, [...arcp(0, 0.1, 0.46, PI, TAU, 12)], 0.6);
+  for (let i = 0; i < 5; i++) ray(k, 0, 0.1, PI + 0.2 + i * 0.68, 0.58, 0.82, k.lw);
+  body(k, [-0.98, 0.9, -0.5, 0.2, -0.1, 0.9], 0.7); body(k, [-0.2, 0.9, 0.46, 0.1, 0.98, 0.9], 0.7);
+};
+G.moonview = (k) => {
+  body(k, circ(0.2, -0.36, 0.5), 0.45);
+  line(k, [-0.7, 0.9, -0.66, 0.2, -0.5, -0.1], thin(k)); line(k, [-0.7, 0.9, -0.8, 0.3, -0.9, 0.1], thin(k)); line(k, [-0.7, 0.9, -0.54, 0.35, -0.32, 0.2], thin(k));
+  line(k, [-0.96, 0.9, 0.96, 0.9], k.lw * 1.2);
+  line(k, [-0.1, 0.9, -0.14, 0.5], thin(k), 0.8); line(k, [0.5, 0.9, 0.56, 0.44], thin(k), 0.8);
+};
+G.alarm = (k) => {
+  k.ring(0, 0.1, 0.62, k.lw * 1.4);
+  line(k, [0, 0.1, 0, -0.3], k.lw * 1.2); line(k, [0, 0.1, 0.26, 0.24], k.lw * 1.2);
+  body(k, circ(-0.62, -0.62, 0.22), 0.8); body(k, circ(0.62, -0.62, 0.22), 0.8);
+  line(k, [-0.4, 0.66, -0.6, 0.94], k.lw); line(k, [0.4, 0.66, 0.6, 0.94], k.lw);
+};
+G.sunface = (k) => {
+  body(k, circ(0, 0, 0.5), 0.5);
+  for (let i = 0; i < 12; i++) ray(k, 0, 0, (TAU * i) / 12, 0.68, 0.94, k.lw * 1.2);
+  eyes(k, 0.18, -0.1, 0.05); k.arc(0, 0.04, 0.26, PI * 0.2, PI * 0.8, thin(k));
+};
+G.brightbtn = (k) => {
+  k.box(-0.92, -0.92, 1.84, 1.84, k.lw);
+  body(k, circ(0, 0, 0.26), 0.8);
+  for (let i = 0; i < 8; i++) ray(k, 0, 0, (TAU * i) / 8, 0.4, 0.62, thin(k) * 1.2);
+};
+G.liberty = (k) => {
+  body(k, [-0.36, -0.1, 0.0, -0.2, 0.36, -0.1, 0.5, 0.96, -0.5, 0.96], 0.4);
+  body(k, circ(0, -0.46, 0.2), 0.8);
+  for (let i = 0; i < 5; i++) { const a = -PI + (i * PI) / 4; line(k, [Math.cos(a) * 0.2, -0.46 + Math.sin(a) * 0.2, Math.cos(a) * 0.4, -0.46 + Math.sin(a) * 0.4], thin(k)); }
+  line(k, [0.2, -0.04, 0.6, -0.4, 0.62, -0.76], k.lw * 1.3);
+  body(k, [0.5, -0.78, 0.74, -0.78, 0.68, -0.96, 0.56, -0.96], 0.95);
+  k.rect(-0.46, 0.7, 0.92, 0.12, 0.9);
+};
+G.biceps = (k) => {
+  body(k, [-0.96, 0.4, -0.96, 0.92, 0.3, 0.92, 0.7, 0.5, 0.78, 0.0, 0.84, -0.5, 0.5, -0.5, 0.36, -0.1, 0.1, -0.04, -0.1, -0.2, -0.4, -0.1, -0.7, 0.1], 0.5);
+  body(k, circ(0.62, -0.66, 0.3), 0.8);
+  k.arc(-0.1, 0.3, 0.3, PI * 1.1, PI * 1.9, thin(k), 0.8);
+};
+G.ice = (k) => {
+  body(k, [0, -0.92, 0.84, -0.46, 0, 0.0, -0.84, -0.46], 0.25);
+  body(k, [-0.84, -0.46, 0, 0.0, 0, 0.94, -0.84, 0.48], 0.5);
+  body(k, [0.84, -0.46, 0, 0.0, 0, 0.94, 0.84, 0.48], 0.75);
+};
+G.newmoon = (k) => { body(k, circ(0, 0, 0.86), 0.18); k.ring(0, 0, 0.86, k.lw, 0.9); k.disc(-0.26, -0.2, 0.08, 0.4); k.disc(0.22, 0.22, 0.12, 0.4); };
+G.moonface = (k) => {
+  body(k, circ(0, 0, 0.88), 0.5);
+  eyes(k, 0.3, -0.14, 0.08);
+  k.arc(0, 0.04, 0.4, PI * 0.18, PI * 0.82, k.lw * 1.2);
+};
+G.suncloud = (k) => {
+  body(k, circ(-0.28, -0.3, 0.34), 0.6);
+  for (let i = 0; i < 7; i++) ray(k, -0.28, -0.3, -PI + (i * PI * 1.5) / 6 - 0.2, 0.5, 0.72, k.lw);
+  body(k, cloudPts(0.12, 0.34, 0.9), 0.7);
+};
+
+// ====================== DÜZELTMELER + EK SİMGELER ======================
+G.stallion = (k) => { // koşan at: yandan baş + yele (satranç atı silüeti)
+  body(k, [-0.5, 0.94, -0.46, 0.4, -0.62, 0.0, -0.56, -0.5, -0.3, -0.92, -0.14, -0.64, 0.14, -0.62, 0.66, 0.1, 0.72, 0.36, 0.46, 0.42, 0.2, 0.24, 0.0, 0.4, 0.14, 0.94]);
+  k.disc(0.1, -0.4, 0.05);
+  line(k, [-0.4, -0.7, -0.62, -0.3, -0.58, 0.1], thin(k), 0.9);
+  k.disc(0.54, 0.22, 0.04, 0.0);
+};
+G.shootingstar = (k) => {
+  k.poly(star5(0.34, 0.1, 0.5), 0.95);
+  line(k, [-0.1, -0.2, -0.9, -0.8], k.lw * 1.4); line(k, [-0.16, 0.06, -0.96, -0.3], thin(k), 0.8); line(k, [0.0, -0.34, -0.6, -0.96], thin(k), 0.8);
+  k.poly(sp4(-0.5, 0.6, 0.14), 0.8);
+};
+G.scales = (k) => {
+  line(k, [0, -0.84, 0, 0.8], k.lw * 1.3); line(k, [-0.8, -0.56, 0.8, -0.56], k.lw * 1.3);
+  k.disc(0, -0.88, 0.08); k.rect(-0.4, 0.8, 0.8, 0.12);
+  for (const s of [-1, 1]) {
+    line(k, [s * 0.8, -0.56, s * 0.46, 0.0], thin(k)); line(k, [s * 0.8, -0.56, s * 0.94, 0.0], thin(k));
+    body(k, arcp(s * 0.7, 0.0, 0.3, 0, PI, 10), 0.6);
+  }
+};
+G.palm = (k) => {
+  line(k, [0.0, 0.96, 0.1, 0.4, 0.04, -0.1, 0.12, -0.46], k.lw * 1.8);
+  for (const a of [-2.8, -2.3, -1.75, -1.2, -0.7, -0.3]) {
+    const tx = 0.12; const ty = -0.46; const dx = Math.cos(a); const dy = Math.sin(a);
+    line(k, [tx, ty, tx + dx * 0.42, ty + dy * 0.42 - 0.12, tx + dx * 0.84, ty + dy * 0.6 + 0.32], k.lw * 1.2);
+  }
+  k.disc(0.04, -0.4, 0.08); k.disc(0.2, -0.38, 0.08);
+};
+G.microscope = (k) => {
+  body(k, T([-0.14, -0.62, 0.14, -0.62, 0.14, 0.24, -0.14, 0.24], -0.4, 1, -0.1, -0.2), 0.6);
+  body(k, T([-0.1, -0.84, 0.1, -0.84, 0.1, -0.62, -0.1, -0.62], -0.4, 1, -0.1, -0.2), 0.9);
+  k.rect(-0.62, 0.46, 0.64, 0.1, 0.9);
+  k.arc(0.16, 0.14, 0.58, -PI * 0.38, PI * 0.5, k.lw * 1.3);
+  k.rect(-0.7, 0.86, 1.4, 0.12);
+  line(k, [0.16, 0.72, 0.16, 0.86], k.lw * 1.2);
+};
+G.canoe = (k) => {
+  body(k, [-0.98, -0.06, -0.5, 0.36, 0.5, 0.36, 0.98, -0.06, 0.5, 0.12, -0.5, 0.12], 0.7);
+  line(k, [-0.5, -0.78, 0.46, 0.12], k.lw * 1.2);
+  body(k, T([0, -0.14, 0.4, -0.14, 0.4, 0.14, 0, 0.14], 0.78, 1, 0.46, 0.12), 0.9);
+  line(k, [-0.8, 0.7, -0.4, 0.62, 0, 0.7, 0.4, 0.62, 0.8, 0.7], thin(k), 0.8);
+};
+G.squirrel = (k) => {
+  body(k, [-0.2, 0.9, -0.84, 0.74, -0.96, 0.1, -0.62, -0.66, -0.2, -0.8, -0.34, -0.44, -0.5, -0.1, -0.4, 0.3, -0.2, 0.46], 0.4);
+  body(k, ell(0.04, 0.34, 0.34, 0.56, 22, 0.1), 0.45);
+  body(k, circ(0.34, -0.3, 0.26), 0.5);
+  k.poly([0.2, -0.46, 0.2, -0.72, 0.34, -0.52], 0.9);
+  k.disc(0.42, -0.34, 0.04); k.disc(0.58, -0.24, 0.045);
+  line(k, [0.24, 0.1, 0.42, 0.0, 0.46, 0.1], thin(k), 0.9);
+};
+G.kangaroo = (k) => {
+  body(k, [-0.4, 0.2, -0.96, 0.8, -0.88, 0.92, -0.2, 0.62], 0.5);
+  body(k, [0.0, -0.46, 0.34, -0.28, 0.3, 0.24, -0.3, 0.5, -0.5, 0.2, -0.3, -0.2], 0.4);
+  body(k, [-0.3, 0.24, 0.3, 0.3, 0.46, 0.78, 0.9, 0.9, 0.9, 0.98, 0.0, 0.98, 0.14, 0.5, -0.3, 0.5], 0.6);
+  body(k, [0.0, -0.46, 0.44, -0.66, 0.74, -0.5, 0.5, -0.32, 0.2, -0.3], 0.55);
+  k.poly([0.06, -0.56, -0.06, -0.96, 0.24, -0.62], 0.9);
+  k.disc(0.44, -0.5, 0.04); line(k, [0.34, -0.1, 0.62, -0.04], thin(k), 0.9);
+};
+G.rooster = (k) => {
+  body(k, ell(-0.08, 0.22, 0.56, 0.4, 22, -0.18), 0.4);
+  line(k, [-0.5, 0.0, -0.9, -0.5], k.lw * 1.6); line(k, [-0.5, 0.1, -0.96, -0.1], k.lw * 1.6); line(k, [-0.46, 0.2, -0.9, 0.34], k.lw * 1.6);
+  body(k, [0.18, -0.2, 0.44, -0.2, 0.52, 0.16, 0.1, 0.1], 0.5);
+  body(k, circ(0.36, -0.42, 0.2), 0.6);
+  k.disc(0.24, -0.66, 0.09); k.disc(0.36, -0.72, 0.09); k.disc(0.47, -0.64, 0.08);
+  k.poly([0.54, -0.5, 0.82, -0.42, 0.54, -0.34], 0.95);
+  k.disc(0.5, -0.28, 0.06, 0.8); k.disc(0.4, -0.46, 0.04, 1);
+  line(k, [-0.1, 0.56, -0.1, 0.96], thin(k)); line(k, [0.14, 0.56, 0.14, 0.96], thin(k));
+  line(k, [-0.1, 0.96, 0.08, 0.96], thin(k)); line(k, [0.14, 0.96, 0.32, 0.96], thin(k));
+};
+G.bull = (k) => {
+  sym(k, [0, -0.45, 0.25, -0.45, 0.4, -0.2, 0.38, 0.35, 0.3, 0.7, 0, 0.78]);
+  horn2(k, 0.62, -0.18, 0.36, PI * 0.95, PI * 1.8, k.lw * 2);
+  duo(k, [-0.38, -0.12, -0.72, 0.02, -0.4, 0.14], 0.7);
+  eyes(k, 0.2, -0.12, 0.06);
+  k.ring(0, 0.56, 0.1, thin(k));
+};
+G.awareness = (k) => {
+  k.ring(0, -0.42, 0.4, k.lw * 1.8);
+  duo(k, [0.0, -0.04, -0.56, 0.96, -0.2, 0.9, 0.04, 0.3], 0.9);
+};
+// Nesne simgeleri takma adları: Icons.js'te zaten var olan mat simgeler yeniden kullanılır
+const ALIAS = Object.freeze({
+  eagle: 'em_eagle', star: 'star', shield: 'em_shield', globe: 'globe', flagpole: 'flag', swords: 'swords',
+  skull: 'em_skull', crown: 'crown', radiation: 'em_radiation', sword: 'em_sword', eye: 'eye', gear: 'gear', target: 'target',
+});
+
+export const EMBLEM_GLYPHS = Object.freeze([...Object.keys(G), ...Object.keys(ALIAS)]);
+export const EMBLEM_GLYPH_IDS = Object.freeze(EMBLEM_GLYPHS.map((n) => `eg_${n}`));
+const DRAW = {};
+for (const n of Object.keys(G)) DRAW[`eg_${n}`] = (g, cx, cy, r, c) => G[n](mk(g, cx, cy, r, c));
+for (const [n, target] of Object.entries(ALIAS)) DRAW[`eg_${n}`] = (g, cx, cy, r, c) => drawIcon(g, target, cx, cy, r, c, 1);
+registerIconPack(DRAW);
+
+/** Amblem simgesi kimliği geçerli mi? (veri doğrulaması, testler) */
+export function isEmblemGlyph(id) {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(DRAW, id);
+}
+
+/**
+ * Amblem simgesi Image'ı. glyphId boş / geçersizse görünmez bir yer tutucu döner (setEmblemGlyph ile sonradan doldurulur).
+ * size = ekran piksel boyu.
+ */
+export function makeEmblemGlyph(scene, glyphId, x, y, size, color = 0xffffff) {
+  const ok = isEmblemGlyph(glyphId);
+  const img = makeIcon(scene, ok ? glyphId : 'eg_star', x, y, size, color);
+  img._emblemSize = size;
+  img._glyph = ok ? glyphId : '';
+  img.setVisible(ok);
+  return img;
+}
+
+/** Var olan amblem Image'ının simgesini / rengini değiştirir; geçersiz / boş kimlik gizler. */
+export function setEmblemGlyph(img, glyphId, color) {
+  if (!img) return img;
+  if (!isEmblemGlyph(glyphId)) {
+    img._glyph = '';
+    img.setVisible(false);
+    return img;
+  }
+  setIcon(img, glyphId, color);
+  img._glyph = glyphId;
+  img.setVisible(true);
+  return img;
+}
+
+/** Amblem simgesinin mürekkep rengi: vurgu rengi koyu plakada okunur kalacak biçimde (>= 3:1) açılır. */
+export function emblemInk(color) {
+  return readable(Number.isFinite(color) ? color : THEME.textSoft, THEME.shadow, 3);
+}
+
+/** Amblem Image'ının ekran boyunu (piksel) ayarlar. */
+export function setEmblemGlyphSize(img, size) {
+  if (img) { img.setDisplaySize(size, size); img._emblemSize = size; }
+  return img;
+}
+
+export { drawIcon, makeIcon, setIcon, hasIcon };
+__VANTAGE_EOF__
+
+mkdir -p "js/systems"
+cat > "js/systems/spawnLayout.js" << '__VANTAGE_EOF__'
+// =====================================================================
+// VANTAGE: World PvP - js/systems/spawnLayout.js
+// SİMETRİK BAŞLANGIÇ DAĞILIMI (Revizyon E): oyunculara eşit KARA payı.
+//
+// Harita ~%70 deniz olduğu için ızgara / altın oran gibi "eşit harita alanı" yöntemleri kıyıya oturtulunca çakışır ve adaletsizleşir
+// (ölçüm: kara paylaşımı eşitsizliği 0,74-0,80). Bunun yerine KARA ağırlıklı Voronoi (Lloyd yinelemesi): her başlangıç, kendi Voronoi
+// kara parçasının ağırlık merkezine yakın bir ova karosudur. İklim / biyom / kutup DİKKATE ALINMAZ (karda doğum olabilir).
+//
+//   getSpawnSites(map, count)       : count başlangıç karosu (sabit, deterministik; harita sabit olduğu için ÖNBELLEKLİ)
+//   pickSpawns(map, total, humans, minHumanDist, rng) : { humanTiles, botTiles } (insanlar rastgele noktalara, aralarında min mesafe)
+//
+// Yalnızca başlangıç SEÇİMİNİ belirler; oyun mantığı değişmez. Eğitim odası ve çok az oyunculu odalar eski yöntemi kullanır (sunucu).
+// =====================================================================
+import { MAP_WIDTH, MAP_HEIGHT, MAP_SIZE, TERRAIN, OWNER, mulberry32 } from './Map.js';
+
+export const SPAWN_LAYOUT = Object.freeze({
+  iterations: 20,   // Lloyd tur sayısı (alt örneklenmiş kara karolarında)
+  minGap: 12,       // iki başlangıç arası en az karo (kıyıya oturtma sonrası onarım)
+  seed: 5,          // sabit tohum: aynı K için hep aynı yerleşim (adil, öğrenilebilir)
+  minEdgeY: 4,      // harita üst / alt kenarından uzak
+  minCount: 6,      // bundan az oyuncuda eski yöntem (sunucu karar verir)
+});
+
+const cache = new Map();
+
+function candidateTiles(map) {
+  const out = [];
+  for (let i = 0; i < MAP_SIZE; i++) {
+    if (map.terrain[i] !== TERRAIN.PLAIN || map.owner[i] !== OWNER.NONE) continue;
+    const y = (i / MAP_WIDTH) | 0;
+    if (y < SPAWN_LAYOUT.minEdgeY || y > MAP_HEIGHT - SPAWN_LAYOUT.minEdgeY) continue;
+    if (map._landCountAround(i, 2) < 14) continue; // minik adalardan kaçın
+    out.push(i);
+  }
+  return out;
+}
+
+/** Hesap (önbelleksiz). @returns {number[]} en çok `count` karo */
+export function computeSpawnSites(map, count) {
+  const cand = candidateTiles(map);
+  if (count <= 0 || !cand.length) return [];
+  count = Math.min(count, cand.length);
+  const land = [];
+  for (let i = 0; i < MAP_SIZE; i++) if (map.terrain[i] !== TERRAIN.WATER) land.push(i);
+  const lx = new Float32Array(land.length); const ly = new Float32Array(land.length);
+  land.forEach((t, k) => { lx[k] = t % MAP_WIDTH; ly[k] = (t / MAP_WIDTH) | 0; });
+  const rng = mulberry32(SPAWN_LAYOUT.seed * 1000 + count);
+  const sx = new Float64Array(count); const sy = new Float64Array(count);
+  for (let k = 0; k < count; k++) { const j = Math.floor(rng() * land.length); sx[k] = lx[j]; sy[k] = ly[j]; }
+  const ax = new Float64Array(count); const ay = new Float64Array(count); const an = new Float64Array(count);
+  for (let it = 0; it < SPAWN_LAYOUT.iterations; it++) {
+    ax.fill(0); ay.fill(0); an.fill(0);
+    for (let j = 0; j < land.length; j++) {
+      if (((lx[j] + ly[j]) & 1) !== 0) continue; // alt örnek: hız (yarı karo)
+      let b = 0; let bd = Infinity;
+      for (let k = 0; k < count; k++) { const d = (lx[j] - sx[k]) ** 2 + (ly[j] - sy[k]) ** 2; if (d < bd) { bd = d; b = k; } }
+      ax[b] += lx[j]; ay[b] += ly[j]; an[b]++;
+    }
+    for (let k = 0; k < count; k++) if (an[k]) { sx[k] = ax[k] / an[k]; sy[k] = ay[k] / an[k]; }
+  }
+  // en yakın uygun ova karosuna oturt (önceki başlangıçlara en az minGap)
+  const gap2 = SPAWN_LAYOUT.minGap ** 2;
+  const chosen = []; const used = new Set();
+  const cxs = new Int32Array(cand.length); const cys = new Int32Array(cand.length);
+  cand.forEach((t, k) => { cxs[k] = t % MAP_WIDTH; cys[k] = (t / MAP_WIDTH) | 0; });
+  for (let k = 0; k < count; k++) {
+    let best = -1; let bd = Infinity; let fb = -1; let fbd = Infinity;
+    for (let c = 0; c < cand.length; c++) {
+      if (used.has(c)) continue;
+      const d = (cxs[c] - sx[k]) ** 2 + (cys[c] - sy[k]) ** 2;
+      if (d < fbd) { fbd = d; fb = c; }
+      if (d >= bd) continue;
+      let okGap = true;
+      for (const q of chosen) { if ((cxs[q] - cxs[c]) ** 2 + (cys[q] - cys[c]) ** 2 < gap2) { okGap = false; break; } }
+      if (okGap) { bd = d; best = c; }
+    }
+    const pick = best >= 0 ? best : fb;
+    if (pick < 0) break;
+    used.add(pick); chosen.push(pick);
+  }
+  return chosen.map((c) => cand[c]);
+}
+
+/** Önbellekli: harita arazisi sabit olduğundan K başına bir kez hesaplanır. Dönen dizi DEĞİŞTİRİLMEMELİ (kopya al). */
+export function getSpawnSites(map, count) {
+  let v = cache.get(count);
+  if (!v) { v = Object.freeze(computeSpawnSites(map, count)); cache.set(count, v); }
+  return v;
+}
+
+/** Test / yeniden hesap için. */
+export function clearSpawnLayoutCache() { cache.clear(); }
+
+/**
+ * Toplam `total` başlangıç noktasından insanlara (rastgele, aralarında en az minHumanDist) ve botlara (kalan) dağıtır.
+ * @returns {{humanTiles:number[], botTiles:number[]}|null} yeterli nokta yoksa null (çağıran eski yönteme döner)
+ */
+export function pickSpawns(map, total, humans, minHumanDist, rng) {
+  if (total < SPAWN_LAYOUT.minCount) return null;
+  const sites = getSpawnSites(map, total);
+  if (sites.length < total) return null;
+  const order = sites.map((t, i) => i);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const d2 = (a, b) => ((a % MAP_WIDTH) - (b % MAP_WIDTH)) ** 2 + (((a / MAP_WIDTH) | 0) - ((b / MAP_WIDTH) | 0)) ** 2;
+  const humanIdx = [];
+  const min2 = minHumanDist * minHumanDist;
+  for (let h = 0; h < humans; h++) {
+    let pick = order.find((s) => !humanIdx.includes(s) && humanIdx.every((q) => d2(sites[s], sites[q]) >= min2));
+    if (pick === undefined) { // hepsi yakın: en uzak olanı al
+      let bd = -1;
+      for (const s of order) { if (humanIdx.includes(s)) continue; const m = Math.min(...humanIdx.map((q) => d2(sites[s], sites[q])), Infinity); if (m > bd) { bd = m; pick = s; } }
+    }
+    if (pick === undefined) return null;
+    humanIdx.push(pick);
+  }
+  const hs = new Set(humanIdx);
+  return { humanTiles: humanIdx.map((s) => sites[s]), botTiles: order.filter((s) => !hs.has(s)).map((s) => sites[s]) };
 }
 __VANTAGE_EOF__
 

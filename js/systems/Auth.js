@@ -17,18 +17,8 @@
 import { STORE_CONFIG, NET_EVENTS } from '../config.js';
 import { COMMON } from '../i18n/tr.js';
 import { Emitter } from './Emitter.js';
-import { DEV_TOOLS } from '../utils/DevTools.js';
+import { resolveServiceMode } from '../utils/DevTools.js';
 import { createTestAuthProvider } from '../utils/TestProviders.js';
-
-/** Servis modu. ÜRETİM derlemesinde 'test' SEÇİLMEZ ('live' = gerçek sağlayıcı bağlanana kadar "beklemede"). */
-function resolveMode() {
-  if (!DEV_TOOLS) return 'live';
-  try {
-    const env = import.meta.env;
-    if (env && env.VITE_AUTH_MODE) return env.VITE_AUTH_MODE;
-  } catch (_) { /* Vite dışı ortam */ }
-  return 'test';
-}
 
 export const PROVIDER_LABEL = Object.freeze({ google: 'Google', apple: 'Apple' });
 
@@ -97,7 +87,7 @@ export class AuthService extends Emitter {
   constructor(world, options = {}) {
     super();
     this.world = world;
-    this.mode = options.mode || resolveMode();
+    this.mode = options.mode || resolveServiceMode('VITE_AUTH_MODE');
     // Gerçek Google / Apple girişi mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
     this.provider = this.mode === 'test' ? createTestAuthProvider() : null;
     this._busy = false;

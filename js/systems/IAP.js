@@ -22,21 +22,8 @@ import { COMMON } from '../i18n/tr.js';
 import { SEASON_PREMIUM } from '../data/season.js';
 import { isOfferProduct, offerProduct } from '../data/offers.js';
 import { Emitter } from './Emitter.js';
-import { DEV_TOOLS } from '../utils/DevTools.js';
+import { resolveServiceMode } from '../utils/DevTools.js';
 import { createTestIapProvider } from '../utils/TestProviders.js';
-
-/**
- * Servis modu. ÜRETİM derlemesinde (DEV_TOOLS kapalı) VITE_IAP_MODE=test bile olsa 'test' SEÇİLMEZ: 'live' döner
- * (gerçek sağlayıcı henüz bağlı değil => servis "beklemede", satın alma düğmeleri "bu sürümde etkin değil" der).
- */
-function resolveMode() {
-  if (!DEV_TOOLS) return 'live';
-  try {
-    const env = import.meta.env;
-    if (env && env.VITE_IAP_MODE) return env.VITE_IAP_MODE;
-  } catch (_) { /* Vite dışı ortam */ }
-  return 'test';
-}
 
 export const IAP_REASON_TEXT = Object.freeze({
   cancelled: 'Satın alma iptal edildi.',
@@ -76,7 +63,7 @@ export class IAPService extends Emitter {
   constructor(world, options = {}) {
     super();
     this.world = world;
-    this.mode = options.mode || resolveMode();
+    this.mode = options.mode || resolveServiceMode('VITE_IAP_MODE');
     // Gerçek sağlayıcı (Google Play / App Store) mağaza hesapları açılınca eklenecek: şimdilik BEKLEMEDE (null).
     this.provider = this.mode === 'test' ? createTestIapProvider(world) : null;
     this._busy = false;

@@ -15,7 +15,7 @@
 //             yükün %50'si yağmalayana gider, kamyon yok olur. Hedef Şehir savaştaki birine geçtiyse varışta aynı kural.
 // Olaylar combat.events kuyruğuna yazılır (convoy:launch / convoy:arrive / convoy:raid / convoy:lost).
 // =====================================================================
-import { OWNER, OWNER_ARRAY_SIZE, MAP_SIZE, MAP_WIDTH } from './Map.js';
+import { OWNER, OWNER_ARRAY_SIZE, MAP_SIZE, MAP_WIDTH, mulberry32 } from './Map.js';
 import { factoryIncomePerMinute } from '../config.js';
 import { roadRoute, hasCachedRoad } from './RoadPath.js';
 import { routePoint, routeLength } from './SeaPath.js';
@@ -44,15 +44,6 @@ export const CONVOY_CONFIG = Object.freeze({
 });
 
 const trucksPerMinute = () => 60000 / CONVOY_CONFIG.intervalMs;
-
-function mulberry32(a) {
-  return function rng() {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export class ConvoySystem {
   /** @param {{map:object, combat:object, economy:object, seed?:number}} deps */
